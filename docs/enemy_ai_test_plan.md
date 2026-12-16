@@ -68,8 +68,13 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
 2. Move the player around or dash past the basic so the basic is closer than the tank. It should immediately chase the player rather than backtracking to the tank.
 3. Put a tank far to one side. Enemies outside the shield lane should ignore it and continue their normal behavior.
 4. Spawn two tanks and one nearby support. Exactly one tank should protect that support; the other keeps chasing the player. Add a second support and verify both tanks can take one distinct partner each. Confirm they do not continuously swap assignments.
-5. Destroy the covering tank or break its shield with the large laser. Dependents should immediately return to normal behavior.
-6. Add a wounded tank near a support ship. The support should move into healing distance, without repeatedly circling the player in melee range.
+5. Destroy the covering tank, break its shield with the large laser, or stun it
+   with the wave pulse. Dependents should immediately return to normal behavior.
+6. Add a wounded tank near a support ship. The support should move into healing
+   distance without repeatedly circling the player in melee range. Confirm the
+   field expands only with an in-range ally at or below half HP and retracts
+   when no such ally remains. Stun the support mid-heal; the same retraction
+   must immediately stop healing, and recovery must evaluate demand again.
 7. Move in a straight line across a speed enemy's view: it should lead your movement, physically face its new travel direction, and curve around smoothly. Compare turning at close and far distances and at 30/60/120 FPS.
 8. Approach a railgun ship and then retreat. It should try to back away when close, advance when far, and lead its projectile shots.
 9. Approach a mine ship: it should retreat and deploy mines roughly toward your projected path.

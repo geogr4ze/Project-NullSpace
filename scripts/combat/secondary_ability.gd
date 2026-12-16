@@ -13,6 +13,7 @@ const ANCHOR_PULL_SPEED: float = 340.0
 const PULSE_RADIUS: float = 250.0
 const PULSE_COOLDOWN: float = 8.0
 const PULSE_SPEED: float = 550.0
+const PULSE_STUN_SECONDS: float = 1.5
 
 ## Return a normalized world-space aim vector; a coincident cursor uses ship heading.
 static func aim_direction(origin: Vector2, cursor: Vector2, rotation: float) -> Vector2:

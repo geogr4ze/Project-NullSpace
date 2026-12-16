@@ -6,7 +6,7 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - Hold W/S to move forward/backward and A/D to strafe relative to the cursor. The player should have the same travel speed at different frame rates.
 - Click right-click to toggle alternate mode, then hold/release left-click in default mode: a 120–400 px cursor-directed dash, costing 2 energy, with a 3-second cooldown.
 - Verify the player traverses the projected distance, retracts the shield while charging/dashing, and remains within the viewport.
-- Verify wave repulsion and laser gravity anchor are mode-specific, non-damaging secondaries (see [secondary abilities](secondary_abilities.md)).
+- Verify wave repulsion/stun and laser gravity anchor are mode-specific, non-damaging secondaries (see [secondary abilities](secondary_abilities.md)).
 
 ## Shooting (left click; wheel or 1, 2, 3 select modes)
 - Default weapon: automatic shooting works with the shop option enabled. Energy decreases once for each projectile.

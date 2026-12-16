@@ -613,7 +613,10 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 	_toggle_alt(arena)
 	_check(is_equal_approx(inner.repulsion_velocity.x, 550.0) and inner.health == hp,
 		"One right-click pushes enemies within the expanded 250 px radius without damage")
-	_check(outer.repulsion_velocity.is_zero_approx(), "Pulse excludes targets beyond 250 px")
+	_check(inner.is_stunned() and is_equal_approx(inner.stun_remaining, Ability.PULSE_STUN_SECONDS),
+		"Actual wave right-click also stuns the affected enemy")
+	_check(outer.repulsion_velocity.is_zero_approx() and not outer.is_stunned(),
+		"Pulse excludes targets beyond 250 px")
 	_check(is_equal_approx(Pulse.radius_at(0.8), 250.0),
 		"Visual pulse reaches its mechanical radius before disappearing")
 	_check(player.fire_held and not player.secondary_alt_active and not player.secondary_charging,

@@ -28,7 +28,8 @@ locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
 Default mode: right-click once, then hold left-click to retract the shield and
 charge a dash; release to travel 120–400 px toward the crosshair at 900 px/s. The shield
 returns after the burst; the original cost of 2 energy and 3-second cooldown
-remain. Wave mode uses a 250 px immediate non-damaging repulsion pulse on right-click. Laser mode
+remain. Wave mode uses an immediate 250 px repulsion/stun pulse on right-click,
+with 1.5 s of enemy stun and no direct damage. Laser mode
 throws a non-damaging gravity anchor, with its independent cooldown and a
 charge-controlled throwing distance of 80–500 px and a 200 px field radius. Neither secondary resets
 laser heat. Charging dash or gravity anchor stops WASD and residual drift
@@ -98,12 +99,14 @@ preview lifecycle, gravity attraction and wave repulsion.
    combined at full charge.
    Blades strike only while dashing; tank shields block them. The original ship
    appearance returns on completion or cancellation.
-   In wave mode, right-click during primary fire to verify immediate repulsion. In laser mode, verify the charged
+   In wave mode, right-click during primary fire to verify immediate repulsion,
+   stun, yellow sparks, shield/field retraction and eased turn recovery.
+   In laser mode, verify the charged
    muzzle ball launches to the preview, attracts enemies for the original
    duration, draws inward-moving pixels and collapses without changing heat.
    Verify that the gravity charge stops movement, retracts the shield even
    during shield regeneration, and restores movement and an eligible shield on
-   launch or cancellation. Wave pulse should not stop movement or drop shield.
+   launch or cancellation. Wave pulse should not stop the player's movement or drop the player's shield.
    Cancel a partial or full charge by clicking right-click again before releasing
    left-click. Verify that visuals and shield reset, no energy or cooldown is spent,
    and holding left-click

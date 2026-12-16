@@ -84,7 +84,7 @@ func end_dash() -> void:
 	hit_targets.clear()
 
 ## Sweep both charged blade outlines along the actual dash segment, hitting each enemy once.
-## Requires an active dash and scene-tree membership; queries enemy hulls and tank shields only.
+## Requires an active dash and scene-tree membership; queries hulls and active tank shields.
 func sweep(start: Vector2, finish: Vector2, facing: float) -> void:
 	if not striking or not is_inside_tree():
 		return
@@ -111,6 +111,8 @@ func sweep(start: Vector2, finish: Vector2, facing: float) -> void:
 			var target: Node = contact.get("collider") as Node
 			if is_instance_valid(target) and target.name == "TankShield":
 				target = target.get_parent()
+				if target == null or not target.call("is_tank_shield_active"):
+					continue
 			_register_strike(target)
 
 ## Register a live enemy at most once during the current dash, including a shield-blocked hit.

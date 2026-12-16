@@ -4,7 +4,7 @@ In default and laser modes, right-click toggles the equipped weapon between
 primary and alternate mode. Releasing right-click or using an ability does
 not exit alternate mode. Hold left-click to charge and release left-click to
 execute the alternate; right-click again while holding left-click to cancel.
-In wave mode, right-click activates the repulsion pulse immediately without
+In wave mode, right-click activates the repulsion/stun pulse immediately without
 changing primary firing. Space is not a combat input.
 The gameplay pointer is a 27-pixel blue-white crosshair with a bright
 center and dark contrasting outline. Four blue pixel markers in its diagonal
@@ -21,7 +21,7 @@ resetting progress. No additional permanent health-style bar is introduced.
 | Mode | Secondary | Input | Charge | Independent cooldown |
 |---|---|---|---|---|
 | 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full | 3 s |
-| 2 — Wave | Repulsion pulse | Right-click | Immediate | 8 s |
+| 2 — Wave | Repulsion/stun pulse | Right-click | Immediate | 8 s |
 | 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full | 12 s |
 
 Primary firing and charged alternate mode are mutually exclusive. Toggling
@@ -68,19 +68,48 @@ automatically on return.
   a muted dark root to a bright cutting edge, with no additional glow.
 - Only actual dash travel strikes enemies; swept collision follows the current
   ship-facing blade geometry and covers fast travel between physics ticks.
-- Each enemy can take 6 damage once per dash. Tank shields fully block blade
-  damage, without losing shield HP. Contact damage and player vulnerability
-  remain unchanged. The existing enemy hit effects and kill rewards apply.
+- Each enemy can take 6 damage once per dash. Active tank shields fully block
+  blade damage without losing shield HP; a stunned tank's exposed hull can
+  be hit. Normal contact damage and player vulnerability remain unchanged.
+  The existing enemy hit effects and kill rewards apply.
 - Blades disappear after cancellation, dash completion or death. Without the
   upgrade the dash has identical range, speed, cost and cooldown but no blade
   art or attack.
 
-## Wave repulsion pulse (initial tuning)
+## Wave repulsion and stun pulse (initial tuning)
 
 - Radius: 250 px around the player at activation.
 - Outward impulse: 550 px/s, decaying at 1400 px/s².
 - Independent cooldown: 8 s; no additional energy cost or damage.
-- A single right-click applies the pulse; the expanding ring reaches 250 px before fading.
+- A single right-click applies the pulse; the expanding blue ring reaches
+  250 px before fading. The pulse also stuns living enemies within range
+  for 1.5 s; heavy-enemy knockback resistance is unchanged, including the
+  existing displacement immunity of entering railguns.
+- Stun disables self-propelled movement, aiming, dodge, contact attacks,
+  healing, railgun shots and mine deployment, but external displacement
+  (pulse knockback and gravity) still applies.
+- Tank shields retract using the existing animation, with immediate defense
+  and collision suppression. Stored shield HP is preserved; broken shields
+  still require their original regeneration. Attacks can hit exposed hulls.
+- Railgun and mine attack timers pause. A pending mine windup is cancelled
+  and cannot deploy late. Existing bullets and mines remain active.
+- Yellow pixel sparks use the railgun warning colour and fade toward gold in
+  world space. Emission ends on recovery; no new glow.
+- Recovery ramps turning responsiveness in over 0.55 s using smoothstep,
+  then retains the normal exponential, shortest-angle aim smoothing.
+  Speed ships retain their normal flight-facing behavior.
+
+### Support field activation
+
+- The existing support detection radius remains unchanged (approximately
+  324 px). The field deploys only when a living non-support ally overlaps
+  the radius at or below 50% hull HP.
+- The original support artwork expands and retracts with a 0.25 s eased
+  scale/opacity transition. It heals injured non-support allies in range at
+  the existing non-stacking rate of one HP per second after full deployment.
+- If there is no qualifying ally, or the support is stunned, the field stops
+  healing immediately and retracts with the same transition. A sensor remains
+  active to detect demand; recovery alone does not force deployment.
 
 ## Laser gravity anchor
 
@@ -126,6 +155,7 @@ From the repository root, run each test using the shared runner:
 ```sh
 godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_controls_test.gd
 godot --headless --path . res://tests/test_runner.tscn -- res://tests/dash_blades_test.gd
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/stun_pulse_test.gd
 ```
 
 Automated tests exercise the input map, actual viewport dispatch, HUD
@@ -137,10 +167,14 @@ expiration before the visual collapse, enemy pull/repulsion resistance and
 unchanged heat. Blade tests also verify tucked-sprite pixel alignment and
 restoration, compact arrowhead area and gradient, resized swept hits, one hit
 per enemy per dash, shield blocking, lethal damage and mobility with blades
-locked.
+locked. Stun tests cover all enemy types, preserved knockback and range,
+suppressed shield and stale collider handling, attack cancellation and
+resumption, yellow spark settings, nonlinear turning, contact attack
+suppression, support field demand/transition and healing timer suspension.
 
 Manual playtest: check primary/alternate crosshair visibility on the arena
 background, ring alignment at different resolutions, charge/cooldown contrast, visible
 muzzle animation, launch acceleration and final landing, inward ring/pixel
-readability, collapse, the tucked arm and blade silhouette, shield animation
-and provisional tuning.
+readability, collapse, the tucked arm and blade silhouette, shield/field
+retraction and recovery, yellow sparks, eased enemy turning and provisional
+tuning.

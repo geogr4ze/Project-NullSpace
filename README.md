@@ -25,7 +25,7 @@ This structure-only refactor intentionally preserves existing GDScript gameplay 
 | Left click | Fire primary, or hold/release to charge/execute a selected alternate |
 | Scroll down / up | Next / previous unlocked weapon |
 | 1 / 2 / 3 | Default / wave / laser |
-| Right click | Default/laser: toggle alternate mode (blue crosshair markers); wave: pulse immediately |
+| Right click | Default/laser: toggle alternate mode (blue crosshair markers); wave: repulsion/stun pulse immediately |
 | Right click during alternate charge | Cancel the unfinished charge and return to primary |
 
 Dash is always available; its separate energy-blade upgrade starts unlocked for now.

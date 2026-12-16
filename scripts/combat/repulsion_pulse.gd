@@ -11,7 +11,7 @@ func configure(origin: Vector2) -> void:
 	position = origin
 	z_index = 0
 
-## Apply one outward impulse to living enemies within range, without damage.
+## Apply one outward impulse and a stun to living enemies within range, without damage.
 func _ready() -> void:
 	for enemy: Node in get_tree().get_nodes_in_group("enemy_ai"):
 		if enemy is Node2D and enemy.has_method("apply_repulsion"):
@@ -19,6 +19,8 @@ func _ready() -> void:
 				Ability.PULSE_RADIUS * Ability.PULSE_RADIUS
 			):
 				enemy.call("apply_repulsion", global_position, Ability.PULSE_SPEED)
+				if enemy.has_method("apply_stun"):
+					enemy.call("apply_stun", Ability.PULSE_STUN_SECONDS)
 
 ## Animate the expanding visual ring using elapsed render time, then remove it.
 func _process(delta: float) -> void:
