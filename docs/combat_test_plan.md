@@ -3,11 +3,11 @@
 These gameplay changes are based on the folder-reorganization branch, **not** the original `main` branch. This checklist requires running the project in Godot; only static checks were possible when preparing the change.
 
 ## Movement (run at 30, 60, and 120+ rendered FPS)
-- Hold W/S and rotate with A/D. The player should have the same travel speed at different frame rates.
-- Press E in the default mode: one 0.5-second forward dash, costing 2 energy, then a 3-second cooldown.
+- Hold W/S to move forward/backward and A/D to strafe relative to the cursor. The player should have the same travel speed at different frame rates.
+- Right-click in any weapon mode: one 0.5-second cursor-directed dash, costing 2 energy, then a 3-second cooldown.
 - Verify the player does not move twice when a dash begins, and remains within the viewport.
 
-## Shooting (1, 2, 3 select modes)
+## Shooting (left click; wheel or 1, 2, 3 select modes)
 - Default weapon: automatic shooting works with the shop option enabled. Energy decreases once for each projectile.
 - Wave weapon: charge-up takes roughly 0.7 seconds, then shoots; releasing Fire resets the charge.
 - Laser weapon: 1.25-second charge, heat on successful shots, and cooling at 1 unit/second when not firing (including while overheated or in other modes). Maximum heat locks firing until fully cooled.

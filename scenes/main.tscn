@@ -28,6 +28,7 @@ polygon = PackedVector2Array(0, 0, 0, 900, 1700, 900, 1700, 0, 0, 0, 0, -16, 171
 [node name="UI" parent="." unique_id=2081308492 instance=ExtResource("3_ogbuj")]
 
 [node name="TextureRect" type="TextureRect" parent="." unique_id=1196957029]
+mouse_filter = 2
 offset_left = -16.0
 offset_top = -16.0
 offset_right = 17334.0

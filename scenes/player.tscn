@@ -321,6 +321,9 @@ fill = 1
 fill_from = Vector2(0.5, 0.5)
 fill_to = Vector2(0.5, 0)
 
+[sub_resource type="Gradient" id="Gradient_dash_trail"]
+colors = PackedColorArray(0, 0.45098, 1, 0.65, 0, 0.45098, 1, 0)
+
 [node name="Player" type="CharacterBody2D" unique_id=1498829141]
 process_mode = 1
 collision_mask = 0
@@ -333,6 +336,23 @@ scale = Vector2(1.1, 0.92)
 texture = SubResource("GradientTexture2D_ship_halo")
 script = ExtResource("50_glow")
 intensity = 0.32
+
+[node name="DashTrail" type="CPUParticles2D" parent="."]
+z_index = -1
+emitting = false
+amount = 32
+lifetime = 0.35
+local_coords = false
+emission_shape = 3
+emission_rect_extents = Vector2(11, 8)
+direction = Vector2(0, 1)
+spread = 35.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 10.0
+initial_velocity_max = 36.0
+scale_amount_min = 2.0
+scale_amount_max = 3.5
+color_ramp = SubResource("Gradient_dash_trail")
 
 [node name="PlayerSkin" type="AnimatedSprite2D" parent="." unique_id=2067628723]
 scale = Vector2(0.098, 0.098)
@@ -369,6 +389,7 @@ antialiased = true
 [node name="Node2D" type="Node2D" parent="." unique_id=1664092000]
 
 [node name="Shieldbar" type="ProgressBar" parent="Node2D" unique_id=855765110]
+mouse_filter = 2
 unique_name_in_owner = true
 modulate = Color(1, 1, 1, 0)
 offset_left = -33.0
@@ -381,6 +402,7 @@ max_value = 0.0
 show_percentage = false
 
 [node name="Healthbar" type="ProgressBar" parent="Node2D" unique_id=1023698456]
+mouse_filter = 2
 unique_name_in_owner = true
 modulate = Color(1, 1, 1, 0)
 offset_left = -33.0
@@ -394,6 +416,7 @@ show_percentage = false
 [node name="Mode2_overheat" type="Node2D" parent="." unique_id=685289070]
 
 [node name="Overheatbar" type="ProgressBar" parent="Mode2_overheat" unique_id=975910111]
+mouse_filter = 2
 unique_name_in_owner = true
 visible = false
 offset_left = -37.0

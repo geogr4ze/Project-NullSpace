@@ -38,7 +38,7 @@ above its halo and particles.
 ## Laser release
 
 Holding Fire still limits aiming to the familiar heavy laser rate of 18°/s
-at full charge. Releasing Space ramps turn speed up smoothly to 540°/s over
+at full charge. Releasing the left mouse button ramps turn speed up smoothly to 540°/s over
 0.42 seconds and continues turning at that capped rate until the ship is
 within one degree of the cursor. Default/wave remain instantly mouse-aimed.
 
@@ -53,7 +53,7 @@ godot --headless --path . --script res://tests/subtle_ship_glow_test.gd
 
 ## In-game checks
 
-1. Hold the laser while the cursor is behind the ship. Release Space and
+1. Hold the laser while the cursor is behind the ship. Release the left mouse button and
    confirm it rotates back continuously rather than snapping.
 2. Fire default bullets. Their original sprites and hitboxes must be
    visible, with a much dimmer non-additive glow.

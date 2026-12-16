@@ -1,4 +1,4 @@
-# Mouse Aim and Relative WASD Controls
+# Mouse Aim, Weapon Selection and Dash Controls
 
 Player movement is now relative to the ship's current mouse-facing direction.
 The ship, weapon muzzle, collision shape, and its shield continue rotating
@@ -13,19 +13,30 @@ together, so attacks use the same mouse-aimed heading.
 | S | Move backward, away from its nose |
 | A | Strafe left perpendicular to the ship's nose |
 | D | Strafe right perpendicular to the ship's nose |
-| Space | Fire the currently selected weapon (unchanged) |
-| E | Dash forward in the direction the ship is currently facing (unchanged) |
-| 1 / 2 / 3 | Switch weapons (unchanged) |
+| Left mouse button | Fire or charge the selected weapon |
+| Right mouse button | Dash toward the cursor |
+| Scroll down / up | Next / previous unlocked weapon; wraps around |
+| 1 / 2 / 3 | Select default / wave / laser directly |
 
 WASD may be combined diagonally, but its input is normalized so diagonals do
 not exceed the configured `max_speed`. Existing movement acceleration,
-screen-boundary clamping, dash cooldown and weapon firing rules remain.
+screen-boundary clamping and weapon firing rules remain. Mode changes are
+blocked while firing, dashing or playing the shield animation. Scroll skips
+locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
+
+One right-click starts a 0.5-second, 600 px/s dash toward the cursor, with
+a 3-second cooldown from activation and a cost of 2 energy. All three modes
+may dash, including from rest; the travel direction is fixed on activation
+while aiming remains independent. Normal movement speed resumes afterward.
+The blue particle trail fades in world space. Dashing does not grant
+invulnerability or deal damage; melee can be implemented separately later.
 
 Old A/D steering and the Shift slow-turn binding are removed. Mouse aiming
 remains immediate with default and wave weapons. Holding Fire while the
 large laser is selected now limits angular turn speed: it decreases from
-72 degrees/second at the start of charge to 18 degrees/second when firing.
-Laser overheat, releasing Fire and changing modes restore immediate aiming.
+72 degrees/second at the start of charge to 8 degrees/second when firing.
+Releasing Fire eases turn speed back toward normal; changing modes restores
+immediate aiming.
 
 ## Speed enemy speed
 
@@ -40,12 +51,14 @@ the default multiplier 1.0.
 From the Godot project root:
 
 ```sh
-godot --headless --path . --script res://tests/player_controls_test.gd
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_controls_test.gd
 ```
 
 The test covers four mouse directions, the cursor overlapping the ship,
 forward/back/strafe mapping, rotated movement, normalized diagonal speed,
-input bindings and retention of Fire/Dash.
+input bindings, viewport input dispatch, GUI click isolation, multi-notch
+scrolling, unlock restrictions, dash direction, energy, duration, cooldown
+and normal-speed recovery.
 
 ## Manual checks
 
@@ -58,10 +71,15 @@ input bindings and retention of Fire/Dash.
    launch toward the cursor using the existing muzzle position.
 5. Charge the wave: aiming responds immediately. Charge and fire the laser:
    aiming slows progressively to prevent instant screen-wide sweeps. Test
-   immediate recovery after releasing Fire and during overheat.
-6. Hold E dash while changing aim: the dash stays forward in the aim direction;
-   confirm cooldown, energy drain and wall boundaries remain unchanged.
-7. Check enemy bullets, mines, tank shield blocking and predictive projectile
+   smooth recovery after releasing Fire and during overheat.
+6. Right-click in each mode from rest and while moving. Change aim during
+   the burst: the dash continues along its original direction. Hold right-click
+   or click repeatedly: verify no repeated dash until a new click after cooldown.
+   Verify energy drain, wall bounds and a subtle fading blue trail.
+7. Scroll both ways and use 1/2/3, including with modes locked. Verify that
+   switching wraps, skips locked modes and is blocked while firing or dashing.
+   Click HUD buttons to confirm they do not start firing.
+8. Check enemy bullets, mines, tank shield blocking and predictive projectile
    evasion after moving and firing with the new controls.
-8. Spawn Speed enemies with existing game test mode and confirm their final
+9. Spawn Speed enemies with existing game test mode and confirm their final
    randomized movement speeds are 50% higher than before.

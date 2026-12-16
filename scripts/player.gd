@@ -50,6 +50,7 @@ var shield_conf: bool = false
 @onready var player_skin: AnimatedSprite2D = $PlayerSkin
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var laser_beam: Node2D = $LaserBeam
+@onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var overheat_bar: ProgressBar = $%Overheatbar
 @onready var health_bar: ProgressBar = $%Healthbar
@@ -64,6 +65,12 @@ var laser_fired_this_tick: bool = false
 # Keep accelerating after release until the aim almost catches the cursor.
 var laser_aim_recovering: bool = false
 var laser_release_elapsed: float = 0.0
+
+# Accept presses only when they have not been consumed by the HUD.
+var fire_held: bool = false
+var fire_requested: bool = false
+var dash_requested: bool = false
+var mode_requests: Array[StringName] = []
 
 ## Connect damage, pickup, upgrade and weapon-mode signals; initialize the current mode and UI state.
 func _ready():
@@ -114,6 +121,38 @@ func _change_mode(mode: int) -> void:
 	if shield <= 0 or m2_kill or !shield_conf:
 		shield_skin.frame = 7
 
+## Clear the held fire state on release, even when the HUD consumes that release.
+func _input(event: InputEvent) -> void:
+	if event.is_action_released("Fire"):
+		fire_held = false
+
+## Queue gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
+func _unhandled_input(event: InputEvent) -> void:
+	if death or event.is_echo():
+		return
+	if event.is_action_pressed("Fire"):
+		fire_held = true
+		fire_requested = true
+	elif event.is_action_pressed("dash"):
+		dash_requested = true
+	else:
+		for action: StringName in [
+			&"default_shooting", &"mode1_shooting", &"mode2_shooting",
+			&"next_weapon", &"previous_weapon"
+		]:
+			if event.is_action_pressed(action):
+				# Queue each scroll notch, including multiple events before a physics tick.
+				mode_requests.append(action)
+				break
+
+## Clear pending combat input when pausing or losing focus to prevent stale actions on return.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		fire_held = false
+		fire_requested = false
+		dash_requested = false
+		mode_requests.clear()
+
 ## Update living player rotation, dash, movement, cooldown and weapon logic each physics tick.
 func _physics_process(delta: float) -> void:
 	if death:
@@ -130,10 +169,11 @@ func _physics_process(delta: float) -> void:
 	elif Modecontrol.mode == Modecontrol.MODE1:
 		mode1_control(delta)
 	else:
-		if Input.is_action_pressed("Fire") and Shopcontrol.autofire:
+		if fire_held and Shopcontrol.autofire:
 			fire()
-		elif Input.is_action_just_pressed("Fire"):
+		elif fire_requested:
 			fire()
+	fire_requested = false
 	_update_laser_heat(delta)
 	# Render one steady beam at the muzzle; moving projectiles still do damage.
 	laser_beam.visible = (Modecontrol.mode == Modecontrol.MODE2
@@ -158,22 +198,46 @@ var dash_cooldown: bool = false
 var dashing: bool = false
 var dash_time_remaining: float = 0.0
 var dash_cooldown_remaining: float = 0.0
+var dash_direction: Vector2 = Vector2.UP
 
-## Advance dash and cooldown timers; consume energy and start a dash when input, cooldown and default mode permit.
+## Advance dash and cooldown timers and consume a queued dash request in any weapon mode.
+## delta is elapsed physics time in seconds; an ineligible request has no effect.
 func dash_control(delta: float) -> void:
+	var was_dashing: bool = dashing
 	dash_time_remaining = maxf(0.0, dash_time_remaining - delta)
 	dash_cooldown_remaining = maxf(0.0, dash_cooldown_remaining - delta)
-	dashing = dash_time_remaining > 0.0
-	dash_cooldown = dash_cooldown_remaining > 0.0
+	dashing = not is_zero_approx(dash_time_remaining)
+	dash_cooldown = not is_zero_approx(dash_cooldown_remaining)
 
-	if Input.is_action_just_pressed("dash") and !dash_cooldown:
-		if energy >= 2 and Modecontrol.mode == Modecontrol.DEFAULT:
-			energy -= 2
-			dashing = true
-			dash_cooldown = true
-			dash_time_remaining = DASH_DURATION
-			dash_cooldown_remaining = DASH_COOLDOWN
-			Signalbus.dash.emit()
+	if was_dashing and not dashing:
+		velocity = velocity.limit_length(max_speed)
+	if dash_requested:
+		_try_start_dash(get_global_mouse_position())
+	dash_requested = false
+	# Leave world-space pixels behind as the ship moves; stop emitting when the burst ends.
+	dash_trail.emitting = dashing
+	if dashing:
+		var local_backward: Vector2 = -dash_direction.rotated(-global_rotation)
+		dash_trail.position = local_backward * 18.0
+		dash_trail.direction = local_backward
+
+## Start one cursor-directed dash, returning false without consuming energy if unavailable.
+## The direction is locked at activation, independent of later aim or weapon rotation.
+func _try_start_dash(cursor_position: Vector2) -> bool:
+	if death or dashing or dash_cooldown or energy < 2:
+		return false
+	var to_cursor: Vector2 = cursor_position - global_position
+	if to_cursor.length_squared() < 0.0001:
+		dash_direction = Vector2.UP.rotated(global_rotation)
+	else:
+		dash_direction = to_cursor.normalized()
+	energy -= 2
+	dashing = true
+	dash_cooldown = true
+	dash_time_remaining = DASH_DURATION
+	dash_cooldown_remaining = DASH_COOLDOWN
+	Signalbus.dash.emit()
+	return true
 
 ## Apply the named ship upgrade to player stats and associated displays.
 func _on_ship_upgraded(id: String) -> void:
@@ -248,6 +312,7 @@ func _update_health_bar() -> void:
 	health_bar.value = health
 	if health <= 0 and not death:
 		death = true
+		dash_trail.emitting = false
 		laser_beam.visible = false
 		Signalbus.player_death.emit()
 
@@ -290,7 +355,7 @@ func handle_rotation(delta: float) -> void:
 		laser_aim_recovering = false
 		laser_release_elapsed = 0.0
 		global_rotation = cursor_heading
-	elif Input.is_action_pressed("Fire") and !m2_kill:
+	elif fire_held and !m2_kill:
 		# Keep the laser's deliberately heavy turning during charge and fire.
 		laser_aim_recovering = true
 		laser_release_elapsed = 0.0
@@ -302,8 +367,8 @@ func handle_rotation(delta: float) -> void:
 			global_rotation, cursor_heading, max_turn_rate, delta
 		)
 	elif laser_aim_recovering:
-		# Slowly accelerate out of the 18 degree/second firing limit rather
-		# than instantly snapping to the cursor when Space is released.
+		# Slowly accelerate out of the firing turn limit rather
+		# than instantly snapping to the cursor when the left mouse button is released.
 		laser_release_elapsed += delta
 		var return_rate: float = PlayerControlsScript.laser_release_turn_rate(
 			laser_release_elapsed
@@ -328,8 +393,8 @@ func handle_movement(delta: float) -> void:
 		input_vector, global_rotation
 	)
 	if dashing:
-		# Preserve existing E dash: it boosts forward in the aim direction.
-		velocity = Vector2.UP.rotated(global_rotation) * DASH_SPEED
+		# Lock travel direction for a predictable burst without interfering with aim.
+		velocity = dash_direction * DASH_SPEED
 	else:
 		var target_velocity: Vector2 = movement_direction * max_speed
 		velocity = velocity.lerp(
@@ -339,16 +404,35 @@ func handle_movement(delta: float) -> void:
 	position = position.clamp(Vector2.ZERO, screen_size)
 
 # Mode functions -------------------------------------------------------------------
-## Handle weapon-selection inputs only when not firing, dashing or playing the shield animation; respect unlocked modes.
+## Consume queued mode inputs unless firing, dashing or animating the shield.
+## Number keys select directly; each wheel notch cycles among unlocked modes in order.
 func handle_fire_modes() -> void:
-	if Input.is_action_pressed("Fire") or shield_skin.is_playing() or dashing:
+	if mode_requests.is_empty():
 		return
-	if Input.is_action_just_pressed("default_shooting"):
-		Modecontrol.set_mode(Modecontrol.DEFAULT)
-	if Input.is_action_just_pressed("mode1_shooting") and Shopcontrol.bought_mode1:
-		Modecontrol.set_mode(Modecontrol.MODE1)
-	if Input.is_action_just_pressed("mode2_shooting") and Shopcontrol.bought_mode2:
-		Modecontrol.set_mode(Modecontrol.MODE2)
+	if fire_held or fire_requested or shield_skin.is_playing() or dashing:
+		mode_requests.clear()
+		return
+	var available: Array[int] = [Modecontrol.DEFAULT]
+	if Shopcontrol.bought_mode1:
+		available.append(Modecontrol.MODE1)
+	if Shopcontrol.bought_mode2:
+		available.append(Modecontrol.MODE2)
+	for action: StringName in mode_requests:
+		var selected: int = Modecontrol.mode
+		match action:
+			&"default_shooting":
+				selected = Modecontrol.DEFAULT
+			&"mode1_shooting":
+				selected = Modecontrol.MODE1
+			&"mode2_shooting":
+				selected = Modecontrol.MODE2
+			&"next_weapon":
+				selected = PlayerControlsScript.cycle_mode(available, selected, 1)
+			&"previous_weapon":
+				selected = PlayerControlsScript.cycle_mode(available, selected, -1)
+		if selected in available:
+			Modecontrol.set_mode(selected)
+	mode_requests.clear()
 
 var frameindex_m2: int = 0
 var firing_m2: bool = false
@@ -390,7 +474,7 @@ func mode2_control(delta: float) -> void:
 		if player_skin.animation != "CD_mode2":
 			player_skin.play("CD_mode2")
 		return
-	if Input.is_action_pressed("Fire"):
+	if fire_held:
 		if shield > 0:
 			_shield_deact()
 		charge_time_m2 = minf(LASER_CHARGE_TIME, charge_time_m2 + delta)
@@ -415,7 +499,7 @@ var charge_time_m1: float = 0.0
 
 ## Advance wave-shot charge using elapsed seconds, update its animation and fire when fully charged and allowed.
 func mode1_control(delta: float) -> void:
-	if Input.is_action_pressed("Fire"):
+	if fire_held:
 		charge_time_m1 = minf(MODE1_CHARGE_TIME, charge_time_m1 + delta)
 		frameindex_m1 = mini(wave_last_frame,
 			roundi(charge_time_m1 / MODE1_CHARGE_TIME * float(wave_last_frame)))
