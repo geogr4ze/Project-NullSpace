@@ -1,13 +1,18 @@
 # 50-wave campaign
 
 The runtime source of truth is [waves.json](../data/waves/waves.json). All enemy counts are fixed; only their arrival order and existing spawn positions are randomized. Victory follows the last enemy in wave 50, not the last spawn.
+Each spawned ship carries its wave generation and unique per-wave spawn ID.
+Only outstanding IDs from the active generation can count as kills, so duplicate,
+stale and test-enemy deaths cannot release spawn slots or advance the campaign.
+The HUD displays only the actual started wave number (for example, "Wave: 12").
 
 ## Difficulty and spawning
 
 Threat weights: Basic 1, Speed 2, Support 4, Tank 7, Railgun 9, Mineship 6.
 Target threat is round(10 * 1.065^(wave - 1)), with at least one point of growth each wave. The listed compositions match their exact threat budgets. This is a design estimate, not a guarantee of measured difficulty; enemy interactions, shop upgrades and spawn caps can change the actual experience. No enemy health, damage, weapon settings or AI are scaled by wave.
 
-The first wave retains 10 Basic ships. Later rosters replace the previous 25-wave data and the very large draft wave 50 from the original design notes. The simultaneous cap counts living enemy ships, not mines or projectiles. If the cap is reached, spawning waits for a kill. The timer pauses with the game. New ships use the existing right-edge spawn path.
+The first five waves contain only Basic ships, increasing from 10 to 14;
+Speed ships first appear in wave 6. Later rosters replace the previous 25-wave data and the very large draft wave 50 from the original design notes. The simultaneous cap counts living enemy ships, not mines or projectiles. If the cap is reached, spawning waits for a kill. The timer pauses with the game. New ships use the existing right-edge spawn path.
 
 ## Wave roster
 
@@ -72,7 +77,9 @@ To add an enemy, implement its gameplay/scene and register its unique id and thr
 
 If exporting a standalone Godot build, include data/waves/*.json in the export preset's non-resource file filter because the loader uses FileAccess.
 
-Run tests via the normal test runner:
+Run tests via the normal test runner. The integration regression starts each wave,
+checks its actual HUD and scene-instantiated enemy roster, records real ship deaths,
+rejects invalid or duplicate kills and verifies a single victory after wave 50:
 ```bash
 godot --headless --path . res://tests/test_runner.tscn -- res://tests/wave_campaign_test.gd
 ```

@@ -87,9 +87,10 @@ automatically on return.
   Duration falls quadratically from 3 s at the center to 1 s at the edge
   (1.5 s at 162.5 px). Heavy-enemy knockback resistance is unchanged, including the
   existing displacement immunity of entering railguns.
-- Stun disables self-propelled movement, aiming, dodge, contact attacks,
-  healing, railgun shots and mine deployment, but external displacement
-  (pulse knockback and gravity) still applies.
+- Stun disables thrust, aiming, dodge, contact attacks, healing, railgun
+  shots and mine deployment. Existing velocity is preserved and decays
+  using the player's 1.5/s glide response until recovery or near-rest.
+  External displacement (pulse knockback and gravity) still applies.
 - Tank shields retract using the existing animation, with immediate defense
   and collision suppression. Stored shield HP is preserved; broken shields
   still require their original regeneration. Attacks can hit exposed hulls.
@@ -104,18 +105,20 @@ automatically on return.
 ### Support field activation
 
 - The original support detection radius (approximately 324 px) remains unchanged.
-  Any living overlapping ally below maximum hull HP, including another support,
-  triggers deployment. The provider cannot heal itself.
+  Any living ally whose center is inside that radius and below maximum hull HP,
+  including another support, triggers deployment. Current positions are checked
+  directly rather than relying on delayed physics overlaps. The provider cannot heal itself.
 - The original artwork expands/retracts with its 0.25 s eased transition.
   Each fully deployed field independently accrues 1 HP/s for every injured ally
   in range. Two, three and four overlapping fields contribute 2, 3 and 4 HP/s.
   Whole HP are awarded as earned, capped at the ally's maximum HP.
 - Once no overlapping ally needs healing, the field remains active for 3 s
-  before retracting. Renewed demand resets the countdown to 3 s.
+  before retracting. Renewed demand resets the countdown to 3 s and reverses
+  any ongoing retraction smoothly from its current scale.
 - Stun immediately retracts the field and stops that provider's healing;
   destruction also removes only that provider's contribution. Leaving range,
   full health or suppression discards that provider's unearned fractional HP.
-  The detection sensor remains active; recovery requires actual demand.
+  Detection continues while retracted; recovery requires actual demand.
 
 ## Laser gravity anchor
 

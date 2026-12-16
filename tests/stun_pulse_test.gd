@@ -66,8 +66,9 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 		_check(enemy.is_stunned() and is_equal_approx(
 			enemy.stun_remaining, Ability.pulse_stun_duration(origin.distance_to(enemy.global_position))
 		), "Pulse stuns every in-range enemy type")
-		_check(enemy.health == startup_hp[enemy.type] and enemy.motion_velocity.is_zero_approx(),
-			"Pulse freezes active motion without doing damage")
+		_check(enemy.health == startup_hp[enemy.type]
+			and enemy.motion_velocity.is_equal_approx(Vector2(100, 0)),
+			"Pulse preserves existing momentum without doing damage")
 		var expected_speed: float = Ability.PULSE_SPEED * enemy._secondary_force_multiplier()
 		_check(is_equal_approx(enemy.repulsion_velocity.length(), expected_speed),
 			"Pulse retains original normal/heavy knockback strength")
@@ -141,11 +142,13 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	basic.rotation = 0.2
 	var start_position: Vector2 = basic.global_position
 	var start_heading: float = basic.rotation
+	var start_velocity: Vector2 = basic.motion_velocity
 	for index: int in 12:
 		basic._physics_process(1.0 / 60.0)
 	_check(basic.is_stunned() and basic.global_position.x > start_position.x
-		and basic.motion_velocity.is_zero_approx() and is_equal_approx(basic.rotation, start_heading),
-		"Knockback moves the stunned enemy without self-propelled steering or angle changes")
+		and basic.motion_velocity.length() < start_velocity.length()
+		and basic.motion_velocity.length() > 0.0 and is_equal_approx(basic.rotation, start_heading),
+		"Knockback and decaying momentum move the stunned enemy without steering")
 	var remaining: float = basic.stun_remaining
 	basic.apply_stun(0.1)
 	_check(is_equal_approx(basic.stun_remaining, remaining), "A shorter stun never cuts recovery short")
@@ -306,7 +309,7 @@ func _test_support(main: Node2D, player: Player) -> void:
 		provider._update_support_field(1.0)
 	_check(ally.health == 75, "Overlapping fields never exceed maximum HP")
 
-	# An injured ally leaving the sensor starts the delay; re-entry restores demand.
+	# An injured ally leaving the field starts the delay; re-entry restores demand.
 	ally.health = 20
 	ally.global_position = Vector2(1600, 450)
 	second_ally.health = 75
@@ -326,6 +329,31 @@ func _test_support(main: Node2D, player: Player) -> void:
 	_check(ally.health == hp_before + 1
 		and is_equal_approx(support.support_retraction_remaining, 3.0),
 		"An injured ally re-entering the sensor resets delay and resumes healing")
+	# Verify exact current-position detection without waiting for physics overlap updates.
+	ally.global_position = support.global_position + Vector2(324, 0)
+	hp_before = ally.health
+	support._update_support_field(1.0)
+	_check(ally.health == hp_before and is_equal_approx(support.support_retraction_remaining, 2.0),
+		"Just outside the visible radius cannot heal even if the hull overlaps")
+	ally.global_position = support.global_position + Vector2(323, 0)
+	support._update_support_field(1.0)
+	_check(ally.health == hp_before + 1, "Entering the radius immediately restores demand")
+
+	# An interrupted retraction reverses continuously from its current visual scale.
+	ally.health = int(ally.hpbar.max_value)
+	support._update_support_field(3.125)
+	_check(not support.support_field_active and is_equal_approx(support.support_field_progress, 0.5),
+		"An oversized tick counts only time after the three-second delay toward retraction")
+	ally.health -= 1
+	support._update_support_field(0.0625)
+	_check(support.support_field_active and is_equal_approx(support.support_field_progress, 0.75),
+		"New demand reverses mid-retraction without snapping")
+	support._update_support_field(0.0625)
+	_check(support.support_field_can_heal() and ally.health == int(ally.hpbar.max_value) - 1,
+		"Re-expansion finishes before awarding healing")
+	support._update_support_field(1.0)
+	_check(ally.health == int(ally.hpbar.max_value), "Healing resumes after re-expansion")
+
 	for enemy: EnemyShip in providers + [ally, second_ally, distant]:
 		if is_instance_valid(enemy):
 			enemy.free()
@@ -353,6 +381,21 @@ func _test_gliding(main: Node2D, player: Player) -> void:
 		enemy._physics_process(delta)
 		_check(enemy.motion_velocity.dot(old) < 0.0,
 			"Enemy type %d retains momentum during a direction reversal" % enemy_type)
+		# Stun must use the same zero-thrust glide, rather than discarding velocity.
+		var initial_velocity: Vector2 = Vector2(100, 0)
+		enemy.motion_velocity = initial_velocity
+		enemy.apply_stun(3.0)
+		_check(enemy.motion_velocity.is_equal_approx(initial_velocity),
+			"Stun retains velocity for type %d" % enemy_type)
+		var before_coast: Vector2 = enemy.global_position
+		enemy._physics_process(0.1)
+		_check(enemy.motion_velocity.is_equal_approx(Vector2(85, 0))
+			and enemy.global_position.is_equal_approx(before_coast + Vector2(8.5, 0)),
+			"Stunned type %d glides at the player deceleration rate" % enemy_type)
+		enemy.apply_stun(3.0)
+		enemy._physics_process(0.1)
+		_check(enemy.motion_velocity.is_equal_approx(Vector2(72.25, 0)),
+			"Renewed stun continues deceleration instead of resetting velocity")
 		enemy.free()
 	var coasting: EnemyShip = _spawn(main, Wavecontrol.BASIC, player.global_position)
 	coasting.decision_timer = 100.0

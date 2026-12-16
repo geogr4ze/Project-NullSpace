@@ -22,6 +22,8 @@ var hpvis_time: float = 0.0
 var health: int
 var speed: float
 var type: int = -1
+var campaign_generation: int = -1
+var campaign_spawn_id: int = -1
 var score_amount: int
 var reward_amount: int
 
@@ -77,7 +79,7 @@ var support_retraction_remaining: float = 0.0
 # Each provider tracks earned fractional HP separately for each overlapping ally.
 var support_heal_progress: Dictionary[int, float] = {}
 @onready var support_field: Sprite2D = $%AoeSkin
-@onready var support_sensor: Area2D = $AoeS
+@onready var support_detection: CollisionShape2D = $%AoeSCollision
 @onready var support_field_scale: Vector2 = support_field.scale
 @onready var support_field_alpha: float = support_field.self_modulate.a
 
@@ -88,19 +90,21 @@ var flank_side: int = 0
 var flank_lane: int = 0
 var flank_group_size: int = 1
 
-## Store the selected registered enemy type before the scene enters the tree.
-func configure_enemy(enemy_type: int) -> void:
+## Store the registered type and optional campaign spawn identity before entering the tree.
+## Untracked/test enemies use -1 and cannot contribute to campaign completion.
+func configure_enemy(enemy_type: int, generation: int = -1, spawn_id: int = -1) -> void:
 	type = enemy_type
+	campaign_generation = generation
+	campaign_spawn_id = spawn_id
 
 ## Initialize the enemy's type-specific collisions, visuals, stats and behavior when it enters the scene.
 func _ready():
 	if type < 0:
 		type = Wavecontrol.selection
 	if type == Wavecontrol.SUPPORT:
-		# The original radius stays a detection-only sensor even when healing is inactive.
-		$%AoeSCollision.set_deferred("disabled", false)
-		support_sensor.collision_mask = 1 << 1
-		_update_support_field(0.0)
+		# Keep the authored radius, but determine demand from current ally positions.
+		# No cached physics overlap is needed while the visual expands or retracts.
+		_retract_support_field()
 	if type == Wavecontrol.TANK:
 		tank_shield_deployed = true
 		$%ShieldCollision.set_deferred("disabled", false)
@@ -156,15 +160,19 @@ func _apply_enemy_stats(enemy: int) -> void:
 	# 1.5x as fast as the same spawn would have been previously.
 	speed *= float(Wavecontrol.enemies[enemy].get("speed_multiplier", 1.0))
 
-## Advance stun/knockback or normal enemy AI, movement, support field and eased aim.
+## Advance stunned drift/knockback or normal enemy AI, movement, support field and eased aim.
 ## A stun consumes only its remaining physics time; the rest of a tick permits normal recovery.
 func _physics_process(delta: float) -> void:
 	if !alive or !is_instance_valid(player):
 		return
 	if is_stunned():
 		var stun_step: float = minf(delta, stun_remaining)
-		# Knockback and attraction continue while self-propelled motion and aim are frozen.
-		motion_velocity = Vector2.ZERO
+		# Stun removes thrust, not momentum. Coast using exactly the player's glide response.
+		motion_velocity = PlayerControlsScript.glide_velocity(
+			motion_velocity, Vector2.ZERO, PlayerControlsScript.GLIDE_ACCELERATION, stun_step
+		)
+		if motion_velocity.length_squared() < 0.01:
+			motion_velocity = Vector2.ZERO
 		_apply_external_motion(stun_step)
 		_update_support_field(stun_step)
 		stun_remaining = maxf(0.0, stun_remaining - stun_step)
@@ -249,7 +257,7 @@ func is_stunned() -> bool:
 	return alive and stun_remaining > 0.0
 
 ## Begin or extend a non-damaging stun for positive seconds; never shortens an existing stun.
-## Preserve knockback, freeze AI and contact attacks, retract defenses and interrupt mine windup.
+## Preserve momentum and knockback; freeze AI/attacks, retract defenses and cancel mine windup.
 func apply_stun(duration: float) -> void:
 	if not alive or duration <= 0.0:
 		return
@@ -257,7 +265,6 @@ func apply_stun(duration: float) -> void:
 	stun_remaining = maxf(stun_remaining, duration)
 	if was_stunned:
 		return
-	motion_velocity = Vector2.ZERO
 	incoming_dodge = Vector2.ZERO
 	decision_timer = 0.0
 	$RGShootTimer.paused = true
@@ -497,13 +504,17 @@ func support_field_can_heal() -> bool:
 		and not is_stunned() and support_field_active and support_field_progress >= 1.0
 	)
 
-## Return living allies, including other supports, overlapping the original detection radius.
-## The sensor remains active while the field is retracted; the provider never targets itself.
+## Return living allies whose centers lie inside the authored field radius, including supports.
+## Read current transforms even while retracted; exclude the provider and pending deletions.
 func _support_allies() -> Array[EnemyShip]:
 	var allies: Array[EnemyShip] = []
-	for area: Area2D in support_sensor.get_overlapping_areas():
-		var ally: EnemyShip = area as EnemyShip
-		if ally != null and ally != self and ally.alive and not ally.is_queued_for_deletion():
+	var radius: float = (support_detection.shape as CircleShape2D).radius
+	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
+		var ally: EnemyShip = node as EnemyShip
+		if ally == null or ally == self or not ally.alive or ally.is_queued_for_deletion():
+			continue
+		var offset: Vector2 = support_detection.to_local(ally.global_position)
+		if offset.length_squared() <= radius * radius:
 			allies.append(ally)
 	return allies
 
@@ -522,30 +533,30 @@ func _update_support_field(delta: float) -> void:
 		if ally.health < int(ally.hpbar.max_value):
 			injured_allies.append(ally)
 
-	var transition_delta: float = delta
+	var deployment_time: float = (1.0 - support_field_progress) * SUPPORT_FIELD_TRANSITION
+	var deployed_step: float = delta
 	if not injured_allies.is_empty():
 		support_retraction_remaining = SUPPORT_RETRACTION_DELAY
 		support_field_active = true
 	else:
-		# Keep the field deployed until the delay expires, including partial physics ticks.
-		transition_delta = maxf(0.0, delta - support_retraction_remaining)
+		# Advance any unfinished expansion during the idle period, then retract only
+		# for the part of this tick after the countdown expires.
+		deployed_step = minf(delta, support_retraction_remaining)
 		support_retraction_remaining = maxf(0.0, support_retraction_remaining - delta)
 		if is_zero_approx(support_retraction_remaining):
 			support_retraction_remaining = 0.0
 		support_field_active = support_retraction_remaining > 0.0
 
-	var deployment_time: float = (1.0 - support_field_progress) * SUPPORT_FIELD_TRANSITION
-	var target: float = 1.0 if support_field_active else 0.0
-	# During the idle delay, an unfinished deployment can still complete.
-	if support_field_active:
-		transition_delta = delta
 	support_field_progress = move_toward(
-		support_field_progress, target, transition_delta / SUPPORT_FIELD_TRANSITION
+		support_field_progress, 1.0, deployed_step / SUPPORT_FIELD_TRANSITION
+	)
+	support_field_progress = move_toward(
+		support_field_progress, 0.0, (delta - deployed_step) / SUPPORT_FIELD_TRANSITION
 	)
 	_update_support_visual()
 
 	if support_field_can_heal():
-		_heal_support_allies(injured_allies, maxf(0.0, delta - deployment_time))
+		_heal_support_allies(injured_allies, maxf(0.0, deployed_step - deployment_time))
 	else:
 		support_heal_progress.clear()
 
@@ -678,7 +689,9 @@ func _take_damage(amount: int) -> void:
 	skin.self_modulate = Color(4.0, 4.0, 4.0)
 	if health == 0:
 		alive = false
-		Signalbus.kc_point.emit()
+		if type == Wavecontrol.SUPPORT:
+			_retract_support_field()
+		Signalbus.kc_point.emit(campaign_generation, campaign_spawn_id)
 		Signalbus.score.emit(score_amount)
 		Signalbus.money.emit(reward_amount)
 		queue_free()

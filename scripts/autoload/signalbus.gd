@@ -20,16 +20,16 @@ signal score(points: int)
 @warning_ignore("unused_signal")
 signal energy_low
 @warning_ignore("unused_signal")
-signal next_wave
+signal next_wave(wave_number: int)
 @warning_ignore("unused_signal")
 signal money(amount: int)
 #enemy signals
 @warning_ignore("unused_signal")
 signal enemy_hit(body_hit: Node2D)
 @warning_ignore("unused_signal")
-signal kc_point
+signal kc_point(generation: int, spawn_id: int)
 @warning_ignore("unused_signal")
-signal new_enemy(enemy_type: int)
+signal new_enemy(enemy_type: int, generation: int, spawn_id: int)
 @warning_ignore("unused_signal")
 signal shot_RG(bullet: RigidBody2D)
 @warning_ignore("unused_signal")

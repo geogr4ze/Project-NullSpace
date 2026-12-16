@@ -22,9 +22,9 @@ func _restore_energy_label() -> void:
 	if is_instance_valid(player):
 		update_energy(player.energy)
 
-## Display the current wave out of the campaign maximum, replacing the previous fade animation.
+## Display only the current wave number, replacing the previous fade animation.
 func update_wave(wave: int) -> void:
-	wave_label.text = "Wave: %d / %d" % [wave, Wavecontrol.max_wave]
+	wave_label.text = "Wave: %d" % wave
 	if wave_tween != null and wave_tween.is_valid():
 		wave_tween.kill()
 	wave_label.modulate.a = 0.0

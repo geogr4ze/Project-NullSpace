@@ -22,17 +22,22 @@ func _run() -> void:
 	Wavecontrol.wave_active = true
 	Wavecontrol.spawned_enemy_count = Wavecontrol.total_enemy_count
 	Wavecontrol.enemy_kc = Wavecontrol.total_enemy_count - 1
-	Wavecontrol.kill_count()
+	Wavecontrol.outstanding_spawns[Wavecontrol.total_enemy_count] = true
+	Wavecontrol.kill_count(Wavecontrol.spawn_generation, Wavecontrol.total_enemy_count)
 	_check(completion_count == 1 and Wavecontrol.wave == Wavecontrol.max_wave, "next wave prepared before completion")
 	Wavecontrol.wave_active = true
 	Wavecontrol.spawned_enemy_count = Wavecontrol.total_enemy_count
 	Wavecontrol.enemy_kc = Wavecontrol.total_enemy_count - 1
-	Wavecontrol.kill_count()
-	Wavecontrol.kill_count()
+	Wavecontrol.outstanding_spawns[Wavecontrol.total_enemy_count] = true
+	var generation: int = Wavecontrol.spawn_generation
+	var spawn_id: int = Wavecontrol.total_enemy_count
+	Wavecontrol.kill_count(generation, spawn_id)
+	Wavecontrol.kill_count(generation, spawn_id)
 	_check(
 		victory_count == 1
 		and completion_count == 1
-		and Wavecontrol.finished,
+		and Wavecontrol.finished
+		and Wavecontrol.wave == Wavecontrol.max_wave,
 		"victory emitted once without extra wave"
 	)
 	_check(not Wavecontrol.can_start_wave(), "cannot start wave 51")

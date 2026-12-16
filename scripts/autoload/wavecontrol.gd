@@ -77,6 +77,9 @@ var spawn_in_progress: bool = false
 var wave_active: bool = false
 var finished: bool = false
 var spawn_generation: int = 0
+var prepared_wave: int = 0
+# IDs exist only for outstanding enemies spawned by the active wave.
+var outstanding_spawns: Dictionary[int, bool] = {}
 
 ## Invalidate old spawn sequences and reset campaign state to wave one, including current enemy totals.
 func reset_run() -> void:
@@ -84,7 +87,6 @@ func reset_run() -> void:
 	wave = 1
 	enemy = BASIC
 	selection = BASIC
-	enemy_kc = 0
 	spawn_in_progress = false
 	wave_active = false
 	finished = false
@@ -96,6 +98,7 @@ func stop_run() -> void:
 	wave_active = false
 	spawn_in_progress = false
 	finished = true
+	outstanding_spawns.clear()
 
 ## Initialize RNG, load campaign definitions, calculate totals and connect the kill-count signal.
 func _ready():
@@ -108,40 +111,49 @@ func _ready():
 # Wave completion is checked only when an enemy dies, not every frame.
 
 # Collects total number of enemies that are meant to spawn
-## Reset counters and load the current wave's counts, capacity and threat from its campaign definition; leave empty if outside campaign range.
+## Reset spawn/death tracking and load the current wave's counts, capacity and threat.
+## Leave the wave unprepared if its definition is absent or does not match its number.
 func new_enemy_totals() -> void:
 	total_enemy_count = 0
 	spawned_enemy_count = 0
+	enemy_kc = 0
+	prepared_wave = 0
+	outstanding_spawns.clear()
 	max_alive = 0
 	wave_threat = 0
 	enemy_per_round.clear()
 	if wave < 1 or wave > campaign.size():
 		return
 	var definition: Dictionary = campaign[wave - 1]
+	if int(definition["wave"]) != wave:
+		push_error("Campaign definition does not match wave %d" % wave)
+		return
+	prepared_wave = wave
 	enemy_per_round = definition["counts"].duplicate()
 	total_enemy_count = definition["total"]
 	wave_threat = definition["threat"]
 	spawnrate = definition["spawn_interval"]
 	max_alive = definition["max_alive"]
 
-## Record eligible enemy deaths and advance or finish the campaign when the current wave's total is reached; ignores inactive/test runs and excess counts.
-func kill_count() -> void:
-	if test_enable or finished or not wave_active or enemy_kc >= spawned_enemy_count:
+## Record a death once, only for a spawn belonging to the active campaign generation.
+## Advance after every configured enemy has spawned and been defeated; emit victory at wave 50.
+func kill_count(generation: int, spawn_id: int) -> void:
+	if test_enable or finished or not wave_active or generation != spawn_generation:
+		return
+	if not outstanding_spawns.erase(spawn_id):
 		return
 	enemy_kc += 1
-	if enemy_kc < total_enemy_count:
+	if spawned_enemy_count != total_enemy_count or enemy_kc != total_enemy_count:
 		return
 	var completed_wave: int = wave
 	spawn_generation += 1
 	spawn_in_progress = false
 	wave_active = false
-	enemy_kc = 0
-	wave += 1
-	total_enemy_count = 0
-	if wave > max_wave:
+	if completed_wave == max_wave:
 		stop_run()
 		Signalbus.game_over.emit(true)
 		return
+	wave = completed_wave + 1
 	new_enemy_totals()
 	Signalbus.wave_complete.emit(completed_wave)
 
@@ -166,11 +178,14 @@ func can_start_wave() -> bool:
 		and not test_enable
 		and not wave_active
 		and not spawn_in_progress
+		and wave >= 1
 		and wave <= max_wave
+		and prepared_wave == wave
 		and total_enemy_count > 0
 	)
 
-## Start an eligible wave and asynchronously emit/spawn enemies at configured intervals subject to capacity and generation cancellation. Mutates wave state.
+## Start an eligible wave, emit its number and spawn its exact roster at configured intervals.
+## Each spawn has a generation and ID; capacity and cancellation apply throughout.
 func spawn_enemy() -> void:
 	if not can_start_wave():
 		return
@@ -178,8 +193,11 @@ func spawn_enemy() -> void:
 	spawn_in_progress = true
 	spawn_generation += 1
 	var generation: int = spawn_generation
-	Signalbus.next_wave.emit()
-	while generation == spawn_generation and wave_active and not finished and spawned_enemy_count < total_enemy_count:
+	Signalbus.next_wave.emit(wave)
+	while (
+		generation == spawn_generation and wave_active and not finished
+		and spawned_enemy_count < total_enemy_count
+	):
 		await get_tree().create_timer(spawnrate, false).timeout
 		if generation != spawn_generation or finished or not wave_active:
 			return
@@ -191,10 +209,12 @@ func spawn_enemy() -> void:
 			break
 		enemy_per_round[enemy_type] -= 1
 		spawned_enemy_count += 1
+		var spawn_id: int = spawned_enemy_count
+		outstanding_spawns[spawn_id] = true
 		# Mark the final spawn before emitting, in case a listener defeats it immediately.
 		if spawned_enemy_count == total_enemy_count:
 			spawn_in_progress = false
-		Signalbus.new_enemy.emit(enemy_type)
+		Signalbus.new_enemy.emit(enemy_type, generation, spawn_id)
 	if generation == spawn_generation:
 		spawn_in_progress = false
 
@@ -210,4 +230,4 @@ func test_spawn() -> void:
 		await get_tree().create_timer(0.01, false).timeout
 		if generation != spawn_generation or finished:
 			return
-		Signalbus.new_enemy.emit(enemy_type)
+		Signalbus.new_enemy.emit(enemy_type, -1, -1)
