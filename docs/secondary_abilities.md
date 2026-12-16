@@ -1,7 +1,11 @@
 # Mode-specific secondary abilities
 
-The right mouse button activates the currently selected weapon's secondary
-ability. The gameplay pointer is a 27-pixel blue-white crosshair with a bright
+A right-click toggles the currently equipped weapon between primary and alternate
+mode. Releasing right-click does not change the selection, and using an ability
+does not exit alternate mode. Press Space in alternate mode to activate its
+secondary ability. Release Space to fire charged abilities; click right-click
+again before releasing Space to cancel and return to primary mode.
+The gameplay pointer is a 27-pixel blue-white crosshair with a bright
 center and dark contrasting outline; normal menu and paused-game pointers are
 restored. Charged abilities draw a blue circular charge meter around the
 crosshair and a dashed line to the projected endpoint. The gravity anchor
@@ -13,16 +17,22 @@ resetting progress. No additional permanent health-style bar is introduced.
 
 | Mode | Secondary | Input | Charge | Independent cooldown |
 |---|---|---|---|---|
-| 1 — Default | Dash | Hold/release or tap | 0.8 s to full | 3 s |
-| 2 — Wave | Repulsion pulse | Press | Immediate | 8 s |
-| 3 — Laser | Gravity anchor | Hold/release or tap | 0.8 s to full | 12 s |
+| 1 — Default | Dash | Hold/release Space or tap | 0.8 s to full | 3 s |
+| 2 — Wave | Repulsion pulse | Press Space | Immediate | 8 s |
+| 3 — Laser | Gravity anchor | Hold/release Space or tap | 0.8 s to full | 12 s |
 
-Primary firing and secondary charging are mutually exclusive. Weapon switching
+Primary firing and alternate mode are mutually exclusive. Right-click interrupts a
+primary charge; after toggling back, a fresh left-click is required to fire again.
+A cancelled secondary requires a fresh Space press in alternate mode. Right-click
+alone never fires an ability. The alternate selection follows the equipped weapon
+when it changes. Weapon switching
 is blocked while charging, dashing or undergoing the existing primary-fire and
 shield-animation restrictions. A tap before the next physics tick still uses
 the minimum range. Full charge caps the distance without auto-releasing.
-Pausing or losing window focus cancels unfinished charges without spending
-energy or starting cooldown; no held input triggers automatically on return.
+Toggling back to primary mode before releasing Space, pausing or losing window
+focus cancels unfinished charges without spending energy or starting cooldown.
+Pause and focus loss also return to primary mode. No held input triggers
+automatically on return.
 
 ## Default dash
 

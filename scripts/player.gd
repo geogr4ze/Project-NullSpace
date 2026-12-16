@@ -74,6 +74,7 @@ var laser_release_elapsed: float = 0.0
 # Accept presses only when they have not been consumed by the HUD.
 var fire_held: bool = false
 var fire_requested: bool = false
+var secondary_alt_active: bool = false
 var secondary_requested: bool = false
 var secondary_held: bool = false
 var secondary_released: bool = false
@@ -163,24 +164,35 @@ func _change_mode(mode: int) -> void:
 	if shield <= 0 or m2_kill or !shield_conf:
 		shield_skin.frame = 7
 
-## Record releases even if the HUD consumes them; only accepted gameplay presses can execute.
+## Record combat-button releases even over the HUD. Releasing right-click leaves mode unchanged.
 func _input(event: InputEvent) -> void:
 	if event.is_action_released("Fire"):
 		fire_held = false
-	if event.is_action_released("secondary_ability") and secondary_held:
+	if event.is_action_released("secondary_charge") and secondary_held:
 		secondary_held = false
 		secondary_released = true
 
-## Queue gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
+## Accept gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
+## Right-click toggles the current weapon's alternate mode and cancels unfinished charges.
+## Only a fresh Space press in alternate mode starts a secondary.
 func _unhandled_input(event: InputEvent) -> void:
 	if death or event.is_echo():
 		return
 	if event.is_action_pressed("Fire"):
-		if not secondary_charging and not secondary_requested:
+		if not secondary_alt_active and not secondary_charging and not secondary_requested:
 			fire_held = true
 			fire_requested = true
 	elif event.is_action_pressed("secondary_ability"):
-		if not secondary_held:
+		secondary_alt_active = not secondary_alt_active
+		fire_held = false
+		fire_requested = false
+		if not secondary_alt_active:
+			# A Space release already accepted is committed to the next physics tick.
+			if not secondary_released and (secondary_charging or secondary_requested):
+				_cancel_secondary_charge()
+			secondary_held = false
+	elif event.is_action_pressed("secondary_charge"):
+		if secondary_alt_active and not secondary_held:
 			secondary_held = true
 			secondary_requested = true
 	else:
@@ -193,11 +205,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				mode_requests.append(action)
 				break
 
-## Clear pending combat input when pausing or losing focus to prevent stale actions on return.
+## Return to primary mode and clear combat input when pausing or losing focus.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		fire_held = false
 		fire_requested = false
+		secondary_alt_active = false
 		secondary_requested = false
 		secondary_held = false
 		secondary_released = false
@@ -265,7 +278,7 @@ func dash_control(delta: float) -> void:
 	gravity_cooldown = maxf(0.0, gravity_cooldown - delta)
 	pulse_cooldown = maxf(0.0, pulse_cooldown - delta)
 
-## Consume accepted secondary presses/releases; taps use minimum charge and holds cap at full.
+## Consume accepted Space presses/releases; taps use minimum charge and holds cap at full.
 ## Wave repulsion executes on press; default dash and laser anchor execute on release.
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
@@ -318,10 +331,13 @@ func _begin_secondary() -> void:
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
 
-## Cancel an unfinished secondary without spending energy or starting cooldown.
-## Restore a previously suppressed shield when eligible and remove its preview.
+## Cancel unfinished or queued secondary input without spending energy or starting cooldown.
+## Restore a suppressed shield, hide visuals and require a fresh Space press to charge again.
 func _cancel_secondary_charge() -> void:
 	var dropped_shield: bool = secondary_charging and secondary_mode == Modecontrol.DEFAULT
+	secondary_requested = false
+	secondary_held = false
+	secondary_released = false
 	secondary_charging = false
 	secondary_mode = -1
 	secondary_elapsed = 0.0

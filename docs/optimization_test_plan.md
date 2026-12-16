@@ -10,7 +10,7 @@ This change is a code-review refactor. **Godot has not been run automatically.**
 
 ## Player / combat (keep the original balance)
 
-- Test relative WASD, mouse aiming, right-click dash, and left-click shooting in all three modes.
+- Test relative WASD, mouse aiming, alternate mode toggle and Space dash, and left-click shooting in all three modes.
 - Verify the existing energy costs, charge durations, laser heat/cooling, and firing behavior are unchanged.
 - Shoot enemies and mines; confirm no duplicate damage or kill rewards.
 - With tanks, verify their shield blocks normal bullets but not laser shots.
