@@ -6,8 +6,10 @@ does not exit alternate mode. Press Space in alternate mode to activate its
 secondary ability. Release Space to fire charged abilities; click right-click
 again before releasing Space to cancel and return to primary mode.
 The gameplay pointer is a 27-pixel blue-white crosshair with a bright
-center and dark contrasting outline; normal menu and paused-game pointers are
-restored. Charged abilities draw a blue circular charge meter around the
+center and dark contrasting outline. Four blue pixel markers in its diagonal
+gaps identify alternate mode, even while idle or cooling down; the aim point
+and size remain identical. Normal menu and paused-game pointers are restored.
+Charged abilities draw a blue circular charge meter around the
 crosshair and a dashed line to the projected endpoint. The gravity anchor
 also previews its field radius. On release, the same ring becomes a muted
 slate-blue cooldown indicator, refilling from empty until the selected
@@ -29,6 +31,10 @@ when it changes. Weapon switching
 is blocked while charging, dashing or undergoing the existing primary-fire and
 shield-animation restrictions. A tap before the next physics tick still uses
 the minimum range. Full charge caps the distance without auto-releasing.
+While charging dash or gravity anchor, movement and residual drift stop
+immediately; aiming remains available. Moving resumes after cancellation or
+anchor launch, or follows the committed dash on dash release. The instant wave
+pulse and idle alternate mode do not restrict movement.
 Toggling back to primary mode before releasing Space, pausing or losing window
 focus cancels unfinished charges without spending energy or starting cooldown.
 Pause and focus loss also return to primary mode. No held input triggers
@@ -67,6 +73,9 @@ automatically on return.
   railguns entering the arena are unaffected until they arrive.
 - The field is independent of weapon selection once deployed.
 - Charge affects placement, not attraction strength, radius or duration.
+- Shield retracts during gravity charge and cannot reactivate through idle
+  laser logic or regeneration. Launch/cancellation restores it when configured,
+  nonempty and not blocked by existing laser overheat lockout.
 - The laser's charge time, turning caps, heat, lockout and cooling rate
   remain unchanged.
 
@@ -95,13 +104,14 @@ godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_con
 ```
 
 Automated tests exercise the input map, actual viewport dispatch, HUD
-isolation, charge caps, tap range, predicted travel, shield suppression,
-cooldown ring refill and mode selection, cancellation, matching muzzle/flight
+isolation, charge caps, tap range, predicted travel, complete movement lock
+and recovery during charged abilities, shield suppression and recovery,
+alternate cursor markers, cooldown refill, cancellation, matching muzzle/flight
 visual state, eased flight timing, inward and fading pulse math, attraction
 expiration before the visual collapse, enemy pull/repulsion resistance and
 unchanged heat.
 
-Manual playtest: check brighter crosshair visibility on the arena background,
-ring alignment at different resolutions, charge/cooldown contrast, visible
+Manual playtest: check primary/alternate crosshair visibility on the arena
+background, ring alignment at different resolutions, charge/cooldown contrast, visible
 muzzle animation, launch acceleration and final landing, inward ring/pixel
 readability, collapse, shield animation and provisional tuning.

@@ -32,7 +32,11 @@ returns after the burst; the original cost of 2 energy and 3-second cooldown
 remain. Wave mode uses an immediate non-damaging repulsion pulse. Laser mode
 throws a non-damaging gravity anchor, with its independent cooldown and a
 charge-controlled throwing distance of 80–500 px. Neither secondary resets
-laser heat. The contextual target preview vanishes on release or cancellation;
+laser heat. Charging dash or gravity anchor stops WASD and residual drift
+while still allowing aim; both suppress the shield until the charge ends
+(or the dash completes). Four blue diagonal crosshair markers indicate
+alternate selection independently of charge and cooldown.
+The contextual target preview vanishes on release or cancellation;
 the crosshair ring shows the selected ability's independent cooldown until ready.
 The laser's muzzle ball launches with an eased flight and world-space pixels,
 then shows contracting pixel rings and a purely visual final collapse.
@@ -64,8 +68,9 @@ godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_con
 The test covers four mouse directions, the cursor overlapping the ship,
 forward/back/strafe mapping, rotated movement, normalized diagonal speed,
 input bindings, viewport input dispatch, GUI click isolation, multi-notch
-scrolling, unlock restrictions, dash charge, direction, energy, shield recovery,
-range, cooldown, preview lifecycle, gravity attraction and wave repulsion.
+scrolling, unlock restrictions, dash charge, direction, energy, movement lock
+and recovery, shield suppression/recovery, cursor selection, range, cooldown,
+preview lifecycle, gravity attraction and wave repulsion.
 
 ## Manual checks
 
@@ -81,11 +86,17 @@ range, cooldown, preview lifecycle, gravity attraction and wave repulsion.
    smooth recovery after releasing Fire and during overheat.
 6. Click and release right-click once, then tap or hold/release Space in default mode.
    Verify alternate mode stays selected after releasing right-click and after using
-   an ability. Change aim during the burst: the dash follows its original direction. Verify charge arc, endpoint,
-   energy drain, shield retraction/recovery, cooldown and fading blue trail.
+   an ability, with the diagonal crosshair markers visible even at idle.
+   Hold WASD before and during charging: the ship must stop immediately and
+   continue aiming. Change aim during the burst: the dash follows its original
+   direction. Verify charge arc, endpoint, energy drain, shield retraction/recovery,
+   cooldown and fading blue trail.
    In wave mode, verify immediate repulsion. In laser mode, verify the charged
    muzzle ball launches to the preview, attracts enemies for the original
    duration, draws inward-moving pixels and collapses without changing heat.
+   Verify that the gravity charge stops movement, retracts the shield even
+   during shield regeneration, and restores movement and an eligible shield on
+   launch or cancellation. Wave pulse should not stop movement or drop shield.
    Cancel a partial or full charge by clicking right-click again before releasing
    Space. Verify that visuals and shield reset, no energy or cooldown is spent,
    and holding Space

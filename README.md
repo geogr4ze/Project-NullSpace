@@ -25,7 +25,7 @@ This structure-only refactor intentionally preserves existing GDScript gameplay 
 | Left click | Fire or charge the primary weapon in primary mode |
 | Scroll down / up | Next / previous unlocked weapon |
 | 1 / 2 / 3 | Default / wave / laser |
-| Right click | Toggle the selected weapon’s primary/alternate mode |
+| Right click | Toggle the selected weapon’s primary/alternate mode (blue crosshair markers) |
 | Space (in alternate mode) | Charge/release dash or gravity anchor; tap for repulsion |
 | Right click during alternate charge | Cancel the unfinished charge and return to primary |
 

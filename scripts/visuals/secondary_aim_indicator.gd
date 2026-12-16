@@ -16,8 +16,8 @@ var target: Vector2
 var field_radius: float = 0.0
 
 ## Return the centered transparent cursor bitmap with a bright core and dark contrasting outline.
-## The bitmap is 27 pixels square and the hotspot is CURSOR_HOTSPOT.
-static func crosshair_bitmap() -> Image:
+## The 27-pixel bitmap keeps CURSOR_HOTSPOT; alternate adds four diagonal pixel markers.
+static func crosshair_bitmap(alternate: bool = false) -> Image:
 	var bitmap: Image = Image.create(CURSOR_SIZE, CURSOR_SIZE, false, Image.FORMAT_RGBA8)
 	bitmap.fill(Color.TRANSPARENT)
 	var outline: Color = Color8(5, 12, 26, 255)
@@ -35,11 +35,20 @@ static func crosshair_bitmap() -> Image:
 			bitmap.fill_rect(Rect2i(arm.position + Vector2i(1, 2), Vector2i(7, 1)), highlight)
 	bitmap.fill_rect(Rect2i(11, 11, 5, 5), outline)
 	bitmap.fill_rect(Rect2i(12, 12, 3, 3), highlight)
+	if alternate:
+		# Diagonal markers fit inside the native cursor and clear the external charge ring.
+		for corner: Vector2i in [
+			Vector2i(4, 4), Vector2i(18, 4), Vector2i(4, 18), Vector2i(18, 18)
+		]:
+			var marker: Rect2i = Rect2i(corner, Vector2i(5, 5))
+			bitmap.fill_rect(marker, outline)
+			bitmap.fill_rect(marker.grow(-1), DEFAULT_COLOR)
+			bitmap.set_pixelv(corner + Vector2i(2, 2), highlight)
 	return bitmap
 
-## Build the native cursor texture from the pixel bitmap; its center remains the aim point.
-static func crosshair_texture() -> ImageTexture:
-	return ImageTexture.create_from_image(crosshair_bitmap())
+## Build a native cursor texture for primary or alternate mode with the same centered aim point.
+static func crosshair_texture(alternate: bool = false) -> ImageTexture:
+	return ImageTexture.create_from_image(crosshair_bitmap(alternate))
 
 ## Keep indicators upright in world space and above the ship without intercepting mouse input.
 func _ready() -> void:
