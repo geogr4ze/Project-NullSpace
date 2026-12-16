@@ -20,15 +20,15 @@ This structure-only refactor intentionally preserves existing GDScript gameplay 
 
 | Input | Action |
 |---|---|
-| Mouse | Aim |
+| Mouse | Aim with crosshair |
 | W / A / S / D | Forward / strafe left / backward / strafe right |
 | Left click | Fire or charge weapon |
 | Scroll down / up | Next / previous unlocked weapon |
 | 1 / 2 / 3 | Default / wave / laser |
-| Right click | Dash toward the cursor |
+| Right click | Mode-specific secondary (hold/release to charge dash or gravity anchor) |
 
-See [the player controls test plan](docs/player_controls_test_plan.md) for dash
-timing and weapon-switch rules.
+See [the player controls test plan](docs/player_controls_test_plan.md) for weapon-switch rules.
+See [secondary abilities](docs/secondary_abilities.md) for charge, preview and cooldown details.
 
 ## Campaign
 

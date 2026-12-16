@@ -8,28 +8,30 @@ together, so attacks use the same mouse-aimed heading.
 
 | Input | Action |
 |---|---|
-| Move mouse | Aim toward the cursor (slower while charging or firing the laser) |
+| Move mouse | Aim with the crosshair (slower while charging or firing the laser) |
 | W | Move forward in the direction the ship is facing |
 | S | Move backward, away from its nose |
 | A | Strafe left perpendicular to the ship's nose |
 | D | Strafe right perpendicular to the ship's nose |
 | Left mouse button | Fire or charge the selected weapon |
-| Right mouse button | Dash toward the cursor |
+| Right mouse button | Mode-specific secondary: charged dash, pulse or charged gravity anchor |
 | Scroll down / up | Next / previous unlocked weapon; wraps around |
 | 1 / 2 / 3 | Select default / wave / laser directly |
 
 WASD may be combined diagonally, but its input is normalized so diagonals do
 not exceed the configured `max_speed`. Existing movement acceleration,
 screen-boundary clamping and weapon firing rules remain. Mode changes are
-blocked while firing, dashing or playing the shield animation. Scroll skips
+blocked while firing, charging a secondary, dashing or playing the shield animation. Scroll skips
 locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
 
-One right-click starts a 0.5-second, 600 px/s dash toward the cursor, with
-a 3-second cooldown from activation and a cost of 2 energy. All three modes
-may dash, including from rest; the travel direction is fixed on activation
-while aiming remains independent. Normal movement speed resumes afterward.
-The blue particle trail fades in world space. Dashing does not grant
-invulnerability or deal damage; melee can be implemented separately later.
+Default mode: hold right-click to retract the shield and charge a dash;
+release to travel 90–300 px toward the crosshair at 600 px/s. The shield
+returns after the burst; the original cost of 2 energy and 3-second cooldown
+remain. Wave mode uses an immediate non-damaging repulsion pulse. Laser mode
+throws a non-damaging gravity anchor, with its independent cooldown and a
+charge-controlled throwing distance of 80–500 px. Neither secondary resets
+laser heat. The contextual charge arc and target preview vanish on release or
+cancellation. See [secondary abilities](secondary_abilities.md) for details.
 
 Old A/D steering and the Shift slow-turn binding are removed. Mouse aiming
 remains immediate with default and wave weapons. Holding Fire while the
@@ -57,8 +59,8 @@ godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_con
 The test covers four mouse directions, the cursor overlapping the ship,
 forward/back/strafe mapping, rotated movement, normalized diagonal speed,
 input bindings, viewport input dispatch, GUI click isolation, multi-notch
-scrolling, unlock restrictions, dash direction, energy, duration, cooldown
-and normal-speed recovery.
+scrolling, unlock restrictions, dash charge, direction, energy, shield recovery,
+range, cooldown, preview lifecycle, gravity attraction and wave repulsion.
 
 ## Manual checks
 
@@ -72,10 +74,11 @@ and normal-speed recovery.
 5. Charge the wave: aiming responds immediately. Charge and fire the laser:
    aiming slows progressively to prevent instant screen-wide sweeps. Test
    smooth recovery after releasing Fire and during overheat.
-6. Right-click in each mode from rest and while moving. Change aim during
-   the burst: the dash continues along its original direction. Hold right-click
-   or click repeatedly: verify no repeated dash until a new click after cooldown.
-   Verify energy drain, wall bounds and a subtle fading blue trail.
+6. Tap and hold/release right-click in default mode. Change aim during the
+   burst: the dash follows its original direction. Verify charge arc, endpoint,
+   energy drain, shield retraction/recovery, cooldown and fading blue trail.
+   In wave mode, verify immediate repulsion. In laser mode, verify the charged
+   anchor lands at the preview and attracts enemies without changing heat.
 7. Scroll both ways and use 1/2/3, including with modes locked. Verify that
    switching wraps, skips locked modes and is blocked while firing or dashing.
    Click HUD buttons to confirm they do not start firing.

@@ -61,6 +61,8 @@ var cover_lane: int = 0
 var strafe_direction: float = 1.0
 var motion_velocity: Vector2 = Vector2.ZERO
 var incoming_dodge: Vector2 = Vector2.ZERO
+var gravity_velocity: Vector2 = Vector2.ZERO
+var repulsion_velocity: Vector2 = Vector2.ZERO
 
 # Controlled by EnemySquadManager when five or more Speed enemies are visible.
 # State 0: individual intercept, 1: move to assigned edge, 2: pincer strike.
@@ -173,7 +175,10 @@ func _physics_process(delta: float) -> void:
 		# No dodge or separation can push the ship away from its entry point.
 		desired_velocity = preferred_velocity
 	motion_velocity = motion_velocity.move_toward(desired_velocity, acceleration * delta)
-	global_position += motion_velocity * delta
+	# Non-damaging secondary effects add movement without replacing AI decisions.
+	global_position += (motion_velocity + gravity_velocity + repulsion_velocity) * delta
+	gravity_velocity = Vector2.ZERO
+	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
 
 	if type == Wavecontrol.RAILGUN:
 		_update_railgun_bounds()
@@ -197,6 +202,30 @@ func _physics_process(delta: float) -> void:
 	if type == Wavecontrol.RAILGUN:
 		warning_RG()
 		warning_sign.global_rotation = 0
+
+## Return the secondary-force multiplier; heavy ships resist displacement.
+func _secondary_force_multiplier() -> float:
+	if type in [Wavecontrol.TANK, Wavecontrol.RAILGUN, Wavecontrol.MINESHIP]:
+		return 0.45
+	return 1.0
+
+## Schedule one physics tick of attraction toward a field center without changing health.
+## The near-center speed cap prevents large overshoots; ignores dead or entering railguns.
+func apply_gravity_pull(center: Vector2, pull_speed: float) -> void:
+	if not alive or (type == Wavecontrol.RAILGUN and not railgun_entered):
+		return
+	var offset: Vector2 = center - global_position
+	gravity_velocity = offset.normalized() * minf(
+		pull_speed * _secondary_force_multiplier(), offset.length() * 8.0
+	)
+
+## Apply outward knockback decaying over subsequent physics ticks; does not inflict damage.
+## Dead enemies and railguns still entering the arena ignore external displacement.
+func apply_repulsion(center: Vector2, push_speed: float) -> void:
+	if not alive or (type == Wavecontrol.RAILGUN and not railgun_entered):
+		return
+	var offset: Vector2 = global_position - center
+	repulsion_velocity = offset.normalized() * push_speed * _secondary_force_multiplier()
 
 ## Return whether the candidate is a live registered tank positioned to cover this enemy; rejects invalid references.
 func _tank_in_front(candidate: EnemyShip) -> bool:

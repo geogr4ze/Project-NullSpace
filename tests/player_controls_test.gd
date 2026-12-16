@@ -3,6 +3,8 @@ extends Node
 # godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_controls_test.gd
 const Controls = preload("res://scripts/combat/player_controls.gd")
 const Player = preload("res://scripts/player.gd")
+const Ability = preload("res://scripts/combat/secondary_ability.gd")
+const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
 var failures: int = 0
 
 ## Defer control tests until scene-tree initialization.
@@ -119,9 +121,9 @@ func _run() -> void:
 	_check(_mapped_to_key("move_forward", KEY_W), "W remains forward")
 	_check(_mapped_to_key("move_backward", KEY_S), "S remains backward")
 	_check(_mapped_to_mouse("Fire", MOUSE_BUTTON_LEFT), "Fire uses left click")
-	_check(_mapped_to_mouse("dash", MOUSE_BUTTON_RIGHT), "Dash uses right click")
+	_check(_mapped_to_mouse("secondary_ability", MOUSE_BUTTON_RIGHT), "Secondary uses right click")
 	_check(not _mapped_to_key("Fire", KEY_SPACE), "Space no longer fires")
-	_check(not _mapped_to_key("dash", KEY_E), "E no longer dashes")
+	_check(not _mapped_to_key("secondary_ability", KEY_E), "E does not activate secondary")
 	_check(_mapped_to_mouse("next_weapon", MOUSE_BUTTON_WHEEL_DOWN), "Scroll down advances")
 	_check(_mapped_to_mouse("previous_weapon", MOUSE_BUTTON_WHEEL_UP), "Scroll up reverses")
 	_check(_mapped_to_key("default_shooting", KEY_1), "1 selects default")
@@ -221,63 +223,180 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_check(not player.fire_held and not player.fire_requested, "GUI clicks do not fire")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	_check(not player.secondary_requested, "GUI right-clicks do not charge secondary")
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
 	layer.free()
 
+	_test_dash(player, arena)
+	_test_anchor(player, main, arena)
+	_test_pulse(player, main, arena)
+	main.free()
+	Shopcontrol.reset_run()
+	Modecontrol.reset_run()
+
+## Verify charge duration, shield state, cursor preview, tap distance and exact dash travel.
+func _test_dash(player: Player, arena: Vector2) -> void:
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	player.global_position = Vector2(350, 350)
+	player.shield_conf = true
+	player.shield_act = true
+	var original_energy: int = player.energy
 	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
-	_check(player.dash_requested, "Right click queues a dash")
-	original_energy = player.energy
-	player.dash_control(0.0)
-	_check(player.dashing and player.dash_cooldown, "Right click starts one dash")
-	_check(player.energy == original_energy - 2, "Dash costs energy once")
-	_check(player.dash_trail.emitting and not player.dash_trail.local_coords,
-		"Dash trail starts and leaves particles in world space")
-	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
-	player.dash_control(0.1)
-	_check(player.energy == original_energy - 2, "Cooldown rejects repeated clicks")
+	_check(player.secondary_requested, "Right click queues secondary")
+	player.secondary_control(Ability.CHARGE_SECONDS * 0.5)
+	_check(player.secondary_charging and not player.dashing, "Holding charges without moving")
+	_check(not player.shield_act and player.energy == original_energy,
+		"Dash charge drops shield without consuming energy")
+	player._shield_act()
+	_check(not player.shield_act, "Shield cannot reactivate while charging dash")
+	player._update_aim_preview()
+	_check(player.aim_indicator.charging and is_equal_approx(player.aim_indicator.fraction, 0.5),
+		"Cursor charge ring reflects elapsed charge")
+	_check(player.crosshair.get_size().is_equal_approx(Vector2(21, 21)),
+		"Gameplay crosshair is a compact centered texture")
+	player.shield_skin.stop()
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Mode switching is blocked during dash")
-	player.dash_control(0.4)
-	_check(not player.dashing and not player.dash_trail.emitting,
-		"Dash and trail emission stop after the configured duration")
-	player.dash_control(2.5)
-	_check(not player.dash_cooldown, "Dash cooldown expires after three seconds")
-	_check(not player.dashing, "Holding dash does not automatically start a new burst")
+	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Mode switching is blocked during charge")
 
-	# Dash aiming is independent of the laser's capped ship rotation.
-	for mode: int in [Modecontrol.MODE1, Modecontrol.MODE2]:
-		Modecontrol.set_mode(mode)
-		player.global_rotation = 0.0
-		original_energy = player.energy
-		_check(player._try_start_dash(player.global_position + Vector2.RIGHT * 100.0),
-			"Dash is available in weapon mode " + str(mode))
-		_check(player.dash_direction.is_equal_approx(Vector2.RIGHT),
-			"Dash locks onto the cursor's world direction")
-		player.global_rotation = PI
-		player.handle_movement(1.0 / 60.0)
-		_check(player.velocity.is_equal_approx(Vector2.RIGHT * player.DASH_SPEED),
-			"Changing aim does not curve the dash")
-		_check(player.energy == original_energy - 2, "Dash consumes energy in every mode")
-		player.dash_control(3.0)
-		_check(player.velocity.length() <= player.max_speed + 0.001,
-			"Normal speed limit returns when dash ends")
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	player.secondary_control(0.0)
+	_check(player.dashing and player.dash_cooldown, "Release starts exactly one dash")
+	_check(player.energy == original_energy - 2 and not player.aim_indicator.charging,
+		"Dash costs energy once and hides the preview")
+	var dash_distance: float = lerpf(Ability.DASH_MIN_DISTANCE, Ability.DASH_MAX_DISTANCE, 0.5)
+	_check(is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, dash_distance),
+		"Half charge produces half-range dash")
+	var start: Vector2 = player.global_position
+	var direction: Vector2 = player.dash_direction
+	player.global_rotation += PI
+	player.handle_movement(0.1)
+	_check(player.dash_trail.emitting and not player.dash_trail.local_coords,
+		"Dash trail follows the burst in world space")
+	_check(player.velocity.is_equal_approx(direction * player.DASH_SPEED),
+		"Changing aim does not curve the dash")
+	player.handle_movement(1.0)
+	var expected: Vector2 = (start + direction * dash_distance).clamp(
+		Vector2.ZERO, player.screen_size
+	)
+	_check(player.global_position.distance_to(expected) < 0.1,
+		"Dash stops at its predicted charged distance")
+	_check(not player.dashing and not player.dash_trail.emitting and player.shield_act,
+		"Dash completion restores shield and stops trail")
+	_check(player.velocity.length() <= player.max_speed + 0.001,
+		"Normal movement speed returns when dash ends")
+	player.dash_control(3.0)
+	_check(not player.dash_cooldown, "Dash cooldown expires")
+
+	# Tap and release before one physics tick: always execute the short dash.
+	player.shield_skin.stop()
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	player.secondary_control(0.1)
+	_check(is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, Ability.DASH_MIN_DISTANCE),
+		"Short click produces minimum dash range")
+	player.handle_movement(1.0)
+	player.dash_control(3.0)
 	player.energy = 1
 	_check(not player._try_start_dash(player.global_position + Vector2.UP),
 		"Insufficient energy prevents dashing")
 	_check(player.energy == 1, "Failed dash does not consume energy")
 	player.energy = 100
 	player.global_rotation = 0.0
-	_check(player._try_start_dash(player.global_position),
-		"Coincident cursor can still start a forward dash")
-	_check(player.dash_direction.is_equal_approx(Vector2.UP),
-		"Coincident cursor uses current ship heading")
+	_check(player._try_start_dash(player.global_position), "Coincident cursor can dash forward")
+	_check(player.dash_direction.is_equal_approx(Vector2.UP), "Coincident cursor uses ship heading")
+	player.handle_movement(1.0)
 	player.dash_control(3.0)
-	player.death = true
-	_check(not player._try_start_dash(player.global_position + Vector2.RIGHT),
-		"Dead players cannot dash")
-	main.free()
-	Shopcontrol.reset_run()
-	Modecontrol.reset_run()
+
+	# Focus loss must cancel the charge and restore the dropped shield.
+	player.shield_skin.stop()
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	player.secondary_control(0.2)
+	player._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(not player.secondary_charging and player.shield_act,
+		"Focus loss cancels charge and restores shield")
+
+## Verify laser-only placement, capped/tap ranges, cooldown and enemy attraction without heat changes.
+func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	player.shield_skin.stop()
+	player.global_position = Vector2(300, 350)
+	player.laser_heat = 2.0
+	_check(not player._try_start_dash(arena), "Laser cannot use default dash")
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	player.secondary_control(2.0)
+	player._update_aim_preview()
+	_check(player.secondary_charging and is_equal_approx(player.aim_indicator.fraction, 1.0),
+		"Anchor charge caps and waits for release")
+	_check(is_equal_approx(player.aim_indicator.field_radius, Ability.ANCHOR_RADIUS),
+		"Anchor preview includes attraction radius")
+	_check(not is_instance_valid(player.gravity_anchor), "Anchor does not launch while held")
+	var predicted: Vector2 = player.aim_indicator.target
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	player.secondary_control(0.0)
+	var anchor: Anchor = player.gravity_anchor
+	_check(is_instance_valid(anchor) and not player.aim_indicator.charging,
+		"Release launches anchor and clears charge preview")
+	if not is_instance_valid(anchor):
+		return
+	anchor.set_physics_process(false)
+	_check(anchor.destination.is_equal_approx(predicted), "Anchor uses preview destination")
+	_check(is_equal_approx(player.laser_heat, 2.0), "Anchor does not change laser heat")
+	_check(not player._try_launch_anchor(arena, 0.0), "Anchor cooldown blocks another throw")
+
+	anchor._physics_process(2.0)
+	_check(anchor.deployed and anchor.global_position.is_equal_approx(anchor.destination),
+		"Anchor travels to the exact destination and deploys")
+	main.call("spawn_enemy", Wavecontrol.BASIC)
+	main.call("spawn_enemy", Wavecontrol.TANK)
+	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemy_ai")
+	var basic: EnemyShip = enemies[-2] as EnemyShip
+	var tank: EnemyShip = enemies[-1] as EnemyShip
+	for enemy: EnemyShip in [basic, tank]:
+		enemy.set_physics_process(false)
+		enemy.global_position = anchor.global_position + Vector2(100, 0)
+	var initial_health: int = basic.health
+	anchor._physics_process(0.1)
+	_check(basic.gravity_velocity.x < 0.0, "Gravity pulls nearby enemy toward center")
+	_check(tank.gravity_velocity.length() < basic.gravity_velocity.length(),
+		"Heavier enemy resists gravitational pull")
+	_check(basic.health == initial_health, "Gravity does not deal damage")
+	basic.gravity_velocity = Vector2.ZERO
+	basic.global_position = anchor.global_position + Vector2(200, 0)
+	anchor._physics_process(0.1)
+	_check(basic.gravity_velocity.is_zero_approx(), "Out-of-range enemy is unaffected")
+	anchor._physics_process(4.0)
+	_check(anchor.is_queued_for_deletion(), "Gravity field expires without remaining active")
+	anchor.free()
+	player.dash_control(Ability.ANCHOR_COOLDOWN)
+	_check(player._try_launch_anchor(player.global_position + Vector2.RIGHT * 100.0, 0.0),
+		"Anchor cooldown expires")
+	anchor = player.gravity_anchor
+	_check(is_equal_approx(anchor.destination.distance_to(player.global_position),
+		Ability.ANCHOR_MIN_DISTANCE), "Short click throws anchor only minimum range")
+	anchor.free()
+	basic.free()
+	tank.free()
+
+## Verify the wave secondary is an outward, non-damaging pulse, not dash or gravity.
+func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
+	Modecontrol.set_mode(Modecontrol.MODE1)
+	player.shield_skin.stop()
+	main.call("spawn_enemy", Wavecontrol.BASIC)
+	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1] as EnemyShip
+	enemy.set_physics_process(false)
+	enemy.global_position = player.global_position + Vector2(100, 0)
+	var hp: int = enemy.health
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	player.secondary_control(0.0)
+	_check(enemy.repulsion_velocity.x > 0.0 and enemy.health == hp,
+		"Wave right-click repels nearby enemies without damage")
+	_check(player.pulse_cooldown > 0.0 and not player.secondary_charging and not player.dashing,
+		"Wave uses independent pulse cooldown without charging")
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	player.secondary_control(0.0)
+	enemy.free()
 
 ## Dispatch a mouse event at viewport-local position for input-map and GUI integration checks.
 func _send_mouse(button: MouseButton, pressed: bool, location: Vector2) -> void:
