@@ -5,6 +5,8 @@ const Controls = preload("res://scripts/combat/player_controls.gd")
 const Player = preload("res://scripts/player.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
 const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
+const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
+const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
 var failures: int = 0
 
 ## Defer control tests until scene-tree initialization.
@@ -253,8 +255,16 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	player._update_aim_preview()
 	_check(player.aim_indicator.charging and is_equal_approx(player.aim_indicator.fraction, 0.5),
 		"Cursor charge ring reflects elapsed charge")
-	_check(player.crosshair.get_size().is_equal_approx(Vector2(21, 21)),
-		"Gameplay crosshair is a compact centered texture")
+	_check(player.crosshair.get_size().is_equal_approx(Vector2(27, 27)),
+		"Gameplay crosshair is slightly enlarged")
+	_check(AimIndicator.CURSOR_HOTSPOT.is_equal_approx(Vector2(13, 13)),
+		"Enlarged native crosshair retains its exact center hotspot")
+	var cursor_bitmap: Image = AimIndicator.crosshair_bitmap()
+	_check(cursor_bitmap.get_pixel(13, 13).a == 1.0 and
+		cursor_bitmap.get_pixel(13, 13).b > 0.9, "Cursor center is opaque and bright")
+	_check(is_zero_approx(cursor_bitmap.get_pixel(0, 0).a),
+		"Crosshair background stays transparent")
+	_check(not player.aim_indicator.cooling_down, "Charging and cooldown rings are exclusive")
 	player.shield_skin.stop()
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player.handle_fire_modes()
@@ -265,6 +275,8 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	_check(player.dashing and player.dash_cooldown, "Release starts exactly one dash")
 	_check(player.energy == original_energy - 2 and not player.aim_indicator.charging,
 		"Dash costs energy once and hides the preview")
+	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
+		"Dash release starts an empty cooldown ring")
 	var dash_distance: float = lerpf(Ability.DASH_MIN_DISTANCE, Ability.DASH_MAX_DISTANCE, 0.5)
 	_check(is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, dash_distance),
 		"Half charge produces half-range dash")
@@ -286,8 +298,14 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 		"Dash completion restores shield and stops trail")
 	_check(player.velocity.length() <= player.max_speed + 0.001,
 		"Normal movement speed returns when dash ends")
-	player.dash_control(3.0)
-	_check(not player.dash_cooldown, "Dash cooldown expires")
+	player.dash_control(1.5)
+	player._update_aim_preview()
+	_check(player.aim_indicator.cooling_down and is_equal_approx(player.aim_indicator.fraction, 0.5),
+		"Dash cooldown ring refills at half of the actual cooldown")
+	player.dash_control(1.5)
+	player._update_aim_preview()
+	_check(not player.dash_cooldown and not player.aim_indicator.cooling_down,
+		"Dash cooldown expires and hides its ring")
 
 	# Tap and release before one physics tick: always execute the short dash.
 	player.shield_skin.stop()
@@ -326,13 +344,26 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	_check(not player._try_start_dash(arena), "Laser cannot use default dash")
 	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
 	player.secondary_control(2.0)
-	player._update_aim_preview()
+	player._update_aim_preview(0.2)
 	_check(player.secondary_charging and is_equal_approx(player.aim_indicator.fraction, 1.0),
 		"Anchor charge caps and waits for release")
 	_check(is_equal_approx(player.aim_indicator.field_radius, Ability.ANCHOR_RADIUS),
 		"Anchor preview includes attraction radius")
 	_check(not is_instance_valid(player.gravity_anchor), "Anchor does not launch while held")
+	_check(player.charge_ball.visible and player.charge_ball.phase == EnergyBall.Phase.CHARGING,
+		"Charging visibly forms a ball at the player muzzle")
+	_check(is_equal_approx(player.charge_ball.charge, 1.0), "Ball visual reflects charge")
+	var previous_animation_time: float = player.charge_ball.elapsed
+	player._update_aim_preview(0.1)
+	_check(player.charge_ball.elapsed > previous_animation_time,
+		"Ball animation continues while charge is capped")
+	var launch_position: Vector2 = player.charge_ball.global_position
+	_check(player.aim_indicator.origin.is_equal_approx(launch_position),
+		"Throw preview starts at the actual visible muzzle ball")
 	var predicted: Vector2 = player.aim_indicator.target
+	var expected_flight_time: float = (
+		player.global_position.distance_to(predicted) / Ability.ANCHOR_THROW_SPEED
+	)
 	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
 	player.secondary_control(0.0)
 	var anchor: Anchor = player.gravity_anchor
@@ -342,12 +373,38 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 		return
 	anchor.set_physics_process(false)
 	_check(anchor.destination.is_equal_approx(predicted), "Anchor uses preview destination")
+	_check(anchor.global_position.is_equal_approx(launch_position) and not player.charge_ball.visible,
+		"Release transfers the muzzle ball seamlessly into the flying anchor")
+	_check(anchor.visual.phase == EnergyBall.Phase.FLIGHT and anchor.trail.emitting,
+		"Flying ball leaves a fading world-space pixel trail")
+	_check(is_equal_approx(anchor.flight_duration, expected_flight_time),
+		"Launch animation preserves previous travel timing")
+	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
+		"Laser secondary shows its independent cooldown immediately on release")
 	_check(is_equal_approx(player.laser_heat, 2.0), "Anchor does not change laser heat")
 	_check(not player._try_launch_anchor(arena, 0.0), "Anchor cooldown blocks another throw")
 
-	anchor._physics_process(2.0)
+	# Launch acceleration and deceleration are deterministic and do not change the endpoint.
+	var early_speed: float = Anchor.flight_progress(0.05) - Anchor.flight_progress(0.0)
+	var accelerating_speed: float = Anchor.flight_progress(0.10) - Anchor.flight_progress(0.05)
+	var late_speed: float = Anchor.flight_progress(1.0) - Anchor.flight_progress(0.95)
+	_check(accelerating_speed > early_speed and accelerating_speed > late_speed,
+		"Anchor accelerates at launch and decelerates near arrival")
+	anchor._physics_process(anchor.flight_duration * 0.5)
+	var midpoint: Vector2 = launch_position.lerp(predicted, Anchor.flight_progress(0.5))
+	_check(anchor.global_position.is_equal_approx(midpoint) and not anchor.deployed,
+		"Flight uses eased, non-linear progress before landing")
+	anchor._physics_process(anchor.flight_duration * 0.5 + 0.001)
 	_check(anchor.deployed and anchor.global_position.is_equal_approx(anchor.destination),
 		"Anchor travels to the exact destination and deploys")
+	_check(anchor.visual.phase == EnergyBall.Phase.FIELD and not anchor.trail.emitting,
+		"Landing begins the contracting field and stops trail emission")
+	_check(is_equal_approx(anchor.remaining, Ability.ANCHOR_DURATION),
+		"Field retains the full four-second active lifetime")
+	_check(EnergyBall.inward_radius(150.0, 8.0, 0.2) >
+		EnergyBall.inward_radius(150.0, 8.0, 0.8), "Gravity pulse moves inward")
+	_check(EnergyBall.inward_alpha(0.2) > EnergyBall.inward_alpha(0.8) and
+		is_zero_approx(EnergyBall.inward_alpha(1.0)), "Inward pixels fade toward the core")
 	main.call("spawn_enemy", Wavecontrol.BASIC)
 	main.call("spawn_enemy", Wavecontrol.TANK)
 	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemy_ai")
@@ -367,7 +424,17 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	anchor._physics_process(0.1)
 	_check(basic.gravity_velocity.is_zero_approx(), "Out-of-range enemy is unaffected")
 	anchor._physics_process(4.0)
-	_check(anchor.is_queued_for_deletion(), "Gravity field expires without remaining active")
+	_check(anchor.collapsing and not anchor.is_queued_for_deletion(),
+		"Expired field begins a visible collapse rather than abruptly despawning")
+	basic.gravity_velocity = Vector2.ZERO
+	basic.global_position = anchor.global_position + Vector2(100, 0)
+	anchor._physics_process(Anchor.COLLAPSE_DURATION * 0.5)
+	_check(basic.gravity_velocity.is_zero_approx() and is_zero_approx(anchor.remaining),
+		"Visual implosion does not extend attraction")
+	_check(anchor.visual.phase == EnergyBall.Phase.COLLAPSING and
+		is_equal_approx(anchor.visual.progress, 0.5), "Core collapses over elapsed time")
+	anchor._physics_process(Anchor.COLLAPSE_DURATION * 0.5 + 0.001)
+	_check(anchor.is_queued_for_deletion(), "Anchor is freed after visual collapse completes")
 	anchor.free()
 	player.dash_control(Ability.ANCHOR_COOLDOWN)
 	_check(player._try_launch_anchor(player.global_position + Vector2.RIGHT * 100.0, 0.0),
@@ -376,6 +443,15 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	_check(is_equal_approx(anchor.destination.distance_to(player.global_position),
 		Ability.ANCHOR_MIN_DISTANCE), "Short click throws anchor only minimum range")
 	anchor.free()
+	# Cancel a gravity charge and confirm the muzzle ball never sticks on the ship.
+	player.dash_control(Ability.ANCHOR_COOLDOWN)
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	player.secondary_control(0.1)
+	player._update_aim_preview(0.1)
+	player._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(not player.charge_ball.visible and not player.aim_indicator.charging,
+		"Focus loss removes the charged ball and preview without launching")
+	_check(is_zero_approx(player.gravity_cooldown), "Cancelled charge starts no cooldown")
 	basic.free()
 	tank.free()
 
@@ -394,6 +470,19 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 		"Wave right-click repels nearby enemies without damage")
 	_check(player.pulse_cooldown > 0.0 and not player.secondary_charging and not player.dashing,
 		"Wave uses independent pulse cooldown without charging")
+	player._update_aim_preview()
+	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
+		"Immediate pulse starts its cooldown ring")
+	player.dash_control(Ability.PULSE_COOLDOWN * 0.25)
+	player._update_aim_preview()
+	_check(is_equal_approx(player.aim_indicator.fraction, 0.25), "Wave cooldown refills correctly")
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	player._update_aim_preview()
+	_check(not player.aim_indicator.cooling_down, "Switching to a ready mode hides cooldown")
+	Modecontrol.set_mode(Modecontrol.MODE1)
+	player._update_aim_preview()
+	_check(player.aim_indicator.cooling_down and is_equal_approx(player.aim_indicator.fraction, 0.25),
+		"Returning to wave shows its independent cooldown")
 	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
 	player.secondary_control(0.0)
 	enemy.free()

@@ -1,11 +1,15 @@
 # Mode-specific secondary abilities
 
 The right mouse button activates the currently selected weapon's secondary
-ability. The gameplay pointer is a compact blue-white pixel crosshair; normal
-menu and paused-game pointers are restored. Charged abilities draw a circular
-charge meter around the crosshair and a dashed line to the projected endpoint.
-The gravity anchor also previews its field radius. No additional permanent
-health-style bar is introduced.
+ability. The gameplay pointer is a 27-pixel blue-white crosshair with a bright
+center and dark contrasting outline; normal menu and paused-game pointers are
+restored. Charged abilities draw a blue circular charge meter around the
+crosshair and a dashed line to the projected endpoint. The gravity anchor
+also previews its field radius. On release, the same ring becomes a muted
+slate-blue cooldown indicator, refilling from empty until the selected
+ability is ready. Wave repulsion uses the same recovery ring on activation.
+Switching modes selects that mode's actual independent cooldown rather than
+resetting progress. No additional permanent health-style bar is introduced.
 
 | Mode | Secondary | Input | Charge | Independent cooldown |
 |---|---|---|---|---|
@@ -41,7 +45,10 @@ energy or starting cooldown; no held input triggers automatically on return.
 ## Laser gravity anchor
 
 - Throw range: 80–500 px, linearly interpolated by charge.
-- Throw speed: 850 px/s, stopping at the previewed point.
+- Nominal throw timing: center-to-target distance divided by 850 px/s.
+  The visible ball launches from the muzzle, rapidly accelerates for the first
+  15% of flight, then decelerates to a stop at the exact previewed point.
+  Range and travel duration remain unchanged.
 - Attraction radius: 150 px; field duration: 4 s after landing.
 - Pull speed: up to 340 px/s, reduced near the center.
 - Cooldown: 12 s from launch; at most one active or travelling anchor.
@@ -53,6 +60,22 @@ energy or starting cooldown; no held input triggers automatically on return.
 - The laser's charge time, turning caps, heat, lockout and cooling rate
   remain unchanged.
 
+### Gravity visuals
+
+- Charging animates a small pixelated energy ball just ahead of the muzzle.
+  The ball grows with charge and keeps animating even at full charge.
+- On release the same-looking ball and its animation phase carry into flight,
+  leaving a square blue particle trail in world space until landing.
+- The deployed ball has an unstable pixel shell around a dark core. Three
+  repeating broken pixel rings contract inward from the field boundary, with
+  independently staggered pixels spiralling inward and fading to zero.
+- A faint pixel boundary marks the exact active attraction radius. There is no
+  filled smooth circle or additional intense glow.
+- Exactly four seconds after arrival, attraction ends. A separate 0.32-second
+  purely visual implosion rapidly shrinks and fades the remaining rings and core
+  into a single point before removal.
+- Cancelled charges hide the muzzle ball and preview without launching.
+
 ## Verification
 
 From the repository root, run each test using the shared runner:
@@ -63,8 +86,12 @@ godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_con
 
 Automated tests exercise the input map, actual viewport dispatch, HUD
 isolation, charge caps, tap range, predicted travel, shield suppression,
-cooldown, cancellation, enemy pull/repulsion resistance and unchanged heat.
+cooldown ring refill and mode selection, cancellation, matching muzzle/flight
+visual state, eased flight timing, inward and fading pulse math, attraction
+expiration before the visual collapse, enemy pull/repulsion resistance and
+unchanged heat.
 
-Manual playtest: check crosshair visibility on the arena background, meter
-alignment with the cursor at different resolutions, destination accuracy,
-shield animation, field and pulse readability, and the provisional tuning.
+Manual playtest: check brighter crosshair visibility on the arena background,
+ring alignment at different resolutions, charge/cooldown contrast, visible
+muzzle animation, launch acceleration and final landing, inward ring/pixel
+readability, collapse, shield animation and provisional tuning.

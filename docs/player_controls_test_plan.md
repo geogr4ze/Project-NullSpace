@@ -30,8 +30,11 @@ returns after the burst; the original cost of 2 energy and 3-second cooldown
 remain. Wave mode uses an immediate non-damaging repulsion pulse. Laser mode
 throws a non-damaging gravity anchor, with its independent cooldown and a
 charge-controlled throwing distance of 80–500 px. Neither secondary resets
-laser heat. The contextual charge arc and target preview vanish on release or
-cancellation. See [secondary abilities](secondary_abilities.md) for details.
+laser heat. The contextual target preview vanishes on release or cancellation;
+the crosshair ring shows the selected ability's independent cooldown until ready.
+The laser's muzzle ball launches with an eased flight and world-space pixels,
+then shows contracting pixel rings and a purely visual final collapse.
+See [secondary abilities](secondary_abilities.md) for details.
 
 Old A/D steering and the Shift slow-turn binding are removed. Mouse aiming
 remains immediate with default and wave weapons. Holding Fire while the
@@ -78,7 +81,10 @@ range, cooldown, preview lifecycle, gravity attraction and wave repulsion.
    burst: the dash follows its original direction. Verify charge arc, endpoint,
    energy drain, shield retraction/recovery, cooldown and fading blue trail.
    In wave mode, verify immediate repulsion. In laser mode, verify the charged
-   anchor lands at the preview and attracts enemies without changing heat.
+   muzzle ball launches to the preview, attracts enemies for the original
+   duration, draws inward-moving pixels and collapses without changing heat.
+   Check each mode's cooldown ring refills, preserves progress when switching
+   modes, and vanishes at readiness.
 7. Scroll both ways and use 1/2/3, including with modes locked. Verify that
    switching wraps, skips locked modes and is blocked while firing or dashing.
    Click HUD buttons to confirm they do not start firing.

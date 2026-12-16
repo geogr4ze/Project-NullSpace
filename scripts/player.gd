@@ -8,6 +8,7 @@ const Secondary = preload("res://scripts/combat/secondary_ability.gd")
 const GravityAnchor = preload("res://scripts/combat/gravity_anchor.gd")
 const RepulsionPulse = preload("res://scripts/combat/repulsion_pulse.gd")
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
+const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
 
 # Misc Variables
 var death: bool = false
@@ -53,6 +54,7 @@ var shield_conf: bool = false
 @onready var player_skin: AnimatedSprite2D = $PlayerSkin
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var laser_beam: Node2D = $LaserBeam
+@onready var muzzle: Marker2D = $Muzzle
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var overheat_bar: ProgressBar = $%Overheatbar
@@ -82,6 +84,8 @@ var gravity_cooldown: float = 0.0
 var pulse_cooldown: float = 0.0
 var gravity_anchor: GravityAnchor
 var aim_indicator: AimIndicator
+var charge_ball: EnergyBall
+var charge_animation_elapsed: float = 0.0
 var crosshair: ImageTexture
 var mode_requests: Array[StringName] = []
 
@@ -109,6 +113,12 @@ func _ready():
 	_on_shield()
 	aim_indicator = AimIndicator.new()
 	add_child(aim_indicator)
+	# Place the charging ball just ahead of the existing muzzle, not inside the hull.
+	charge_ball = EnergyBall.new()
+	charge_ball.position = Vector2(0, -14)
+	charge_ball.z_index = 2
+	charge_ball.hide()
+	muzzle.add_child(charge_ball)
 	crosshair = AimIndicator.crosshair_texture()
 	_set_crosshair(true)
 
@@ -117,7 +127,7 @@ func _set_crosshair(enabled: bool) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if enabled:
-		Input.set_custom_mouse_cursor(crosshair, Input.CURSOR_ARROW, Vector2(10, 10))
+		Input.set_custom_mouse_cursor(crosshair, Input.CURSOR_ARROW, AimIndicator.CURSOR_HOTSPOT)
 	else:
 		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
 
@@ -226,13 +236,13 @@ func _physics_process(delta: float) -> void:
 	laser_beam.visible = (Modecontrol.mode == Modecontrol.MODE2
 		and firing_m2 and laser_fired_this_tick and !m2_kill)
 
-## Fade the living player's health and shield bars during rendering updates.
+## Fade health/shield bars and update the contextual cursor and charge animation.
 func _process(delta: float) -> void:
 	if death:
 		return
 	health_vis_time = _fade_bar(health_bar, health_vis_time, delta)
 	shield_vis_time = _fade_bar(shield_bar, shield_vis_time, delta)
-	_update_aim_preview()
+	_update_aim_preview(delta)
 
 ## Decrease a bar's display timer by delta, then fade opacity when expired; returns the updated timer.
 func _fade_bar(progress: ProgressBar, remaining: float, delta: float) -> float:
@@ -274,7 +284,9 @@ func secondary_control(delta: float) -> void:
 			elif selected_mode == Modecontrol.MODE2:
 				_try_launch_anchor(cursor, fraction)
 			secondary_elapsed = 0.0
-			aim_indicator.clear_preview()
+			charge_animation_elapsed = 0.0
+			charge_ball.hide()
+			_update_aim_preview()
 		elif secondary_held:
 			secondary_elapsed = minf(secondary_elapsed + delta, Secondary.CHARGE_SECONDS)
 	secondary_released = false
@@ -304,6 +316,7 @@ func _begin_secondary() -> void:
 			secondary_mode = Modecontrol.MODE2
 			secondary_charging = true
 			secondary_elapsed = 0.0
+			charge_animation_elapsed = 0.0
 
 ## Cancel an unfinished secondary without spending energy or starting cooldown.
 ## Restore a previously suppressed shield when eligible and remove its preview.
@@ -312,6 +325,9 @@ func _cancel_secondary_charge() -> void:
 	secondary_charging = false
 	secondary_mode = -1
 	secondary_elapsed = 0.0
+	charge_animation_elapsed = 0.0
+	if is_instance_valid(charge_ball):
+		charge_ball.hide()
 	if is_instance_valid(aim_indicator):
 		aim_indicator.clear_preview()
 	if dropped_shield and shield_conf and not death:
@@ -330,16 +346,38 @@ func secondary_destination(cursor: Vector2, fraction: float, mode: int) -> Vecto
 		screen_size
 	)
 
-## Show the charge arc and predicted destination only while a charged secondary is active.
-func _update_aim_preview() -> void:
-	if not secondary_charging:
-		aim_indicator.clear_preview()
-		return
+## Return remaining/total cooldown seconds for the selected mode, independent of other modes.
+func _current_secondary_cooldown() -> Vector2:
+	match Modecontrol.mode:
+		Modecontrol.DEFAULT:
+			return Vector2(dash_cooldown_remaining, DASH_COOLDOWN)
+		Modecontrol.MODE1:
+			return Vector2(pulse_cooldown, Secondary.PULSE_COOLDOWN)
+		Modecontrol.MODE2:
+			return Vector2(gravity_cooldown, Secondary.ANCHOR_COOLDOWN)
+	return Vector2.ZERO
+
+## Update a charged ability preview or the selected secondary's cooldown around the cursor.
+## Animate the muzzle ball continuously while the laser secondary is held at any charge.
+func _update_aim_preview(delta: float = 0.0) -> void:
 	var cursor: Vector2 = get_global_mouse_position()
+	if not secondary_charging:
+		charge_ball.hide()
+		var cooldown: Vector2 = _current_secondary_cooldown()
+		aim_indicator.update_cooldown(cursor, cooldown.x, cooldown.y)
+		return
 	var fraction: float = Secondary.charge_fraction(secondary_elapsed)
 	var target: Vector2 = secondary_destination(cursor, fraction, secondary_mode)
 	var radius: float = Secondary.ANCHOR_RADIUS if secondary_mode == Modecontrol.MODE2 else 0.0
-	aim_indicator.update_preview(global_position, cursor, target, fraction, radius)
+	var preview_origin: Vector2 = global_position
+	if secondary_mode == Modecontrol.MODE2:
+		charge_animation_elapsed += delta
+		charge_ball.global_rotation = 0.0
+		charge_ball.show_charge(fraction, charge_animation_elapsed)
+		preview_origin = charge_ball.global_position
+	else:
+		charge_ball.hide()
+	aim_indicator.update_preview(preview_origin, cursor, target, fraction, radius)
 
 ## Start one cursor-directed dash; charge controls distance at the original fixed dash speed.
 ## Returns false without consuming energy if unavailable. Full charge preserves the old burst.
@@ -384,10 +422,14 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 		return false
 	if is_instance_valid(gravity_anchor):
 		return false
+	var target: Vector2 = secondary_destination(cursor_position, fraction, Modecontrol.MODE2)
 	gravity_anchor = GravityAnchor.new()
+	# Start at the visibly charged ball, but preserve the original center-based range and timing.
 	gravity_anchor.configure(
-		global_position, secondary_destination(cursor_position, fraction, Modecontrol.MODE2)
+		charge_ball.global_position, target, global_position.distance_to(target),
+		fraction, charge_animation_elapsed
 	)
+	charge_ball.hide()
 	add_child(gravity_anchor)
 	gravity_cooldown = Secondary.ANCHOR_COOLDOWN
 	return true
