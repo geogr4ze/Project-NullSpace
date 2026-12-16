@@ -52,7 +52,7 @@ automatically on return.
 - Existing health/damage and playfield bounds remain. No invulnerability.
 - Dash mobility is always available, regardless of shop flags.
 - During charging and committed travel, the default sprite switches to a compact
-  form using the original artwork. Both lateral arms tuck inward by two native
+  form using the original artwork. Both lateral arms tuck inward by three native
   art pixels without rotating; the center and collision polygon stay unchanged.
   Normal artwork returns on cancellation, completion or death.
 
@@ -62,7 +62,10 @@ automatically on return.
   and run reset. Shop UI and pricing are intentionally deferred.
 - Two stepped blue triangular blades follow the angled nose of the tucked ship
   and flare outward toward its sides. Charge increases both forward length
-  and lateral reach, creating a wider arrowhead silhouette.
+  and lateral reach, creating a compact arrowhead silhouette. Both blades
+  together cover about one third of the visible original ship area at full
+  charge. The stepped gradient uses the authored player/laser blues, from
+  a muted dark root to a bright cutting edge, with no additional glow.
 - Only actual dash travel strikes enemies; swept collision follows the current
   ship-facing blade geometry and covers fast travel between physics ticks.
 - Each enemy can take 6 damage once per dash. Tank shields fully block blade
@@ -132,8 +135,9 @@ alternate cursor markers, cooldown refill, cancellation, matching muzzle/flight
 visual state, eased flight timing, inward and fading pulse math, attraction
 expiration before the visual collapse, enemy pull/repulsion resistance and
 unchanged heat. Blade tests also verify tucked-sprite pixel alignment and
-restoration, mirrored arrowhead geometry, wider swept hits, one hit per enemy
-per dash, shield blocking, lethal damage and mobility with blades locked.
+restoration, compact arrowhead area and gradient, resized swept hits, one hit
+per enemy per dash, shield blocking, lethal damage and mobility with blades
+locked.
 
 Manual playtest: check primary/alternate crosshair visibility on the arena
 background, ring alignment at different resolutions, charge/cooldown contrast, visible

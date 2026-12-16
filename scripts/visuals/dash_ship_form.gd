@@ -5,7 +5,7 @@ const ART_GRID: Vector2i = Vector2i(57, 57)
 const ART_PIXEL: int = 32
 const CENTER_LEFT: int = 27
 const CENTER_RIGHT: int = 30
-const TUCK_PIXELS: int = 2
+const TUCK_PIXELS: int = 3
 
 var normal_skin: AnimatedSprite2D
 
@@ -33,7 +33,7 @@ func configure(skin: AnimatedSprite2D) -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 ## Return a compact copy of a 57x57 RGBA8 default-frame image without modifying the source.
-## Translate the two arms horizontally by two art pixels. Overlay the untouched center last
+## Translate the two arms horizontally by three art pixels. Overlay the untouched center last
 ## so the overlapping inner support struts cannot obscure the main body or muzzle.
 static func tucked_image(source: Image) -> Image:
 	var compact: Image = Image.create(ART_GRID.x, ART_GRID.y, false, Image.FORMAT_RGBA8)

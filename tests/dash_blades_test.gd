@@ -30,10 +30,11 @@ func _run() -> void:
 	var tank: EnemyShip = _spawn_static(main, Wavecontrol.TANK, Vector2(385, 235))
 	var basic: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(415, 210))
 	var outside: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(620, 345))
-	var right_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(439, 300))
-	var left_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(361, 300))
-	# Narrow collision fixtures isolate the new outer wings from the old narrow-blade path.
-	for flank: EnemyShip in [right_flank, left_flank]:
+	var right_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(424, 300))
+	var left_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(376, 300))
+	var past_flare: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(439, 300))
+	# Small colliders distinguish the compact wings from their former larger attack area.
+	for flank: EnemyShip in [right_flank, left_flank, past_flare]:
 		var shape: CircleShape2D = CircleShape2D.new()
 		shape.radius = 3.0
 		flank.get_node("CollisionShape2D").shape = shape
@@ -65,7 +66,9 @@ func _run() -> void:
 		"Repeated blade overlap cannot strike the same enemy twice in one dash")
 	player.handle_movement(1.0)
 	_check(right_flank.health == 0 and left_flank.health == 0,
-		"Both flared wings damage narrow targets outside the former blade width")
+		"Both compact wings damage narrow targets within their revised reach")
+	_check(past_flare.alive and past_flare.health == Wavecontrol.enemies[Wavecontrol.BASIC]["health"],
+		"A narrow target inside the former larger attack area is now unaffected")
 	_check(basic.health == 0 and not basic.alive,
 		"Dash can strike a second enemy and uses the enemy's normal lethal damage path")
 	_check(tank.health == initial_tank_hp and tank.tank_shield_hp == initial_shield_hp,
@@ -133,9 +136,18 @@ func _test_blade_geometry() -> void:
 			and mirrored[index].position.y == maximum[index].position.y,
 			"Left and right blade rows mirror each other")
 	var outline: PackedVector2Array = Blades.blade_outline(1.0, 1)
-	_check(Geometry2D.is_point_in_polygon(Vector2(40, -20), outline)
-		and not Geometry2D.is_point_in_polygon(Vector2(48, -20), outline),
-		"Collision outline includes the flared wing but not points beyond it")
+	_check(Geometry2D.is_point_in_polygon(Vector2(24, -20), outline)
+		and not Geometry2D.is_point_in_polygon(Vector2(30, -20), outline)
+		and not Geometry2D.is_point_in_polygon(Vector2(40, -20), outline),
+		"Collision outline includes the compact wing but excludes the former larger flare")
+	# Four-cell root bands use the four authored blue tones from dark to bright.
+	for column: int in 4:
+		_check(Blades.blade_cell_color(column, 4) == Blades.BLADE_PALETTE[column],
+			"Full-width blade gradient follows the ordered authored palette")
+	_check(Blades.blade_cell_color(0, 1) == Blades.BLADE_PALETTE[2]
+		and Blades.blade_cell_color(0, 2) == Blades.BLADE_PALETTE[1]
+		and Blades.blade_cell_color(1, 2) == Blades.BLADE_PALETTE[2],
+		"Thin tip sections use the middle/bright palette tones")
 
 ## Verify the real authored sprite is narrowed by horizontal-only motion of its outer arm pixels.
 ## Center body, vertical silhouette, collision polygon and original sprite resource stay unchanged.
@@ -148,6 +160,16 @@ func _test_tucked_art(player: Player) -> void:
 	var original: Image = normal_texture.get_image()
 	original.resize(Form.ART_GRID.x, Form.ART_GRID.y, Image.INTERPOLATE_NEAREST)
 	var compact: Image = player.dash_ship_form.texture.get_image()
+	# Use opaque source pixels, not the transparent texture canvas or rectangular bounds.
+	var world_pixel_area: float = player.dash_ship_form.scale.x * player.dash_ship_form.scale.y
+	var original_area: float = _opaque_pixel_count(original) * world_pixel_area
+	var compact_area: float = _opaque_pixel_count(compact) * world_pixel_area
+	var blade_area: float = 0.0
+	for row: Rect2 in Blades.blade_rows(1.0, 1):
+		blade_area += row.get_area() * 2.0
+	_check(blade_area / original_area >= 0.30 and blade_area / original_area <= 0.36
+		and blade_area / compact_area >= 0.30 and blade_area / compact_area <= 0.37,
+		"Both full-charge blades together occupy roughly one third of the ship art area")
 	var original_bounds: Rect2i = original.get_used_rect()
 	var compact_bounds: Rect2i = compact.get_used_rect()
 	_check(compact_bounds.size.x == original_bounds.size.x - Form.TUCK_PIXELS * 2
@@ -170,6 +192,15 @@ func _test_tucked_art(player: Player) -> void:
 		and player.player_skin.sprite_frames.get_frame_texture(&"default", 0) == normal_texture
 		and player.get_node("Default").polygon == original_collision,
 		"Cancellation restores the original artwork and leaves hull collision intact")
+
+## Count nontransparent art pixels in a native-grid image, excluding its transparent canvas.
+func _opaque_pixel_count(image: Image) -> int:
+	var count: int = 0
+	for y: int in range(image.get_height()):
+		for x: int in range(image.get_width()):
+			if image.get_pixel(x, y).a > 0.0:
+				count += 1
+	return count
 
 ## Spawn a real enemy under Main, disable its movement and place it at a deterministic position.
 func _spawn_static(main: Node2D, enemy_type: int, location: Vector2) -> EnemyShip:

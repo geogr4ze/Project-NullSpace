@@ -93,7 +93,9 @@ preview lifecycle, gravity attraction and wave repulsion.
    continue aiming. Change aim during the burst: the dash follows its original
    direction. Verify charge arc, endpoint, energy drain, shield retraction/recovery,
    cooldown and fading blue trail.
-   Verify the arms tuck in parallel and the triangular blades flare as charge grows.
+   Verify the arms tuck in parallel and the compact blue-gradient triangular blades
+   flare as charge grows, reaching roughly one third of the original ship's visible area
+   combined at full charge.
    Blades strike only while dashing; tank shields block them. The original ship
    appearance returns on completion or cancellation.
    In wave mode, right-click during primary fire to verify immediate repulsion. In laser mode, verify the charged
