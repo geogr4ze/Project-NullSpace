@@ -272,6 +272,8 @@ func _test_charge_input(player: Player, arena: Vector2) -> void:
 		and not player.aim_indicator.charging and player.shield_act,
 		"Second right-click cancels charge, exits alternate mode and restores shield")
 	_check(not player.dash_blades.visible, "Cancelling hides charged blades")
+	_check(not player.dash_ship_form.visible and player.player_skin.visible,
+		"Cancelling restores the original untucked ship")
 	_check(player._selected_crosshair() == player.crosshair, "Cancelling restores primary cursor")
 	_check_movement_available(player, "Cancelling a charge restores movement")
 	_toggle_alt(arena)
@@ -451,6 +453,8 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	player.secondary_control(2.0)
 	_check_charge_movement_lock(player, "Gravity anchor charge")
 	_check(not player.shield_act, "Gravity anchor charge retracts the shield")
+	_check(not player.dash_ship_form.visible and player.player_skin.visible,
+		"Gravity charging preserves the normal laser ship")
 	player.mode2_control(0.1)
 	player._on_shield_regen_timeout()
 	_check(not player.shield_act, "Idle laser and recharge cannot reactivate a charging shield")

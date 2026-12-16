@@ -51,13 +51,18 @@ automatically on return.
 - Travel direction is fixed on release; the ship can continue to aim.
 - Existing health/damage and playfield bounds remain. No invulnerability.
 - Dash mobility is always available, regardless of shop flags.
+- During charging and committed travel, the default sprite switches to a compact
+  form using the original artwork. Both lateral arms tuck inward by two native
+  art pixels without rotating; the center and collision polygon stay unchanged.
+  Normal artwork returns on cancellation, completion or death.
 
 ### Optional energy blades
 
 - Separate provisional unlock: `Shopcontrol.bought_blades = true` at startup
   and run reset. Shop UI and pricing are intentionally deferred.
-- Two stepped blue energy blades extend from the nose prongs as charge grows.
-  A tap produces short blades; full charge produces longer blades.
+- Two stepped blue triangular blades follow the angled nose of the tucked ship
+  and flare outward toward its sides. Charge increases both forward length
+  and lateral reach, creating a wider arrowhead silhouette.
 - Only actual dash travel strikes enemies; swept collision follows the current
   ship-facing blade geometry and covers fast travel between physics ticks.
 - Each enemy can take 6 damage once per dash. Tank shields fully block blade
@@ -126,10 +131,12 @@ and recovery during charged abilities, shield suppression and recovery,
 alternate cursor markers, cooldown refill, cancellation, matching muzzle/flight
 visual state, eased flight timing, inward and fading pulse math, attraction
 expiration before the visual collapse, enemy pull/repulsion resistance and
-unchanged heat. Blade tests also verify high-speed swept hits, one hit per
-enemy per dash, shield blocking, lethal damage and mobility with blades locked.
+unchanged heat. Blade tests also verify tucked-sprite pixel alignment and
+restoration, mirrored arrowhead geometry, wider swept hits, one hit per enemy
+per dash, shield blocking, lethal damage and mobility with blades locked.
 
 Manual playtest: check primary/alternate crosshair visibility on the arena
 background, ring alignment at different resolutions, charge/cooldown contrast, visible
 muzzle animation, launch acceleration and final landing, inward ring/pixel
-readability, collapse, shield animation and provisional tuning.
+readability, collapse, the tucked arm and blade silhouette, shield animation
+and provisional tuning.

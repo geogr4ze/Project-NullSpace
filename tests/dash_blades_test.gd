@@ -3,6 +3,7 @@ extends Node
 const Player = preload("res://scripts/player.gd")
 const Blades = preload("res://scripts/combat/dash_blades.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
+const Form = preload("res://scripts/visuals/dash_ship_form.gd")
 var failures: int = 0
 
 ## Defer the integration test until the autoloads and viewport are ready.
@@ -20,6 +21,8 @@ func _run() -> void:
 	var player: Player = main.get_node("Player") as Player
 	player.set_physics_process(false)
 	await get_tree().process_frame
+	_test_tucked_art(player)
+	_test_blade_geometry()
 	var start: Vector2 = Vector2(400, 550)
 	player.global_position = start
 	player.global_rotation = 0.0
@@ -27,6 +30,13 @@ func _run() -> void:
 	var tank: EnemyShip = _spawn_static(main, Wavecontrol.TANK, Vector2(385, 235))
 	var basic: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(415, 210))
 	var outside: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(620, 345))
+	var right_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(439, 300))
+	var left_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(361, 300))
+	# Narrow collision fixtures isolate the new outer wings from the old narrow-blade path.
+	for flank: EnemyShip in [right_flank, left_flank]:
+		var shape: CircleShape2D = CircleShape2D.new()
+		shape.radius = 3.0
+		flank.get_node("CollisionShape2D").shape = shape
 	# Let PhysicsServer2D synchronize shapes and transforms before manual swept queries.
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -35,8 +45,6 @@ func _run() -> void:
 	var initial_shield_hp: int = tank.tank_shield_hp
 	var initial_outside_hp: int = outside.health
 
-	_check(Blades.blade_rows(1.0, 1).size() > Blades.blade_rows(0.0, 1).size(),
-		"Full-charge blade has more pixel rows than a minimum-charge blade")
 	player.dash_blades.show_charge(1.0)
 	player.dash_blades.sweep(start, start + Vector2.UP * 400.0, 0.0)
 	_check(support.health == initial_support_hp and not player.dash_blades.striking,
@@ -44,6 +52,8 @@ func _run() -> void:
 	player.dash_blades.end_dash()
 	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
 		"Purchased blades allow an offensive dash")
+	_check(player.dash_ship_form.visible and not player.player_skin.visible,
+		"Committed dash uses the tucked sprite")
 	_check(is_equal_approx(player.DASH_SPEED, 900.0) and
 		is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, Ability.DASH_MAX_DISTANCE),
 		"Full dash uses the tuned distance and speed")
@@ -54,6 +64,8 @@ func _run() -> void:
 	_check(support.health == initial_support_hp - Blades.DAMAGE,
 		"Repeated blade overlap cannot strike the same enemy twice in one dash")
 	player.handle_movement(1.0)
+	_check(right_flank.health == 0 and left_flank.health == 0,
+		"Both flared wings damage narrow targets outside the former blade width")
 	_check(basic.health == 0 and not basic.alive,
 		"Dash can strike a second enemy and uses the enemy's normal lethal damage path")
 	_check(tank.health == initial_tank_hp and tank.tank_shield_hp == initial_shield_hp,
@@ -61,6 +73,8 @@ func _run() -> void:
 	_check(outside.health == initial_outside_hp, "Enemy outside the blade sweep is unaffected")
 	_check(not player.dash_blades.visible and not player.dash_blades.striking,
 		"Blade visuals and damage are disabled at dash completion")
+	_check(not player.dash_ship_form.visible and player.player_skin.visible,
+		"Dash completion restores the original sprite")
 
 	# A subsequent dash has a fresh registry; disabling the upgrade does not disable travel.
 	player.global_position = start
@@ -69,6 +83,8 @@ func _run() -> void:
 	Shopcontrol.bought_dash = false
 	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
 		"Unpurchased blades and legacy dash flag cannot prevent ordinary dash mobility")
+	_check(player.dash_ship_form.visible and not player.player_skin.visible,
+		"Base dash uses the tucked ship even without purchased blades")
 	player.handle_movement(1.0)
 	_check(player.global_position.is_equal_approx(start + Vector2.UP * 400.0),
 		"Blade-free dash travels its full tuned range")
@@ -89,10 +105,71 @@ func _run() -> void:
 		"A new dash can hit the same surviving enemy once again")
 	_check(tank.health == initial_tank_hp - Blades.DAMAGE,
 		"Blades damage an unshielded tank through the standard hull path")
+	player.global_position = start
+	player.dash_control(player.DASH_COOLDOWN)
+	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
+		"Dash can begin before death cleanup")
+	player.health = 0
+	player._update_health_bar()
+	_check(not player.dash_ship_form.visible and not player.dash_blades.visible
+		and player.player_skin.visible, "Death restores the normal sprite and hides the blades")
 	main.free()
 	Shopcontrol.reset_run()
 	_check(Shopcontrol.bought_blades, "Run reset restores the provisional blade unlock")
 	get_tree().quit(1 if failures > 0 else 0)
+
+## Verify mirrored arrowhead geometry, increasing length and width, and the outer hitbox extent.
+func _test_blade_geometry() -> void:
+	var minimum: Array[Rect2] = Blades.blade_rows(0.0, 1)
+	var maximum: Array[Rect2] = Blades.blade_rows(1.0, 1)
+	_check(maximum.size() > minimum.size() and maximum[0].end.x > minimum[0].end.x,
+		"Charge increases both forward blade length and outward flare")
+	_check(maximum[0].size.x > maximum[-1].size.x,
+		"Base of each triangular blade is wider than the forward tip")
+	var mirrored: Array[Rect2] = Blades.blade_rows(1.0, -1)
+	for index: int in maximum.size():
+		_check(is_equal_approx(mirrored[index].position.x, -maximum[index].end.x)
+			and mirrored[index].size == maximum[index].size
+			and mirrored[index].position.y == maximum[index].position.y,
+			"Left and right blade rows mirror each other")
+	var outline: PackedVector2Array = Blades.blade_outline(1.0, 1)
+	_check(Geometry2D.is_point_in_polygon(Vector2(40, -20), outline)
+		and not Geometry2D.is_point_in_polygon(Vector2(48, -20), outline),
+		"Collision outline includes the flared wing but not points beyond it")
+
+## Verify the real authored sprite is narrowed by horizontal-only motion of its outer arm pixels.
+## Center body, vertical silhouette, collision polygon and original sprite resource stay unchanged.
+func _test_tucked_art(player: Player) -> void:
+	var normal_texture: Texture2D = player.player_skin.sprite_frames.get_frame_texture(&"default", 0)
+	_check(player.dash_ship_form.texture != null and player.player_skin.visible
+		and not player.dash_ship_form.visible, "Idle uses the authored original sprite")
+	if player.dash_ship_form.texture == null:
+		return
+	var original: Image = normal_texture.get_image()
+	original.resize(Form.ART_GRID.x, Form.ART_GRID.y, Image.INTERPOLATE_NEAREST)
+	var compact: Image = player.dash_ship_form.texture.get_image()
+	var original_bounds: Rect2i = original.get_used_rect()
+	var compact_bounds: Rect2i = compact.get_used_rect()
+	_check(compact_bounds.size.x == original_bounds.size.x - Form.TUCK_PIXELS * 2
+		and compact_bounds.position.y == original_bounds.position.y
+		and compact_bounds.size.y == original_bounds.size.y,
+		"Tucked form is narrower but retains its full height")
+	for y: int in range(21, 37):
+		_check(compact.get_pixel(19 + Form.TUCK_PIXELS, y) == original.get_pixel(19, y)
+			and compact.get_pixel(37 - Form.TUCK_PIXELS, y) == original.get_pixel(37, y),
+			"Outer arms move horizontally without rotation")
+	for y: int in range(20, 39):
+		_check(compact.get_pixel(28, y) == original.get_pixel(28, y),
+			"Central body stays in place")
+	var original_collision: PackedVector2Array = player.get_node("Default").polygon
+	player._begin_secondary()
+	_check(player.dash_ship_form.visible and not player.player_skin.visible,
+		"Beginning a dash charge tucks both arms")
+	player._cancel_secondary_charge()
+	_check(not player.dash_ship_form.visible and player.player_skin.visible
+		and player.player_skin.sprite_frames.get_frame_texture(&"default", 0) == normal_texture
+		and player.get_node("Default").polygon == original_collision,
+		"Cancellation restores the original artwork and leaves hull collision intact")
 
 ## Spawn a real enemy under Main, disable its movement and place it at a deterministic position.
 func _spawn_static(main: Node2D, enemy_type: int, location: Vector2) -> EnemyShip:
