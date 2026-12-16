@@ -136,6 +136,11 @@ func _physics_process(_delta: float) -> void:
 		var target: Area2D = hit_area
 		if hit_area.name == "TankShield":
 			target = hit_area.get_parent() as Area2D
+			# A deferred disable can leave a suppressed shield in the physics query briefly.
+			# Skip that sensor, not the hull behind it.
+			if target == null or not target.call("is_tank_shield_active"):
+				excluded.append(hit_area.get_rid())
+				continue
 		if target != null and target.has_method("intercept_projectile") and (
 			target.is_in_group("enemy_tanks")
 		):

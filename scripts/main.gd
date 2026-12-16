@@ -86,8 +86,8 @@ func _on_energy() -> void:
 	hud.update_energy(ship.energy)
 
 ## Update wave HUD and initiate energy spawns for the wave.
-func _on_next_wave() -> void:
-	hud.update_wave(Wavecontrol.wave)
+func _on_next_wave(wave_number: int) -> void:
+	hud.update_wave(wave_number)
 	spawn_energy()
 
 ## Add the supplied score increment and update HUD.
@@ -137,13 +137,14 @@ func spawn_energy() -> void:
 		add_child(portal)
 		await get_tree().create_timer(randf_range(7, 15), false).timeout
 
-## Instantiate a registered enemy type at a randomized point on the configured spawn path; report invalid scenes.
-func spawn_enemy(enemy_type: int) -> void:
+## Instantiate a registered enemy at a randomized spawn point with its campaign identity.
+## Test spawns have invalid campaign IDs; report invalid enemy scenes.
+func spawn_enemy(enemy_type: int, generation: int = -1, spawn_id: int = -1) -> void:
 	var enemy: EnemyShipScript = enemy_scene.instantiate() as EnemyShipScript
 	if enemy == null:
 		push_error("Enemy scene did not instantiate an enemy. Check enemy.gd.")
 		return
-	enemy.configure_enemy(enemy_type)
+	enemy.configure_enemy(enemy_type, generation, spawn_id)
 	enemy_spawn_location.progress_ratio = randf()
 	enemy.position = enemy_spawn_location.position
 	add_child(enemy)

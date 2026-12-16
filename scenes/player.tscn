@@ -338,7 +338,7 @@ script = ExtResource("50_glow")
 intensity = 0.32
 
 [node name="DashTrail" type="CPUParticles2D" parent="."]
-z_index = -1
+z_index = 0
 emitting = false
 amount = 32
 lifetime = 0.35

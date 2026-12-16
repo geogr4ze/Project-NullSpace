@@ -1,5 +1,7 @@
 extends RefCounted
 
+const GLIDE_ACCELERATION: float = 1.5
+
 # The player's sprite and muzzle point along local UP (negative y), whereas
 # Vector2.angle() measures from RIGHT. The quarter-turn matches those axes.
 ## Return cursor-facing rotation from ship and cursor world positions; preserve current rotation when they nearly coincide.
@@ -72,3 +74,12 @@ static func cycle_mode(available_modes: Array[int], current_mode: int, step: int
 	if index == -1:
 		return available_modes[0] if step > 0 else available_modes[-1]
 	return available_modes[posmod(index + step, available_modes.size())]
+
+
+## Blend current velocity toward the requested velocity using the ship's acceleration and delta.
+## Zero target retains decaying momentum; nonnegative acceleration and delta are expected.
+## Returns the new world-space velocity without moving either ship.
+static func glide_velocity(
+		current: Vector2, target: Vector2, acceleration: float, delta: float
+	) -> Vector2:
+	return current.lerp(target, clampf(acceleration * delta, 0.0, 1.0))

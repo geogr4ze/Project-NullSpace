@@ -5,6 +5,8 @@ const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerProjectileScript = preload("res://scripts/bullet.gd")
 const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
+const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
+const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
 
 var bullet_scene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
 var mine_scene: PackedScene = preload("res://scenes/enemy_mine.tscn")
@@ -20,11 +22,14 @@ var hpvis_time: float = 0.0
 var health: int
 var speed: float
 var type: int = -1
+var campaign_generation: int = -1
+var campaign_spawn_id: int = -1
 var score_amount: int
 var reward_amount: int
 
 var tank_shield_hp: int = 25
 var max_tank_shield_hp: int = tank_shield_hp
+var tank_shield_deployed: bool = false
 var RGbullet_speed: float = -1000.0
 
 # Decision-making is intentionally slower than physics movement: nearby enemies
@@ -32,14 +37,16 @@ var RGbullet_speed: float = -1000.0
 const AI_DECISION_INTERVAL: float = 0.2
 const AI_COMMITMENT: float = 0.5
 const SUPPORT_TARGET_DISTANCE: float = 420.0
+const SUPPORT_RETRACTION_DELAY: float = 3.0
+const SUPPORT_HEAL_RATE: float = 1.0
+const SUPPORT_FIELD_TRANSITION: float = 0.25
+const STUN_RECOVERY_SECONDS: float = 0.55
 const AVOIDANCE_WEIGHT: float = 0.75
 const PROJECTILE_DODGE_WEIGHT: float = 2.3
 const TURN_RESPONSE_NEAR: float = 8.0
 const TURN_RESPONSE_FAR: float = 4.0
 const TURN_DISTANCE_REFERENCE: float = 750.0
 const SPEED_TURN_MULTIPLIER: float = 1.25
-const STEERING_ACCELERATION_MULTIPLIER: float = 5.0
-const STEERING_ACCELERATION_MINIMUM: float = 200.0
 const TANK_PURSUIT_WEIGHT: float = 0.70
 const TANK_SCREENING_DISTANCE: float = 150.0
 const RAILGUN_MIN_RANGE: float = 650.0
@@ -61,6 +68,20 @@ var cover_lane: int = 0
 var strafe_direction: float = 1.0
 var motion_velocity: Vector2 = Vector2.ZERO
 var incoming_dodge: Vector2 = Vector2.ZERO
+var gravity_velocity: Vector2 = Vector2.ZERO
+var repulsion_velocity: Vector2 = Vector2.ZERO
+var stun_remaining: float = 0.0
+var stun_recovery_elapsed: float = STUN_RECOVERY_SECONDS
+var stun_sparks: StunSparks
+var support_field_active: bool = false
+var support_field_progress: float = 0.0
+var support_retraction_remaining: float = 0.0
+# Each provider tracks earned fractional HP separately for each overlapping ally.
+var support_heal_progress: Dictionary[int, float] = {}
+@onready var support_field: Sprite2D = $%AoeSkin
+@onready var support_detection: CollisionShape2D = $%AoeSCollision
+@onready var support_field_scale: Vector2 = support_field.scale
+@onready var support_field_alpha: float = support_field.self_modulate.a
 
 # Controlled by EnemySquadManager when five or more Speed enemies are visible.
 # State 0: individual intercept, 1: move to assigned edge, 2: pincer strike.
@@ -69,18 +90,23 @@ var flank_side: int = 0
 var flank_lane: int = 0
 var flank_group_size: int = 1
 
-## Store the selected registered enemy type before the scene enters the tree.
-func configure_enemy(enemy_type: int) -> void:
+## Store the registered type and optional campaign spawn identity before entering the tree.
+## Untracked/test enemies use -1 and cannot contribute to campaign completion.
+func configure_enemy(enemy_type: int, generation: int = -1, spawn_id: int = -1) -> void:
 	type = enemy_type
+	campaign_generation = generation
+	campaign_spawn_id = spawn_id
 
 ## Initialize the enemy's type-specific collisions, visuals, stats and behavior when it enters the scene.
 func _ready():
 	if type < 0:
 		type = Wavecontrol.selection
 	if type == Wavecontrol.SUPPORT:
-		$%AoeSCollision.disabled = false
-		$%AoeSkin.visible = true
+		# Keep the authored radius, but determine demand from current ally positions.
+		# No cached physics overlap is needed while the visual expands or retracts.
+		_retract_support_field()
 	if type == Wavecontrol.TANK:
+		tank_shield_deployed = true
 		$%ShieldCollision.set_deferred("disabled", false)
 		$%Shield.self_modulate = Color(1.0, 1.0, 1.0, 0.3)
 		$%Shield.visible = true
@@ -134,10 +160,29 @@ func _apply_enemy_stats(enemy: int) -> void:
 	# 1.5x as fast as the same spawn would have been previously.
 	speed *= float(Wavecontrol.enemies[enemy].get("speed_multiplier", 1.0))
 
-## Advance enemy AI and movement each physics tick while alive with a valid player; updates decision timers and movement state.
+## Advance stunned drift/knockback or normal enemy AI, movement, support field and eased aim.
+## A stun consumes only its remaining physics time; the rest of a tick permits normal recovery.
 func _physics_process(delta: float) -> void:
 	if !alive or !is_instance_valid(player):
 		return
+	if is_stunned():
+		var stun_step: float = minf(delta, stun_remaining)
+		# Stun removes thrust, not momentum. Coast using exactly the player's glide response.
+		motion_velocity = PlayerControlsScript.glide_velocity(
+			motion_velocity, Vector2.ZERO, PlayerControlsScript.GLIDE_ACCELERATION, stun_step
+		)
+		if motion_velocity.length_squared() < 0.01:
+			motion_velocity = Vector2.ZERO
+		_apply_external_motion(stun_step)
+		_update_support_field(stun_step)
+		stun_remaining = maxf(0.0, stun_remaining - stun_step)
+		if is_stunned():
+			return
+		_finish_stun()
+		delta -= stun_step
+		if delta <= 0.0:
+			return
+	_update_support_field(delta)
 	ai_elapsed += delta
 	decision_timer -= delta
 	if decision_timer <= 0.0:
@@ -164,19 +209,15 @@ func _physics_process(delta: float) -> void:
 		preferred_velocity + separation * movement_speed * AVOIDANCE_WEIGHT
 		+ incoming_dodge * movement_speed * PROJECTILE_DODGE_WEIGHT
 	).limit_length(movement_speed)
-	# Steering acceleration prevents sudden sideways movement when an intercept
-	# point changes; turning and movement follow the same physics delta.
-	var acceleration: float = maxf(
-		STEERING_ACCELERATION_MINIMUM, movement_speed * STEERING_ACCELERATION_MULTIPLIER
-	)
 	if type == Wavecontrol.RAILGUN and not railgun_entered:
 		# No dodge or separation can push the ship away from its entry point.
 		desired_velocity = preferred_velocity
-	motion_velocity = motion_velocity.move_toward(desired_velocity, acceleration * delta)
-	global_position += motion_velocity * delta
-
-	if type == Wavecontrol.RAILGUN:
-		_update_railgun_bounds()
+	# Use the player's inertial response while preserving each role's desired speed.
+	motion_velocity = PlayerControlsScript.glide_velocity(
+		motion_velocity, desired_velocity, PlayerControlsScript.GLIDE_ACCELERATION, delta
+	)
+	# Non-damaging secondary forces add to self-propelled movement.
+	_apply_external_motion(delta)
 
 	# Speed ships point where they are actually flying, not straight toward
 	# the player's old position. Other ships preserve player-facing attacks.
@@ -192,11 +233,114 @@ func _physics_process(delta: float) -> void:
 	)
 	if type == Wavecontrol.SPEED:
 		response *= SPEED_TURN_MULTIPLIER
-	rotation = TacticsScript.smooth_heading(rotation, desired_heading, response, delta)
+	# Ramp turn responsiveness in after stun, then retain the usual exponential easing
+	# toward the moving target. This accelerates from rest and slows as aim converges.
+	stun_recovery_elapsed = minf(STUN_RECOVERY_SECONDS, stun_recovery_elapsed + delta)
+	var recovery: float = smoothstep(0.0, 1.0, stun_recovery_elapsed / STUN_RECOVERY_SECONDS)
+	rotation = TacticsScript.smooth_heading(rotation, desired_heading, response * recovery, delta)
 	$Node2D.global_rotation = 0
 	if type == Wavecontrol.RAILGUN:
 		warning_RG()
 		warning_sign.global_rotation = 0
+
+## Advance self-propelled and external motion, consume one gravity tick and decay the impulse.
+## Preserve the railgun's original arena constraints even when stunned.
+func _apply_external_motion(delta: float) -> void:
+	global_position += (motion_velocity + gravity_velocity + repulsion_velocity) * delta
+	gravity_velocity = Vector2.ZERO
+	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
+	if type == Wavecontrol.RAILGUN and (railgun_entered or not is_stunned()):
+		_update_railgun_bounds()
+
+## Return whether a living ship is currently unable to move under its own power or attack.
+func is_stunned() -> bool:
+	return alive and stun_remaining > 0.0
+
+## Begin or extend a non-damaging stun for positive seconds; never shortens an existing stun.
+## Preserve momentum and knockback; freeze AI/attacks, retract defenses and cancel mine windup.
+func apply_stun(duration: float) -> void:
+	if not alive or duration <= 0.0:
+		return
+	var was_stunned: bool = is_stunned()
+	stun_remaining = maxf(stun_remaining, duration)
+	if was_stunned:
+		return
+	incoming_dodge = Vector2.ZERO
+	decision_timer = 0.0
+	$RGShootTimer.paused = true
+	$MineTimer.paused = true
+	warning_sign.hide()
+	warning_sign.stop()
+	warning_sign.frame = 0
+	_cancel_mine_attack()
+	if type == Wavecontrol.SUPPORT:
+		_retract_support_field()
+	_sync_tank_shield()
+	if not is_instance_valid(stun_sparks):
+		stun_sparks = StunSparks.new()
+		add_child(stun_sparks)
+		var hull: CollisionShape2D = $CollisionShape2D
+		stun_sparks.configure(hull.shape.get_rect().size.length() * 0.25)
+	stun_sparks.emitting = true
+
+## Resume normal attacks and AI after the stun expires, but start with zero turn response.
+## Defenses restore only when their original eligibility conditions are met.
+func _finish_stun() -> void:
+	stun_recovery_elapsed = 0.0
+	decision_timer = 0.0
+	$RGShootTimer.paused = false
+	$MineTimer.paused = false
+	_sync_tank_shield()
+	if is_instance_valid(stun_sparks):
+		stun_sparks.emitting = false
+
+## Return the logical shield state; a suppressed tank retains its stored shield HP.
+func is_tank_shield_active() -> bool:
+	return type == Wavecontrol.TANK and alive and tank_shield_hp > 0 and not is_stunned()
+
+## Update shield collision and play the existing retract/deploy animation on state changes.
+## Logical state changes immediately even when physics-server collision changes are deferred.
+func _sync_tank_shield() -> void:
+	if type != Wavecontrol.TANK:
+		return
+	var should_deploy: bool = is_tank_shield_active()
+	if should_deploy == tank_shield_deployed:
+		return
+	tank_shield_deployed = should_deploy
+	$%ShieldCollision.set_deferred("disabled", not should_deploy)
+	if shield_flash != null and shield_flash.is_valid():
+		shield_flash.kill()
+	$%Shield.self_modulate = Color(1.0, 1.0, 1.0, 0.3)
+	if should_deploy:
+		$%Shield.rotation_degrees = -90.0
+		$%Shield.play_backwards("default")
+	else:
+		$%Shield.rotation_degrees = 90.0
+		$%Shield.play("default")
+
+## Return the secondary-force multiplier; heavy ships resist displacement.
+func _secondary_force_multiplier() -> float:
+	if type in [Wavecontrol.TANK, Wavecontrol.RAILGUN, Wavecontrol.MINESHIP]:
+		return 0.45
+	return 1.0
+
+## Schedule one physics tick of attraction toward a field center without changing health.
+## The near-center speed cap prevents large overshoots; ignores dead or entering railguns.
+func apply_gravity_pull(center: Vector2, pull_speed: float) -> void:
+	if not alive or (type == Wavecontrol.RAILGUN and not railgun_entered):
+		return
+	var offset: Vector2 = center - global_position
+	gravity_velocity = offset.normalized() * minf(
+		pull_speed * _secondary_force_multiplier(), offset.length() * 8.0
+	)
+
+## Apply outward knockback decaying over subsequent physics ticks; does not inflict damage.
+## Dead enemies and railguns still entering the arena ignore external displacement.
+func apply_repulsion(center: Vector2, push_speed: float) -> void:
+	if not alive or (type == Wavecontrol.RAILGUN and not railgun_entered):
+		return
+	var offset: Vector2 = global_position - center
+	repulsion_velocity = offset.normalized() * push_speed * _secondary_force_multiplier()
 
 ## Return whether the candidate is a live registered tank positioned to cover this enemy; rejects invalid references.
 func _tank_in_front(candidate: EnemyShip) -> bool:
@@ -209,7 +353,7 @@ func _tank_in_front(candidate: EnemyShip) -> bool:
 	if !candidate.alive or candidate.type != Wavecontrol.TANK:
 		return false
 	# An unshielded tank no longer provides reliable cover.
-	if candidate.tank_shield_hp <= 0:
+	if not candidate.is_tank_shield_active():
 		return false
 	if !get_viewport().get_visible_rect().has_point(
 		candidate.get_global_transform_with_canvas().origin
@@ -252,7 +396,7 @@ func _update_ai_decision() -> void:
 				new_tank = ally
 				closest_tank_distance = distance
 
-		if type == Wavecontrol.SUPPORT and ally_type != Wavecontrol.SUPPORT:
+		if type == Wavecontrol.SUPPORT:
 			var max_ally_health: int = int(Wavecontrol.enemies[ally_type]["health"])
 			var ally_health: int = ally.health
 			var missing_health: int = max_ally_health - ally_health
@@ -353,43 +497,121 @@ func _show_health_bar() -> void:
 	hpbar.self_modulate.a = 1.0
 	hpvis_time = 5.0
 
-var support_healing_active: bool = false
+## Return whether the support field has fully deployed and can actually heal an ally.
+func support_field_can_heal() -> bool:
+	return (
+		type == Wavecontrol.SUPPORT and alive and not is_queued_for_deletion()
+		and not is_stunned() and support_field_active and support_field_progress >= 1.0
+	)
 
-## Run a single support-healing coroutine while alive and overlapping support, restoring health up to the maximum.
-func detect_support() -> void:
-	if support_healing_active:
+## Return living allies whose centers lie inside the authored field radius, including supports.
+## Read current transforms even while retracted; exclude the provider and pending deletions.
+func _support_allies() -> Array[EnemyShip]:
+	var allies: Array[EnemyShip] = []
+	var radius: float = (support_detection.shape as CircleShape2D).radius
+	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
+		var ally: EnemyShip = node as EnemyShip
+		if ally == null or ally == self or not ally.alive or ally.is_queued_for_deletion():
+			continue
+		var offset: Vector2 = support_detection.to_local(ally.global_position)
+		if offset.length_squared() <= radius * radius:
+			allies.append(ally)
+	return allies
+
+## Update deployment from injured-ally demand and a three-second idle countdown.
+## Preserve the existing eased transition; heal only for time spent fully deployed.
+## Stun cancels deployment and all pending fractional healing immediately.
+func _update_support_field(delta: float) -> void:
+	if type != Wavecontrol.SUPPORT:
 		return
-	support_healing_active = true
-	while alive and _is_supported():
-		if health < int(hpbar.max_value):
-			health += 1
-			_show_health_bar()
-			hpbar.value = health
-		await get_tree().create_timer(1.0, false).timeout
-	support_healing_active = false
+	if not alive or is_stunned() or is_queued_for_deletion():
+		_retract_support_field()
+		return
 
-## Return whether a valid overlapping area named AoeS is present.
-func _is_supported() -> bool:
-	for area: Area2D in get_overlapping_areas():
-		if is_instance_valid(area) and area.name == "AoeS":
-			return true
-	return false
+	var injured_allies: Array[EnemyShip] = []
+	for ally: EnemyShip in _support_allies():
+		if ally.health < int(ally.hpbar.max_value):
+			injured_allies.append(ally)
+
+	var deployment_time: float = (1.0 - support_field_progress) * SUPPORT_FIELD_TRANSITION
+	var deployed_step: float = delta
+	if not injured_allies.is_empty():
+		support_retraction_remaining = SUPPORT_RETRACTION_DELAY
+		support_field_active = true
+	else:
+		# Advance any unfinished expansion during the idle period, then retract only
+		# for the part of this tick after the countdown expires.
+		deployed_step = minf(delta, support_retraction_remaining)
+		support_retraction_remaining = maxf(0.0, support_retraction_remaining - delta)
+		if is_zero_approx(support_retraction_remaining):
+			support_retraction_remaining = 0.0
+		support_field_active = support_retraction_remaining > 0.0
+
+	support_field_progress = move_toward(
+		support_field_progress, 1.0, deployed_step / SUPPORT_FIELD_TRANSITION
+	)
+	support_field_progress = move_toward(
+		support_field_progress, 0.0, (delta - deployed_step) / SUPPORT_FIELD_TRANSITION
+	)
+	_update_support_visual()
+
+	if support_field_can_heal():
+		_heal_support_allies(injured_allies, maxf(0.0, deployed_step - deployment_time))
+	else:
+		support_heal_progress.clear()
+
+## Immediately retract the field and discard this provider's incomplete healing progress.
+## Other providers and their healing progress are unaffected.
+func _retract_support_field() -> void:
+	support_field_active = false
+	support_field_progress = 0.0
+	support_retraction_remaining = 0.0
+	support_heal_progress.clear()
+	_update_support_visual()
+
+## Apply the existing eased support artwork scale and opacity from deployment progress.
+func _update_support_visual() -> void:
+	var eased: float = smoothstep(0.0, 1.0, support_field_progress)
+	support_field.visible = support_field_progress > 0.0
+	support_field.scale = support_field_scale * eased
+	support_field.self_modulate.a = support_field_alpha * eased
+
+## Accrue one HP per second per injured ally for this provider, independently of other fields.
+## Only complete HP are awarded; leaving range, full health or suppression discards the remainder.
+## Requires nonnegative deployed seconds and a list of live, injured, overlapping allies.
+func _heal_support_allies(allies: Array[EnemyShip], delta: float) -> void:
+	var next_progress: Dictionary[int, float] = {}
+	for ally: EnemyShip in allies:
+		var ally_id: int = ally.get_instance_id()
+		var progress: float = support_heal_progress.get(ally_id, 0.0) + delta * SUPPORT_HEAL_RATE
+		# Tolerate floating point drift at an exact one-second boundary.
+		var earned_hp: int = floori(progress + 0.000001)
+		var missing_hp: int = int(ally.hpbar.max_value) - ally.health
+		var healed_hp: int = mini(earned_hp, missing_hp)
+		if healed_hp > 0:
+			ally.health += healed_hp
+			ally._show_health_bar()
+			ally.hpbar.value = ally.health
+		if ally.health < int(ally.hpbar.max_value):
+			next_progress[ally_id] = maxf(0.0, progress - earned_hp)
+	support_heal_progress = next_progress
 
 var contact_damage_active: bool = false
 
-## Run a single contact-damage coroutine, emitting hit every second while the live enemy overlaps the player.
+## Emit contact damage once per second while overlapping the player, except during stun.
 func detect_player() -> void:
 	if contact_damage_active:
 		return
 	contact_damage_active = true
 	while alive and is_instance_valid(player) and overlaps_body(player):
-		Signalbus.hit.emit()
+		if not is_stunned():
+			Signalbus.hit.emit()
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
-## Update the railgun warning sprite based on whether the enemy has entered the arena and the shot timer is near completion.
+## Show the railgun warning only when entered, not stunned and nearing the firing time.
 func warning_RG() -> void:
-	if not railgun_entered:
+	if not railgun_entered or is_stunned():
 		return
 	if $RGShootTimer.time_left <= 3.0:
 		if !warning_sign.visible:
@@ -404,6 +626,8 @@ var alive: bool = true
 var hit_flash: Tween
 var shield_flash: Tween
 var mine_attack_active: bool = false
+var mine_attack_tween: Tween
+var mine_attack_base_speed: float = 0.0
 const MINE_SLOW_FACTOR: float = 0.59049
 
 ## Route player contact or incoming player-projectile collision to the appropriate handler; railgunners skip contact damage.
@@ -421,14 +645,21 @@ func _on_body_entered(body: Node2D) -> void:
 func intercept_projectile(projectile: PlayerProjectileScript) -> void:
 	if !alive or !is_instance_valid(projectile) or projectile.is_queued_for_deletion():
 		return
-	if type == Wavecontrol.TANK and tank_shield_hp > 0:
+	if is_tank_shield_active():
 		_absorb_shield_hit(projectile)
 	elif projectile.register_hit(self):
 		_take_damage(projectile.damage)
 
+## Apply a previously deduplicated blade strike to live enemy hulls.
+## An active tank shield absorbs the strike without losing shield HP; only the laser breaks it.
+func receive_dash_blade_hit(amount: int) -> void:
+	if not alive or amount <= 0 or is_tank_shield_active():
+		return
+	_take_damage(amount)
+
 ## Consume the registered projectile hit; only the large laser decreases shield HP, while other modes are absorbed.
 func _absorb_shield_hit(bullet: PlayerProjectileScript) -> void:
-	if !alive or tank_shield_hp <= 0 or !bullet.register_hit(self):
+	if not is_tank_shield_active() or not bullet.register_hit(self):
 		return
 	if bullet.weapon_mode == Modecontrol.MODE2:
 		# Only the large laser reduces shield HP.
@@ -439,12 +670,10 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript) -> void:
 		bullet.queue_free()
 	if shield_flash != null and shield_flash.is_valid():
 		shield_flash.kill()
-	$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
 	if tank_shield_hp == 0:
-		$%ShieldCollision.set_deferred("disabled", true)
-		$%Shield.rotation_degrees = 90.0
-		$%Shield.play("default")
+		_sync_tank_shield()
 		$%ShieldRegen.start()
+	$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
 	shield_flash = create_tween()
 	shield_flash.tween_property($%Shield, "self_modulate", Color(1.0, 1.0, 1.0, 0.3), 0.1)
 
@@ -460,7 +689,9 @@ func _take_damage(amount: int) -> void:
 	skin.self_modulate = Color(4.0, 4.0, 4.0)
 	if health == 0:
 		alive = false
-		Signalbus.kc_point.emit()
+		if type == Wavecontrol.SUPPORT:
+			_retract_support_field()
+		Signalbus.kc_point.emit(campaign_generation, campaign_spawn_id)
 		Signalbus.score.emit(score_amount)
 		Signalbus.money.emit(reward_amount)
 		queue_free()
@@ -468,22 +699,26 @@ func _take_damage(amount: int) -> void:
 	hit_flash = create_tween()
 	hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
 
-## Begin a guarded mine attack for a living enemy; animate slowdown and mine deployment.
+## Start a guarded mine attack with the original slowdown, windup and recovery timing.
+## A single cancellable tween prevents a pending deployment from firing after a stun.
 func _on_mine_timer_timeout() -> void:
-	if mine_attack_active or !alive:
+	if mine_attack_active or not alive or is_stunned():
 		return
 	mine_attack_active = true
+	mine_attack_base_speed = speed
 	skin.play()
-	var initial_speed: float = speed
-	var slowdown: Tween = create_tween()
-	slowdown.tween_property(self, "speed", initial_speed * MINE_SLOW_FACTOR, 0.05)
-	await slowdown.finished
-	await get_tree().create_timer(2.0, false).timeout
-	if !alive or !is_inside_tree():
+	mine_attack_tween = create_tween()
+	mine_attack_tween.tween_property(self, "speed", mine_attack_base_speed * MINE_SLOW_FACTOR, 0.05)
+	mine_attack_tween.tween_interval(2.0)
+	mine_attack_tween.tween_callback(_release_mine)
+	mine_attack_tween.tween_property(self, "speed", mine_attack_base_speed, 0.05)
+	mine_attack_tween.tween_callback(_finish_mine_attack)
+
+## Deploy a mine toward the predicted player approach if the current attack is still valid.
+func _release_mine() -> void:
+	if not mine_attack_active or not alive or is_stunned() or not is_instance_valid(player):
 		return
 	var mine: RigidBody2D = mine_scene.instantiate() as RigidBody2D
-	# Scatter mines toward the player's predicted approach rather than
-	# dispensing them in a completely random direction.
 	var aimed_position: Vector2 = TacticsScript.predicted_intercept(
 		global_position, player.global_position, player.velocity, 180.0
 	)
@@ -494,14 +729,26 @@ func _on_mine_timer_timeout() -> void:
 	mine.linear_velocity = Vector2(0, 25).rotated(direction)
 	Signalbus.mine_dispense.emit(mine)
 	skin.play_backwards()
-	var recovery: Tween = create_tween()
-	recovery.tween_property(self, "speed", initial_speed, 0.05)
-	await recovery.finished
-	mine_attack_active = false
 
-## Fire a railgun projectile toward the player's predicted position when alive and inside the arena.
+## Clear completed mine-attack state after its original recovery interval.
+func _finish_mine_attack() -> void:
+	mine_attack_active = false
+	mine_attack_tween = null
+
+## Cancel a pending mine windup/recovery without spawning a mine or retaining a slowdown.
+func _cancel_mine_attack() -> void:
+	if not mine_attack_active:
+		return
+	if mine_attack_tween != null and mine_attack_tween.is_valid():
+		mine_attack_tween.kill()
+	speed = mine_attack_base_speed
+	skin.stop()
+	skin.frame = 0
+	_finish_mine_attack()
+
+## Fire at the predicted player position only when alive, unstunned and inside the arena.
 func _on_shoot_timer_timeout() -> void:
-	if not alive or not railgun_entered or not is_instance_valid(player):
+	if not alive or is_stunned() or not railgun_entered or not is_instance_valid(player):
 		return
 	var bullet: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
 	# Lead the player's current velocity by estimated projectile travel time.
@@ -519,20 +766,13 @@ func _on_shoot_timer_timeout() -> void:
 
 ## Route player projectiles entering the tank shield to the shared interception handler.
 func _on_tank_shield_body_entered(body: Node2D) -> void:
-	if type == Wavecontrol.TANK and body is PlayerProjectileScript:
+	if is_tank_shield_active() and body is PlayerProjectileScript:
 		intercept_projectile(body as PlayerProjectileScript)
 
-## Restore tank shield HP, reset its animation and re-enable shield collision.
-func _on_shield_regen_timeout():
+## Restore tank shield HP after its original cooldown; a stunned tank remains unshielded.
+func _on_shield_regen_timeout() -> void:
 	tank_shield_hp = max_tank_shield_hp
-	$%Shield.rotation_degrees = -90.0
-	$%Shield.play_backwards("default")
-	$%ShieldCollision.set_deferred("disabled", false)
-
-## Start support healing when a non-support enemy enters a support area.
-func _on_area_entered(area: Area2D):
-	if area.name == "AoeS" and type != Wavecontrol.SUPPORT:
-		detect_support()
+	_sync_tank_shield()
 
 ## Compute a conservative railgun screen margin from its sprites and frame dimensions.
 func _railgun_visual_margin() -> float:

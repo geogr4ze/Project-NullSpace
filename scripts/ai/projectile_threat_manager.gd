@@ -7,7 +7,8 @@ const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const TIME_TO_IMPACT_LIMIT: float = 0.70
 const COLLISION_SAFETY_MARGIN: float = 14.0
 
-## Scan active enemy and projectile groups each physics tick and update enemy dodge requests. Skips invalid or dead enemies.
+## Scan live enemies and projectiles each physics tick to update dodge requests.
+## Clear requests from stunned ships; ignore invalid or dead enemies.
 func _physics_process(_delta: float) -> void:
 	var shots: Array[Node] = get_tree().get_nodes_in_group("player_projectiles")
 	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
@@ -15,6 +16,9 @@ func _physics_process(_delta: float) -> void:
 		if enemy == null or !is_instance_valid(enemy):
 			continue
 		if enemy.is_queued_for_deletion() or !enemy.alive:
+			continue
+		if enemy.is_stunned():
+			enemy.incoming_dodge = Vector2.ZERO
 			continue
 		var best_dodge: Vector2 = Vector2.ZERO
 		if !shots.is_empty():
@@ -60,7 +64,7 @@ func _find_incoming_threat(enemy: EnemyShip, shots: Array[Node]) -> Vector2:
 			Vector2(-relative_velocity.y, relative_velocity.x) / sqrt(speed_squared)
 		)
 		var target_hitbox: CollisionShape2D = enemy_hitbox
-		if enemy_type == Wavecontrol.TANK and enemy.tank_shield_hp > 0:
+		if enemy.is_tank_shield_active():
 			var shield_hitbox: CollisionShape2D = (
 				enemy.get_node_or_null("TankShield/ShieldCollision") as CollisionShape2D
 			)
