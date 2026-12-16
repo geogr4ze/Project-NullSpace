@@ -11,7 +11,9 @@ var autofire: bool = true
 var bought_mode1: bool = true
 var bought_mode2: bool = true
 var bought_shield: bool = true
-var bought_dash: bool = false
+# Keep the legacy dash flag available; mobility is unconditional and blades are separate.
+var bought_dash: bool = true
+var bought_blades: bool = true
 var upgrade_levels: Dictionary = {}
 const UPGRADES: Dictionary = {
 	"energy": {"label": "Energy pickup", "cost": 25, "max": 3},
@@ -34,7 +36,8 @@ func reset_run() -> void:
 	bought_mode1 = true
 	bought_mode2 = true
 	bought_shield = true
-	bought_dash = false
+	bought_dash = true
+	bought_blades = true
 	upgrade_levels.clear()
 
 ## Return the stored level for the upgrade ID, or zero if absent.

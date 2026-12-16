@@ -1,18 +1,18 @@
 extends RefCounted
 
 const CHARGE_SECONDS: float = 0.8
-const DASH_MIN_DISTANCE: float = 90.0
-const DASH_MAX_DISTANCE: float = 300.0
+const DASH_MIN_DISTANCE: float = 120.0
+const DASH_MAX_DISTANCE: float = 400.0
 const ANCHOR_MIN_DISTANCE: float = 80.0
 const ANCHOR_MAX_DISTANCE: float = 500.0
-const ANCHOR_RADIUS: float = 150.0
+const ANCHOR_RADIUS: float = 200.0
 const ANCHOR_DURATION: float = 4.0
 const ANCHOR_COOLDOWN: float = 12.0
 const ANCHOR_THROW_SPEED: float = 850.0
 const ANCHOR_PULL_SPEED: float = 340.0
-const PULSE_RADIUS: float = 160.0
+const PULSE_RADIUS: float = 250.0
 const PULSE_COOLDOWN: float = 8.0
-const PULSE_SPEED: float = 420.0
+const PULSE_SPEED: float = 550.0
 
 ## Return a normalized world-space aim vector; a coincident cursor uses ship heading.
 static func aim_direction(origin: Vector2, cursor: Vector2, rotation: float) -> Vector2:

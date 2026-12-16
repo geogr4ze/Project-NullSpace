@@ -22,12 +22,13 @@ This structure-only refactor intentionally preserves existing GDScript gameplay 
 |---|---|
 | Mouse | Aim with crosshair |
 | W / A / S / D | Forward / strafe left / backward / strafe right |
-| Left click | Fire or charge the primary weapon in primary mode |
+| Left click | Fire primary, or hold/release to charge/execute a selected alternate |
 | Scroll down / up | Next / previous unlocked weapon |
 | 1 / 2 / 3 | Default / wave / laser |
-| Right click | Toggle the selected weapon’s primary/alternate mode (blue crosshair markers) |
-| Space (in alternate mode) | Charge/release dash or gravity anchor; tap for repulsion |
+| Right click | Default/laser: toggle alternate mode (blue crosshair markers); wave: pulse immediately |
 | Right click during alternate charge | Cancel the unfinished charge and return to primary |
+
+Dash is always available; its separate energy-blade upgrade starts unlocked for now.
 
 See [the player controls test plan](docs/player_controls_test_plan.md) for weapon-switch rules.
 See [secondary abilities](docs/secondary_abilities.md) for charge, preview and cooldown details.

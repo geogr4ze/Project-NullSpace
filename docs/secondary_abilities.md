@@ -1,10 +1,11 @@
 # Mode-specific secondary abilities
 
-A right-click toggles the currently equipped weapon between primary and alternate
-mode. Releasing right-click does not change the selection, and using an ability
-does not exit alternate mode. Press Space in alternate mode to activate its
-secondary ability. Release Space to fire charged abilities; click right-click
-again before releasing Space to cancel and return to primary mode.
+In default and laser modes, right-click toggles the equipped weapon between
+primary and alternate mode. Releasing right-click or using an ability does
+not exit alternate mode. Hold left-click to charge and release left-click to
+execute the alternate; right-click again while holding left-click to cancel.
+In wave mode, right-click activates the repulsion pulse immediately without
+changing primary firing. Space is not a combat input.
 The gameplay pointer is a 27-pixel blue-white crosshair with a bright
 center and dark contrasting outline. Four blue pixel markers in its diagonal
 gaps identify alternate mode, even while idle or cooling down; the aim point
@@ -19,15 +20,15 @@ resetting progress. No additional permanent health-style bar is introduced.
 
 | Mode | Secondary | Input | Charge | Independent cooldown |
 |---|---|---|---|---|
-| 1 — Default | Dash | Hold/release Space or tap | 0.8 s to full | 3 s |
-| 2 — Wave | Repulsion pulse | Press Space | Immediate | 8 s |
-| 3 — Laser | Gravity anchor | Hold/release Space or tap | 0.8 s to full | 12 s |
+| 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full | 3 s |
+| 2 — Wave | Repulsion pulse | Right-click | Immediate | 8 s |
+| 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full | 12 s |
 
-Primary firing and alternate mode are mutually exclusive. Right-click interrupts a
-primary charge; after toggling back, a fresh left-click is required to fire again.
-A cancelled secondary requires a fresh Space press in alternate mode. Right-click
-alone never fires an ability. The alternate selection follows the equipped weapon
-when it changes. Weapon switching
+Primary firing and charged alternate mode are mutually exclusive. Toggling
+interrupts an unfinished charge and requires a fresh left-click to attack again.
+Switching between default and laser retains alternate selection; entering wave
+mode returns to primary selection. The wave pulse can be used while left-click
+is held, without interrupting the primary shot. Weapon switching
 is blocked while charging, dashing or undergoing the existing primary-fire and
 shield-animation restrictions. A tap before the next physics tick still uses
 the minimum range. Full charge caps the distance without auto-releasing.
@@ -35,28 +36,43 @@ While charging dash or gravity anchor, movement and residual drift stop
 immediately; aiming remains available. Moving resumes after cancellation or
 anchor launch, or follows the committed dash on dash release. The instant wave
 pulse and idle alternate mode do not restrict movement.
-Toggling back to primary mode before releasing Space, pausing or losing window
+Toggling back to primary mode before releasing left-click, pausing or losing window
 focus cancels unfinished charges without spending energy or starting cooldown.
 Pause and focus loss also return to primary mode. No held input triggers
 automatically on return.
 
 ## Default dash
 
-- Range: 90–300 px, linearly interpolated by charge.
-- Speed: 600 px/s. Full charge preserves the original 0.5 s dash.
+- Range: 120–400 px, linearly interpolated by charge.
+- Speed: 900 px/s. Full-charge travel lasts about 0.44 seconds.
 - Cost: 2 energy on release.
 - Shield retracts during charge and dash; it returns on completion or
   cancellation if configured and not otherwise disabled.
 - Travel direction is fixed on release; the ship can continue to aim.
 - Existing health/damage and playfield bounds remain. No invulnerability.
-- Blade artwork, blade collision and melee damage are deliberately deferred.
+- Dash mobility is always available, regardless of shop flags.
+
+### Optional energy blades
+
+- Separate provisional unlock: `Shopcontrol.bought_blades = true` at startup
+  and run reset. Shop UI and pricing are intentionally deferred.
+- Two stepped blue energy blades extend from the nose prongs as charge grows.
+  A tap produces short blades; full charge produces longer blades.
+- Only actual dash travel strikes enemies; swept collision follows the current
+  ship-facing blade geometry and covers fast travel between physics ticks.
+- Each enemy can take 6 damage once per dash. Tank shields fully block blade
+  damage, without losing shield HP. Contact damage and player vulnerability
+  remain unchanged. The existing enemy hit effects and kill rewards apply.
+- Blades disappear after cancellation, dash completion or death. Without the
+  upgrade the dash has identical range, speed, cost and cooldown but no blade
+  art or attack.
 
 ## Wave repulsion pulse (initial tuning)
 
-- Radius: 160 px around the player at activation.
-- Outward impulse: 420 px/s, decaying at 1400 px/s².
+- Radius: 250 px around the player at activation.
+- Outward impulse: 550 px/s, decaying at 1400 px/s².
 - Independent cooldown: 8 s; no additional energy cost or damage.
-- The pulse applies once and leaves a short fading ring.
+- A single right-click applies the pulse; the expanding ring reaches 250 px before fading.
 
 ## Laser gravity anchor
 
@@ -65,7 +81,7 @@ automatically on return.
   The visible ball launches from the muzzle, rapidly accelerates for the first
   15% of flight, then decelerates to a stop at the exact previewed point.
   Range and travel duration remain unchanged.
-- Attraction radius: 150 px; field duration: 4 s after landing.
+- Attraction radius: 200 px; field duration: 4 s after landing.
 - Pull speed: up to 340 px/s, reduced near the center.
 - Cooldown: 12 s from launch; at most one active or travelling anchor.
 - No additional energy cost or direct damage.
@@ -101,6 +117,7 @@ From the repository root, run each test using the shared runner:
 
 ```sh
 godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_controls_test.gd
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/dash_blades_test.gd
 ```
 
 Automated tests exercise the input map, actual viewport dispatch, HUD
@@ -109,7 +126,8 @@ and recovery during charged abilities, shield suppression and recovery,
 alternate cursor markers, cooldown refill, cancellation, matching muzzle/flight
 visual state, eased flight timing, inward and fading pulse math, attraction
 expiration before the visual collapse, enemy pull/repulsion resistance and
-unchanged heat.
+unchanged heat. Blade tests also verify high-speed swept hits, one hit per
+enemy per dash, shield blocking, lethal damage and mobility with blades locked.
 
 Manual playtest: check primary/alternate crosshair visibility on the arena
 background, ring alignment at different resolutions, charge/cooldown contrast, visible

@@ -65,7 +65,7 @@ static func flight_progress(time_fraction: float) -> float:
 	return 1.0 - remaining_fraction * remaining_fraction / (1.0 - ramp)
 
 ## Advance launch, four-second active field or non-damaging visual collapse in physics time.
-## Only the deployed, non-collapsing field applies attraction within its original radius.
+## Only the deployed, non-collapsing field applies attraction within the configured radius.
 func _physics_process(delta: float) -> void:
 	if collapsing:
 		_advance_collapse(delta)

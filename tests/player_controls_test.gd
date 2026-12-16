@@ -7,6 +7,7 @@ const Ability = preload("res://scripts/combat/secondary_ability.gd")
 const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
 const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
+const Pulse = preload("res://scripts/combat/repulsion_pulse.gd")
 var failures: int = 0
 
 ## Defer control tests until scene-tree initialization.
@@ -124,8 +125,8 @@ func _run() -> void:
 	_check(_mapped_to_key("move_backward", KEY_S), "S remains backward")
 	_check(_mapped_to_mouse("Fire", MOUSE_BUTTON_LEFT), "Fire uses left click")
 	_check(_mapped_to_mouse("secondary_ability", MOUSE_BUTTON_RIGHT), "Alternate mode uses right click")
-	_check(_mapped_to_key("secondary_charge", KEY_SPACE), "Space charges the alternate ability")
-	_check(not _mapped_to_key("Fire", KEY_SPACE), "Space does not fire the primary")
+	_check(not InputMap.has_action("secondary_charge"), "No separate charge key is needed")
+	_check(not _mapped_to_key("Fire", KEY_SPACE), "Space does not fire either attack")
 	_check(not _mapped_to_key("secondary_ability", KEY_E), "E does not activate secondary")
 	_check(_mapped_to_mouse("next_weapon", MOUSE_BUTTON_WHEEL_DOWN), "Scroll down advances")
 	_check(_mapped_to_mouse("previous_weapon", MOUSE_BUTTON_WHEEL_UP), "Scroll up reverses")
@@ -228,9 +229,6 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
 	_check(not player.secondary_alt_active, "GUI right-clicks do not enable alternate mode")
-	_send_space(true)
-	_check(not player.secondary_requested, "Space cannot charge without accepted alternate mode")
-	_send_space(false)
 	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
 	layer.free()
 
@@ -242,64 +240,66 @@ func _test_gameplay_inputs() -> void:
 	Shopcontrol.reset_run()
 	Modecontrol.reset_run()
 
-## Verify toggle persistence, input ordering, cancellation and fresh-key rearming in the arena.
+## Verify left-click routing, cancellation and fresh-button rearming in the arena.
 func _test_charge_input(player: Player, arena: Vector2) -> void:
 	Modecontrol.set_mode(Modecontrol.DEFAULT)
 	player.shield_conf = true
 	player.shield_act = true
 	var original_energy: int = player.energy
 	_check(player._selected_crosshair() == player.crosshair, "Primary mode uses the original cursor")
-	_send_space(true)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_toggle_alt(arena)
 	player.secondary_control(0.2)
-	_check(player.secondary_alt_active and not player.secondary_charging,
-		"Alternate mode persists after right-click release; held Space cannot start a charge")
+	_check(player.secondary_alt_active and not player.secondary_charging
+		and not player.fire_held and not player.fire_requested,
+		"Right-click interrupts primary fire and a held left-click cannot charge automatically")
 	_check(player._selected_crosshair() == player.alternate_crosshair,
 		"Idle alternate mode selects the marked cursor without needing a charge")
 	_check_movement_available(player, "Idle alternate selection does not lock movement")
-	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
-	_check(not player.fire_held and not player.fire_requested,
-		"Primary fire is disabled in alternate mode")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
-	_send_space(false)
 	_send_space(true)
+	_send_space(false)
+	_check(not player.secondary_requested, "Space has no combat binding in alternate mode")
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(not player.fire_held and player.secondary_requested,
+		"Fresh left-click queues only the alternate attack")
 	player.secondary_control(0.2)
 	player._update_aim_preview()
 	_check(player.secondary_charging and player.aim_indicator.charging,
-		"Fresh Space press starts the alternate charge without holding right-click")
+		"Holding left-click starts charging without holding right-click")
 	_toggle_alt(arena)
 	_check(not player.secondary_alt_active and not player.secondary_charging
 		and not player.aim_indicator.charging and player.shield_act,
 		"Second right-click cancels charge, exits alternate mode and restores shield")
-	_check(player._selected_crosshair() == player.crosshair, "Cancelling restores the primary cursor")
+	_check(not player.dash_blades.visible, "Cancelling hides charged blades")
+	_check(player._selected_crosshair() == player.crosshair, "Cancelling restores primary cursor")
 	_check_movement_available(player, "Cancelling a charge restores movement")
 	_toggle_alt(arena)
-	_send_space(true, true)
 	player.secondary_control(1.0)
-	_check(not player.secondary_charging, "Held Space cannot restart a cancelled charge")
-	_send_space(false)
+	_check(not player.secondary_charging, "Held left-click cannot restart a cancelled charge")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
 	_check(not player.dashing and not player.dash_cooldown and player.energy == original_energy,
-		"Releasing cancelled Space neither fires nor consumes energy")
+		"Releasing cancelled left-click neither fires nor consumes energy")
 	# Cancel a queued charge even before the first physics tick.
-	_send_space(true)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_toggle_alt(arena)
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
 	_check(not player.secondary_charging and not player.dashing and not player.secondary_alt_active,
 		"Second right-click cancels a queued charge before physics")
-	# Switching to alternate mode interrupts a normal primary charge without spending energy.
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	# Switching to alternate mode interrupts a normal primary laser charge without spending energy.
+	Modecontrol.set_mode(Modecontrol.MODE2)
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player._physics_process(0.2)
-	_check(player.charge_time_m1 > 0.0, "Primary wave begins charging")
+	_check(player.charge_time_m2 > 0.0, "Primary laser begins charging")
 	_toggle_alt(arena)
 	player._physics_process(0.2)
-	_check(is_zero_approx(player.charge_time_m1) and not player.fire_held
-		and player.energy == original_energy, "Switching to alt cancels primary wave charge")
+	_check(is_zero_approx(player.charge_time_m2) and not player.fire_held
+		and player.energy == original_energy, "Switching to alt cancels primary laser charge")
 	_toggle_alt(arena)
 	player._physics_process(0.2)
-	_check(is_zero_approx(player.charge_time_m1), "Primary does not restart while left-click is held")
+	_check(is_zero_approx(player.charge_time_m2), "Primary does not restart while left-click is held")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	Modecontrol.set_mode(Modecontrol.DEFAULT)
 
@@ -311,8 +311,8 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	player.shield_act = true
 	var original_energy: int = player.energy
 	_toggle_alt(arena)
-	_send_space(true)
-	_check(player.secondary_requested, "Space queues secondary with alternate mode selected")
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(player.secondary_requested, "Left-click queues secondary with alternate mode selected")
 	player.secondary_control(Ability.CHARGE_SECONDS * 0.5)
 	_check(player.secondary_charging and not player.dashing, "Holding charges without moving")
 	_check_charge_movement_lock(player, "Dash charge")
@@ -321,6 +321,9 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	player._shield_act()
 	_check(not player.shield_act, "Shield cannot reactivate while charging dash")
 	player._update_aim_preview()
+	_check(player.dash_blades.visible and not player.dash_blades.striking
+		and is_equal_approx(player.dash_blades.charge, 0.5),
+		"Purchased blades grow while charging but cannot strike yet")
 	_check(player.aim_indicator.charging and is_equal_approx(player.aim_indicator.fraction, 0.5),
 		"Cursor charge ring reflects elapsed charge")
 	_check(player.crosshair.get_size().is_equal_approx(Vector2(27, 27)),
@@ -351,10 +354,12 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	player.handle_fire_modes()
 	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Mode switching is blocked during charge")
 
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
 	_check(player.secondary_alt_active, "Firing dash leaves alternate mode enabled")
 	_check(player.dashing and player.dash_cooldown, "Release starts exactly one dash")
+	_check(player.dash_blades.visible and player.dash_blades.striking,
+		"Released dash commits the grown blades for combat")
 	_check(player.energy == original_energy - 2 and not player.aim_indicator.charging,
 		"Dash costs energy once and hides the preview")
 	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
@@ -380,6 +385,8 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 		"Dash stops at its predicted charged distance")
 	_check(not player.dashing and not player.dash_trail.emitting and player.shield_act,
 		"Dash completion restores shield and stops trail")
+	_check(not player.dash_blades.visible and not player.dash_blades.striking,
+		"Blade visuals and hit state end with the dash")
 	_check(player.velocity.length() <= player.max_speed + 0.001,
 		"Normal movement speed returns when dash ends")
 	player.dash_control(1.5)
@@ -393,12 +400,12 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 
 	# Tap and release before one physics tick: always execute the short dash.
 	player.shield_skin.stop()
-	_send_space(true)
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_toggle_alt(arena)
 	player.secondary_control(0.1)
 	_check(is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, Ability.DASH_MIN_DISTANCE),
-		"Short Space tap commits a minimum dash before toggling back")
+		"Short left-click tap commits a minimum dash before toggling back")
 	player.handle_movement(1.0)
 	player.dash_control(3.0)
 	player.energy = 1
@@ -406,23 +413,29 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 		"Insufficient energy prevents dashing")
 	_check(player.energy == 1, "Failed dash does not consume energy")
 	player.energy = 100
+	Shopcontrol.bought_blades = false
+	Shopcontrol.bought_dash = false
 	player.global_rotation = 0.0
 	_check(player._try_start_dash(player.global_position), "Coincident cursor can dash forward")
 	_check(player.dash_direction.is_equal_approx(Vector2.UP), "Coincident cursor uses ship heading")
+	_check(not player.dash_blades.visible and not player.dash_blades.striking,
+		"Dash is available with both purchase flags disabled, without blades")
 	player.handle_movement(1.0)
+	Shopcontrol.bought_blades = true
+	Shopcontrol.bought_dash = true
 	player.dash_control(3.0)
 
 	# Focus loss must cancel the charge and restore the dropped shield.
 	player.shield_skin.stop()
 	_toggle_alt(arena)
-	_send_space(true)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player.secondary_control(0.2)
 	player._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(not player.secondary_charging and player.shield_act and not player.secondary_alt_active,
 		"Focus loss cancels charge, restores shield and returns to primary mode")
 	_check(player._selected_crosshair() == player.crosshair,
 		"Focus loss restores the primary crosshair")
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 
 ## Verify laser-only placement, capped/tap ranges, cooldown and enemy attraction without heat changes.
 func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
@@ -434,7 +447,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	player.shield_act = true
 	_check(not player._try_start_dash(arena), "Laser cannot use default dash")
 	_toggle_alt(arena)
-	_send_space(true)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player.secondary_control(2.0)
 	_check_charge_movement_lock(player, "Gravity anchor charge")
 	_check(not player.shield_act, "Gravity anchor charge retracts the shield")
@@ -461,7 +474,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	var expected_flight_time: float = (
 		player.global_position.distance_to(predicted) / Ability.ANCHOR_THROW_SPEED
 	)
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
 	_check(player.secondary_alt_active, "Anchor launch leaves alternate mode enabled")
 	_check(player.shield_act, "Gravity launch restores the eligible shield immediately")
@@ -499,10 +512,12 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 		"Anchor travels to the exact destination and deploys")
 	_check(anchor.visual.phase == EnergyBall.Phase.FIELD and not anchor.trail.emitting,
 		"Landing begins the contracting field and stops trail emission")
+	_check(is_equal_approx(anchor.visual.field_radius, 200.0),
+		"Deployed field visual matches the enlarged 200 px attraction radius")
 	_check(is_equal_approx(anchor.remaining, Ability.ANCHOR_DURATION),
 		"Field retains the full four-second active lifetime")
-	_check(EnergyBall.inward_radius(150.0, 8.0, 0.2) >
-		EnergyBall.inward_radius(150.0, 8.0, 0.8), "Gravity pulse moves inward")
+	_check(EnergyBall.inward_radius(Ability.ANCHOR_RADIUS, 8.0, 0.2) >
+		EnergyBall.inward_radius(Ability.ANCHOR_RADIUS, 8.0, 0.8), "Gravity pulse moves inward")
 	_check(EnergyBall.inward_alpha(0.2) > EnergyBall.inward_alpha(0.8) and
 		is_zero_approx(EnergyBall.inward_alpha(1.0)), "Inward pixels fade toward the core")
 	main.call("spawn_enemy", Wavecontrol.BASIC)
@@ -512,15 +527,15 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	var tank: EnemyShip = enemies[-1] as EnemyShip
 	for enemy: EnemyShip in [basic, tank]:
 		enemy.set_physics_process(false)
-		enemy.global_position = anchor.global_position + Vector2(100, 0)
+		enemy.global_position = anchor.global_position + Vector2(175, 0)
 	var initial_health: int = basic.health
 	anchor._physics_process(0.1)
-	_check(basic.gravity_velocity.x < 0.0, "Gravity pulls nearby enemy toward center")
+	_check(basic.gravity_velocity.x < 0.0, "Gravity pulls enemies at the enlarged 175 px distance")
 	_check(tank.gravity_velocity.length() < basic.gravity_velocity.length(),
 		"Heavier enemy resists gravitational pull")
 	_check(basic.health == initial_health, "Gravity does not deal damage")
 	basic.gravity_velocity = Vector2.ZERO
-	basic.global_position = anchor.global_position + Vector2(200, 0)
+	basic.global_position = anchor.global_position + Vector2(201, 0)
 	anchor._physics_process(0.1)
 	_check(basic.gravity_velocity.is_zero_approx(), "Out-of-range enemy is unaffected")
 	anchor._physics_process(4.0)
@@ -545,12 +560,12 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	anchor.free()
 	# Cancel a gravity charge and confirm the muzzle ball never sticks on the ship.
 	player.dash_control(Ability.ANCHOR_COOLDOWN)
-	_send_space(true)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player.secondary_control(Ability.CHARGE_SECONDS)
 	_check(not player.shield_act, "A repeated full anchor charge retracts the shield")
 	player._update_aim_preview(0.1)
 	_toggle_alt(arena)
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
 	_check(not player.secondary_alt_active and not player.charge_ball.visible
 		and not player.aim_indicator.charging and player.shield_act,
@@ -562,36 +577,52 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	player.m2_kill = true
 	player.shield_act = false
 	_toggle_alt(arena)
-	_send_space(true)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player.secondary_control(0.1)
 	_toggle_alt(arena)
-	_send_space(false)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_check(not player.shield_act, "Cancellation does not bypass laser overheat shield lockout")
 	player.m2_kill = false
 	player._shield_act()
 	basic.free()
 	tank.free()
 
-## Verify the wave secondary is an outward, non-damaging pulse, not dash or gravity.
+## Verify an instant right-click pulse, enlarged radius, cooldown and concurrent primary input.
 func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	_toggle_alt(arena)
 	Modecontrol.set_mode(Modecontrol.MODE1)
+	_check(not player.secondary_alt_active and player._selected_crosshair() == player.crosshair,
+		"Entering wave mode exits charged alternate selection")
 	player.shield_skin.stop()
 	main.call("spawn_enemy", Wavecontrol.BASIC)
-	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1] as EnemyShip
-	enemy.set_physics_process(false)
-	enemy.global_position = player.global_position + Vector2(100, 0)
-	var hp: int = enemy.health
+	main.call("spawn_enemy", Wavecontrol.BASIC)
+	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemy_ai")
+	var inner: EnemyShip = enemies[-2] as EnemyShip
+	var outer: EnemyShip = enemies[-1] as EnemyShip
+	for enemy: EnemyShip in [inner, outer]:
+		enemy.set_physics_process(false)
+	inner.global_position = player.global_position + Vector2(225, 0)
+	outer.global_position = player.global_position + Vector2(251, 0)
+	var hp: int = inner.health
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_toggle_alt(arena)
-	player.secondary_control(0.0)
-	_check(enemy.repulsion_velocity.is_zero_approx(), "Alternate mode alone does not pulse")
-	_send_space(true)
-	player.secondary_control(0.0)
-	_check(enemy.repulsion_velocity.x > 0.0 and enemy.health == hp,
-		"Space in wave alternate mode repels nearby enemies without damage")
-	_check(player.pulse_cooldown > 0.0 and not player.secondary_charging and not player.dashing,
+	_check(is_equal_approx(inner.repulsion_velocity.x, 550.0) and inner.health == hp,
+		"One right-click pushes enemies within the expanded 250 px radius without damage")
+	_check(outer.repulsion_velocity.is_zero_approx(), "Pulse excludes targets beyond 250 px")
+	_check(is_equal_approx(Pulse.radius_at(0.8), 250.0),
+		"Visual pulse reaches its mechanical radius before disappearing")
+	_check(player.fire_held and not player.secondary_alt_active and not player.secondary_charging,
+		"Pulse preserves primary firing and never enters charged alternate mode")
+	_check(player.pulse_cooldown > 0.0 and not player.dashing,
 		"Wave uses independent pulse cooldown without charging")
 	_check(player.shield_act, "Immediate wave pulse does not retract the shield")
 	_check_movement_available(player, "Immediate wave pulse does not lock movement")
+	inner.repulsion_velocity = Vector2.ZERO
+	_toggle_alt(arena)
+	_check(inner.repulsion_velocity.is_zero_approx(), "Repeated right-click cannot bypass cooldown")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	player._physics_process(0.0)
 	player._update_aim_preview()
 	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
 		"Immediate pulse starts its cooldown ring")
@@ -599,17 +630,18 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 	player._update_aim_preview()
 	_check(is_equal_approx(player.aim_indicator.fraction, 0.25), "Wave cooldown refills correctly")
 	Modecontrol.set_mode(Modecontrol.DEFAULT)
-	_check(player.secondary_alt_active, "Alternate selection follows the equipped weapon")
 	player._update_aim_preview()
 	_check(not player.aim_indicator.cooling_down, "Switching to a ready mode hides cooldown")
 	Modecontrol.set_mode(Modecontrol.MODE1)
 	player._update_aim_preview()
 	_check(player.aim_indicator.cooling_down and is_equal_approx(player.aim_indicator.fraction, 0.25),
 		"Returning to wave shows its independent cooldown")
-	_send_space(false)
+	player.dash_control(Ability.PULSE_COOLDOWN)
 	_toggle_alt(arena)
-	player.secondary_control(0.0)
-	enemy.free()
+	_check(is_equal_approx(inner.repulsion_velocity.length(), Ability.PULSE_SPEED),
+		"Pulse is usable again after cooldown")
+	inner.free()
+	outer.free()
 
 ## Assert that a charge stops both existing velocity and new WASD input at the same position.
 ## Releases the synthetic movement inputs before returning.
@@ -649,12 +681,11 @@ func _toggle_alt(location: Vector2) -> void:
 	_send_mouse(MOUSE_BUTTON_RIGHT, true, location)
 	_send_mouse(MOUSE_BUTTON_RIGHT, false, location)
 
-## Dispatch a physical Space key event; echo simulates keyboard auto-repeat while held.
-func _send_space(pressed: bool, echo: bool = false) -> void:
+## Dispatch Space to verify that the former charge shortcut is no longer bound.
+func _send_space(pressed: bool) -> void:
 	var event: InputEventKey = InputEventKey.new()
 	event.physical_keycode = KEY_SPACE
 	event.pressed = pressed
-	event.echo = echo
 	get_viewport().push_input(event, true)
 
 ## Return whether an input action contains a mouse event matching the supplied button.

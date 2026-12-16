@@ -455,6 +455,13 @@ func intercept_projectile(projectile: PlayerProjectileScript) -> void:
 	elif projectile.register_hit(self):
 		_take_damage(projectile.damage)
 
+## Apply a previously deduplicated blade strike to live enemy hulls.
+## An active tank shield absorbs the strike without losing shield HP; only the laser breaks it.
+func receive_dash_blade_hit(amount: int) -> void:
+	if not alive or amount <= 0 or (type == Wavecontrol.TANK and tank_shield_hp > 0):
+		return
+	_take_damage(amount)
+
 ## Consume the registered projectile hit; only the large laser decreases shield HP, while other modes are absorbed.
 func _absorb_shield_hit(bullet: PlayerProjectileScript) -> void:
 	if !alive or tank_shield_hp <= 0 or !bullet.register_hit(self):

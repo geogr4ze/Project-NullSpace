@@ -8,14 +8,13 @@ together, so attacks use the same mouse-aimed heading.
 
 | Input | Action |
 |---|---|
-| Move mouse | Aim with the crosshair (slower while charging or firing the laser) |
+| Move mouse | Aim with crosshair (slower while charging/firing the primary laser) |
 | W | Move forward in the direction the ship is facing |
 | S | Move backward, away from its nose |
 | A | Strafe left perpendicular to the ship's nose |
 | D | Strafe right perpendicular to the ship's nose |
-| Left mouse button | Fire or charge the selected primary weapon in primary mode |
-| Right mouse button | Toggle the selected weapon’s primary/alternate mode |
-| Hold/release Space in alternate mode | Charge/fire dash or gravity anchor; press for wave pulse |
+| Left mouse button | Fire primary or hold/release to charge/execute selected alternate |
+| Right mouse button | Default/laser: toggle primary/alternate; wave: instant pulse |
 | Right-click during alternate charge | Cancel charge and return to primary mode |
 | Scroll down / up | Next / previous unlocked weapon; wraps around |
 | 1 / 2 / 3 | Select default / wave / laser directly |
@@ -26,16 +25,19 @@ screen-boundary clamping and weapon firing rules remain. Mode changes are
 blocked while firing, charging a secondary, dashing or playing the shield animation. Scroll skips
 locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
 
-Default mode: click right-click once, then hold Space to retract the shield and
-charge a dash; release Space to travel 90–300 px toward the crosshair at 600 px/s. The shield
+Default mode: right-click once, then hold left-click to retract the shield and
+charge a dash; release to travel 120–400 px toward the crosshair at 900 px/s. The shield
 returns after the burst; the original cost of 2 energy and 3-second cooldown
-remain. Wave mode uses an immediate non-damaging repulsion pulse. Laser mode
+remain. Wave mode uses a 250 px immediate non-damaging repulsion pulse on right-click. Laser mode
 throws a non-damaging gravity anchor, with its independent cooldown and a
-charge-controlled throwing distance of 80–500 px. Neither secondary resets
+charge-controlled throwing distance of 80–500 px and a 200 px field radius. Neither secondary resets
 laser heat. Charging dash or gravity anchor stops WASD and residual drift
 while still allowing aim; both suppress the shield until the charge ends
 (or the dash completes). Four blue diagonal crosshair markers indicate
-alternate selection independently of charge and cooldown.
+charged alternate selection independently of charge and cooldown. Wave mode
+always uses the primary cursor; the pulse does not interrupt left-click firing.
+Dash is free; the optional (currently unlocked) blades grow during charge
+and deal 6 damage per struck enemy once per dash.
 The contextual target preview vanishes on release or cancellation;
 the crosshair ring shows the selected ability's independent cooldown until ready.
 The laser's muzzle ball launches with an eased flight and world-space pixels,
@@ -84,24 +86,25 @@ preview lifecycle, gravity attraction and wave repulsion.
 5. Charge the wave: aiming responds immediately. Charge and fire the laser:
    aiming slows progressively to prevent instant screen-wide sweeps. Test
    smooth recovery after releasing Fire and during overheat.
-6. Click and release right-click once, then tap or hold/release Space in default mode.
+6. Click and release right-click once, then tap or hold/release left-click in default mode.
    Verify alternate mode stays selected after releasing right-click and after using
    an ability, with the diagonal crosshair markers visible even at idle.
    Hold WASD before and during charging: the ship must stop immediately and
    continue aiming. Change aim during the burst: the dash follows its original
    direction. Verify charge arc, endpoint, energy drain, shield retraction/recovery,
    cooldown and fading blue trail.
-   In wave mode, verify immediate repulsion. In laser mode, verify the charged
+   Verify blades grow and strike only while dashing; tank shields block them.
+   In wave mode, right-click during primary fire to verify immediate repulsion. In laser mode, verify the charged
    muzzle ball launches to the preview, attracts enemies for the original
    duration, draws inward-moving pixels and collapses without changing heat.
    Verify that the gravity charge stops movement, retracts the shield even
    during shield regeneration, and restores movement and an eligible shield on
    launch or cancellation. Wave pulse should not stop movement or drop shield.
    Cancel a partial or full charge by clicking right-click again before releasing
-   Space. Verify that visuals and shield reset, no energy or cooldown is spent,
-   and holding Space
+   left-click. Verify that visuals and shield reset, no energy or cooldown is spent,
+   and holding left-click
    while re-entering alternate mode does not restart the charge. Verify that
-   left-click fires only in primary mode and pause/focus loss returns to primary.
+   left-click routes to the selected attack and pause/focus loss returns to primary.
    Check each mode's cooldown ring refills, preserves progress when switching
    modes, and vanishes at readiness.
 7. Scroll both ways and use 1/2/3, including with modes locked. Verify that

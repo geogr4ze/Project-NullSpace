@@ -2,6 +2,7 @@ extends Node2D
 
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
 const LIFETIME: float = 0.3
+const EXPANSION_FRACTION: float = 0.65
 var elapsed: float = 0.0
 
 ## Set the world-space origin before entering the tree; the pulse does not follow the player.
@@ -27,10 +28,15 @@ func _process(delta: float) -> void:
 	else:
 		queue_redraw()
 
+## Return the visual radius at normalized lifetime progress, reaching the real pulse range
+## before the fade completes so the expanded field edge is clearly visible.
+static func radius_at(progress: float) -> float:
+	return lerpf(20.0, Ability.PULSE_RADIUS, clampf(progress / EXPANSION_FRACTION, 0.0, 1.0))
+
 ## Draw a quickly fading blue ring matching the existing projectile palette.
 func _draw() -> void:
 	var progress: float = clampf(elapsed / LIFETIME, 0.0, 1.0)
-	var radius: float = lerpf(20.0, Ability.PULSE_RADIUS, progress)
+	var radius: float = radius_at(progress)
 	draw_arc(
 		Vector2.ZERO, radius, 0.0, TAU, 64,
 		Color(0.0, 0.45, 1.0, 0.65 * (1.0 - progress)), 2.0, true

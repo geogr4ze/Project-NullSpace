@@ -9,6 +9,7 @@ const GravityAnchor = preload("res://scripts/combat/gravity_anchor.gd")
 const RepulsionPulse = preload("res://scripts/combat/repulsion_pulse.gd")
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
 const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
+const DashBlades = preload("res://scripts/combat/dash_blades.gd")
 
 # Misc Variables
 var death: bool = false
@@ -18,7 +19,7 @@ var screen_size: Vector2
 var delay: float
 var maxoverheat: float = 3.0
 const DASH_COOLDOWN: float = 3.0
-const DASH_SPEED: float = 600.0
+const DASH_SPEED: float = 900.0
 const LASER_CHARGE_TIME: float = 1.25
 const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
@@ -86,6 +87,7 @@ var pulse_cooldown: float = 0.0
 var gravity_anchor: GravityAnchor
 var aim_indicator: AimIndicator
 var charge_ball: EnergyBall
+var dash_blades: DashBlades
 var charge_animation_elapsed: float = 0.0
 var crosshair: ImageTexture
 var alternate_crosshair: ImageTexture
@@ -121,11 +123,13 @@ func _ready():
 	charge_ball.z_index = 2
 	charge_ball.hide()
 	muzzle.add_child(charge_ball)
+	dash_blades = DashBlades.new()
+	add_child(dash_blades)
 	crosshair = AimIndicator.crosshair_texture()
 	alternate_crosshair = AimIndicator.crosshair_texture(true)
 	_set_crosshair(true)
 
-## Return the prebuilt crosshair for the selected primary or alternate firing mode.
+## Return the prebuilt crosshair for the selected primary or charged alternate firing mode.
 func _selected_crosshair() -> ImageTexture:
 	return alternate_crosshair if secondary_alt_active else crosshair
 
@@ -157,6 +161,11 @@ func start(pos: Vector2) -> void:
 func _change_mode(mode: int) -> void:
 	if secondary_charging and secondary_mode != mode:
 		_cancel_secondary_charge()
+	if mode == Modecontrol.MODE1 and secondary_alt_active:
+		# Wave uses an instantaneous right-click pulse, never a latched alternate mode.
+		secondary_alt_active = false
+		_cancel_secondary_charge()
+		_set_crosshair(true)
 	if mode != Modecontrol.MODE1:
 		charge_time_m1 = 0.0
 		frameindex_m1 = 0
@@ -176,34 +185,36 @@ func _change_mode(mode: int) -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_released("Fire"):
 		fire_held = false
-	if event.is_action_released("secondary_charge") and secondary_held:
-		secondary_held = false
-		secondary_released = true
+		if secondary_held:
+			secondary_held = false
+			secondary_released = true
 
 ## Accept gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
-## Right-click toggles the current weapon's alternate mode and cancels unfinished charges.
-## Only a fresh Space press in alternate mode starts a secondary.
+## Left-click drives the selected attack. Right-click toggles charged alternates or pulses in wave.
 func _unhandled_input(event: InputEvent) -> void:
 	if death or event.is_echo():
 		return
 	if event.is_action_pressed("Fire"):
-		if not secondary_alt_active and not secondary_charging and not secondary_requested:
+		if secondary_alt_active:
+			if not secondary_held:
+				secondary_held = true
+				secondary_requested = true
+		elif not secondary_charging and not secondary_requested:
 			fire_held = true
 			fire_requested = true
 	elif event.is_action_pressed("secondary_ability"):
+		if Modecontrol.mode == Modecontrol.MODE1:
+			_try_repulsion_pulse()
+			return
 		secondary_alt_active = not secondary_alt_active
 		_set_crosshair(true)
 		fire_held = false
 		fire_requested = false
 		if not secondary_alt_active:
-			# A Space release already accepted is committed to the next physics tick.
+			# A left-button release already accepted is committed to the next physics tick.
 			if not secondary_released and (secondary_charging or secondary_requested):
 				_cancel_secondary_charge()
 			secondary_held = false
-	elif event.is_action_pressed("secondary_charge"):
-		if secondary_alt_active and not secondary_held:
-			secondary_held = true
-			secondary_requested = true
 	else:
 		for action: StringName in [
 			&"default_shooting", &"mode1_shooting", &"mode2_shooting",
@@ -286,8 +297,8 @@ func dash_control(delta: float) -> void:
 	gravity_cooldown = maxf(0.0, gravity_cooldown - delta)
 	pulse_cooldown = maxf(0.0, pulse_cooldown - delta)
 
-## Consume accepted Space presses/releases; taps use minimum charge and holds cap at full.
-## Wave repulsion executes on press; dash and anchor execute on release and restore the shield
+## Consume accepted alternate left-click presses/releases; taps use minimum charge.
+## Dash and anchor execute on release and restore the shield
 ## when eligible (after the dash ends for the default ship).
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
@@ -315,7 +326,7 @@ func secondary_control(delta: float) -> void:
 	secondary_released = false
 
 ## Begin an eligible mode-specific secondary; ignore requests during primary fire or cooldown.
-## Dash and anchor suppress the shield while charging. Wave repulsion remains immediate.
+## Dash and anchor suppress the shield while charging; the wave uses a separate pulse input.
 func _begin_secondary() -> void:
 	if death or secondary_charging or dashing or fire_held or fire_requested:
 		return
@@ -327,12 +338,8 @@ func _begin_secondary() -> void:
 			secondary_charging = true
 			secondary_elapsed = 0.0
 			_shield_deact()
-		Modecontrol.MODE1:
-			if pulse_cooldown <= 0.0:
-				pulse_cooldown = Secondary.PULSE_COOLDOWN
-				var pulse: RepulsionPulse = RepulsionPulse.new()
-				pulse.configure(global_position)
-				add_child(pulse)
+			if Shopcontrol.bought_blades:
+				dash_blades.show_charge(0.0)
 		Modecontrol.MODE2:
 			if gravity_cooldown > 0.0 or is_instance_valid(gravity_anchor):
 				return
@@ -342,8 +349,19 @@ func _begin_secondary() -> void:
 			charge_animation_elapsed = 0.0
 			_shield_deact()
 
+## Activate one wave-mode pulse if ready; leaves primary firing and movement unchanged.
+## Returns false without creating an effect or changing cooldown when unavailable.
+func _try_repulsion_pulse() -> bool:
+	if death or Modecontrol.mode != Modecontrol.MODE1 or pulse_cooldown > 0.0 or dashing:
+		return false
+	pulse_cooldown = Secondary.PULSE_COOLDOWN
+	var pulse: RepulsionPulse = RepulsionPulse.new()
+	pulse.configure(global_position)
+	add_child(pulse)
+	return true
+
 ## Cancel unfinished or queued secondary input without spending energy or starting cooldown.
-## Restore a suppressed shield, hide visuals and require a fresh Space press to charge again.
+## Restore a suppressed shield, hide visuals and require a fresh left-click to charge again.
 func _cancel_secondary_charge() -> void:
 	var dropped_shield: bool = secondary_charging
 	secondary_requested = false
@@ -355,6 +373,8 @@ func _cancel_secondary_charge() -> void:
 	charge_animation_elapsed = 0.0
 	if is_instance_valid(charge_ball):
 		charge_ball.hide()
+	if is_instance_valid(dash_blades) and not dashing:
+		dash_blades.end_dash()
 	if is_instance_valid(aim_indicator):
 		aim_indicator.clear_preview()
 	if dropped_shield and shield_conf and not death:
@@ -390,6 +410,8 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 	var cursor: Vector2 = get_global_mouse_position()
 	if not secondary_charging:
 		charge_ball.hide()
+		if not dashing:
+			dash_blades.end_dash()
 		var cooldown: Vector2 = _current_secondary_cooldown()
 		aim_indicator.update_cooldown(cursor, cooldown.x, cooldown.y)
 		return
@@ -404,10 +426,14 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 		preview_origin = charge_ball.global_position
 	else:
 		charge_ball.hide()
+		if Shopcontrol.bought_blades:
+			dash_blades.show_charge(fraction)
+		else:
+			dash_blades.end_dash()
 	aim_indicator.update_preview(preview_origin, cursor, target, fraction, radius)
 
-## Start one cursor-directed dash; charge controls distance at the original fixed dash speed.
-## Returns false without consuming energy if unavailable. Full charge preserves the old burst.
+## Start a cursor-directed dash with charge-controlled range and optional bought blade damage.
+## Returns false without consuming energy if unavailable; blades do not gate mobility.
 func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 	if death or Modecontrol.mode != Modecontrol.DEFAULT or dashing or dash_cooldown or energy < 2:
 		return false
@@ -421,15 +447,22 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 	dash_time_remaining = distance / DASH_SPEED
 	dash_cooldown_remaining = DASH_COOLDOWN
 	_shield_deact()
+	if Shopcontrol.bought_blades:
+		dash_blades.begin_dash(fraction)
+	else:
+		dash_blades.end_dash()
 	Signalbus.dash.emit()
 	return true
 
-## Move the charged dash by no more than its remaining duration, then restore normal speed and shield.
-## Explicit motion distance keeps the preview and travel distance consistent at different frame rates.
+## Move the committed dash, sweep its active blades through the actual travel, then restore the shield.
+## Clamp travel before the sweep; no target is damaged twice per burst.
 func _move_dash(delta: float) -> void:
 	var time_step: float = minf(delta, dash_time_remaining)
 	velocity = dash_direction * DASH_SPEED
+	var previous_position: Vector2 = global_position
 	move_and_collide(velocity * time_step)
+	position = position.clamp(Vector2.ZERO, screen_size)
+	dash_blades.sweep(previous_position, global_position, global_rotation)
 	dash_time_remaining = maxf(0.0, dash_time_remaining - time_step)
 	dash_trail.emitting = true
 	var local_backward: Vector2 = -dash_direction.rotated(-global_rotation)
@@ -437,6 +470,7 @@ func _move_dash(delta: float) -> void:
 	dash_trail.direction = local_backward
 	if is_zero_approx(dash_time_remaining):
 		dashing = false
+		dash_blades.end_dash()
 		dash_trail.emitting = false
 		velocity = velocity.limit_length(max_speed)
 		if shield_conf:
@@ -536,6 +570,7 @@ func _update_health_bar() -> void:
 	if health <= 0 and not death:
 		death = true
 		_cancel_secondary_charge()
+		dash_blades.end_dash()
 		_set_crosshair(false)
 		dash_trail.emitting = false
 		laser_beam.visible = false
