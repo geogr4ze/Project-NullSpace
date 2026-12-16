@@ -13,12 +13,25 @@ var actual_roster: Dictionary = {}
 func _ready() -> void:
 	call_deferred("_run")
 
-## Validate the 50-wave campaign, enemy rosters, difficulty progression and observed spawning behavior using the wave controller.
+## Validate all 50 wave rosters, difficulty progression and runtime spawning.
+## Check the exact approved opening and staged enemy introductions.
 func _run() -> void:
 	Wavecontrol.reset_run()
 	_check(Wavecontrol.campaign.size() == 50, "All 50 validated waves loaded")
 	var previous_threat: int = 0
 	var introductions: Dictionary = {}
+	var early_rosters: Array[Dictionary] = [
+		{Wavecontrol.BASIC: 10},
+		{Wavecontrol.BASIC: 15},
+		{Wavecontrol.BASIC: 20},
+		{Wavecontrol.BASIC: 21, Wavecontrol.SPEED: 1},
+		{Wavecontrol.BASIC: 20, Wavecontrol.SPEED: 3},
+		{Wavecontrol.BASIC: 20, Wavecontrol.SPEED: 5},
+		{Wavecontrol.BASIC: 21, Wavecontrol.SPEED: 7},
+		{Wavecontrol.BASIC: 22, Wavecontrol.SPEED: 9},
+		{Wavecontrol.BASIC: 24, Wavecontrol.SPEED: 11},
+		{Wavecontrol.BASIC: 23, Wavecontrol.SPEED: 13, Wavecontrol.SUPPORT: 1},
+	]
 	for number: int in range(1, 51):
 		Wavecontrol.wave = number
 		Wavecontrol.new_enemy_totals()
@@ -30,13 +43,27 @@ func _run() -> void:
 			threat += count * int(Wavecontrol.enemies[type]["threat"])
 			if not introductions.has(type):
 				introductions[type] = number
+				if type != Wavecontrol.BASIC:
+					_check(count == 1, "New enemy type %d debuts with one ship" % type)
 		_check(total > 0 and total == Wavecontrol.total_enemy_count, "Wave %d total" % number)
 		_check(threat > previous_threat and threat == Wavecontrol.wave_threat, "Wave %d increasing threat" % number)
-		_check(
-			threat == maxi(previous_threat + 1, roundi(10.0 * pow(1.065, number - 1))),
-			"Wave %d follows budget curve" % number
-		)
-		_check(Wavecontrol.max_alive > 0 and Wavecontrol.max_alive <= total, "Wave %d valid cap" % number)
+		var target_threat: int
+		if number <= 3:
+			target_threat = 5 + 5 * number
+		elif number <= 10:
+			target_threat = roundi(20.0 * pow(1.15, number - 3))
+		else:
+			target_threat = roundi(53.0 * pow(1.06, number - 10))
+		_check(threat == target_threat, "Wave %d follows budget curve" % number)
+		if number <= early_rosters.size():
+			_check(Wavecontrol.enemy_per_round == early_rosters[number - 1],
+				"Wave %d matches the approved opening roster" % number)
+		_check(Wavecontrol.max_alive > 0 and Wavecontrol.max_alive <= mini(total, 40),
+			"Wave %d valid simultaneous-enemy cap" % number)
+		if number <= 3:
+			_check(Wavecontrol.max_alive == total, "Opening wave allows all Basic ships")
+		_check(Wavecontrol.spawnrate >= 0.12 and Wavecontrol.spawnrate <= 0.20,
+			"Wave %d valid reinforcement interval" % number)
 		previous_threat = threat
 		var roster: Dictionary = Wavecontrol.enemy_per_round.duplicate()
 		var drawn: Dictionary = {}
@@ -49,14 +76,16 @@ func _run() -> void:
 			Wavecontrol.enemy_per_round[selected] -= 1
 		_check(drawn == roster and Wavecontrol.get_next_wave_enemy() == -1, "Exact roster exhausted")
 	_check(
-		introductions.get(Wavecontrol.SPEED) == 6
-		and introductions.get(Wavecontrol.SUPPORT) == 11
-		and introductions.get(Wavecontrol.TANK) == 16
-		and introductions.get(Wavecontrol.RAILGUN) == 26
-		and introductions.get(Wavecontrol.MINESHIP) == 31,
+		introductions.get(Wavecontrol.BASIC) == 1
+		and introductions.get(Wavecontrol.SPEED) == 4
+		and introductions.get(Wavecontrol.SUPPORT) == 10
+		and introductions.get(Wavecontrol.TANK) == 15
+		and introductions.get(Wavecontrol.RAILGUN) == 20
+		and introductions.get(Wavecontrol.MINESHIP) == 25,
 		"Enemy introductions are staged"
 	)
-	_check(previous_threat == 219, "Final wave budget")
+	_check(previous_threat == 545, "Final wave budget")
+	_check(Wavecontrol.max_alive == 40, "Final wave simultaneous-enemy cap")
 	# Exercise the actual asynchronous scheduler with a small test cap.
 	Wavecontrol.reset_run()
 	Wavecontrol.max_alive = 2
