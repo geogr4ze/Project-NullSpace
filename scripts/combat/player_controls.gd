@@ -61,3 +61,14 @@ static func capped_aim_rotation(
 	var max_step: float = maxf(max_radians_per_second, 0.0) * maxf(delta, 0.0)
 	var difference: float = wrapf(target_angle - current_angle, -PI, PI)
 	return current_angle + clampf(difference, -max_step, max_step)
+
+
+## Return the unlocked mode one step in the requested direction, wrapping at either end.
+## available_modes must be ordered; step is +1 or -1. Empty lists preserve current_mode.
+static func cycle_mode(available_modes: Array[int], current_mode: int, step: int) -> int:
+	if available_modes.is_empty():
+		return current_mode
+	var index: int = available_modes.find(current_mode)
+	if index == -1:
+		return available_modes[0] if step > 0 else available_modes[-1]
+	return available_modes[posmod(index + step, available_modes.size())]

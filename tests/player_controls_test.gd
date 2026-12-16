@@ -2,6 +2,7 @@ extends Node
 # Run from repo root:
 # godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_controls_test.gd
 const Controls = preload("res://scripts/combat/player_controls.gd")
+const Player = preload("res://scripts/player.gd")
 var failures: int = 0
 
 ## Defer control tests until scene-tree initialization.
@@ -117,13 +118,184 @@ func _run() -> void:
 	_check(_mapped_to_key("strafe_right", KEY_D), "D is mapped to strafe_right")
 	_check(_mapped_to_key("move_forward", KEY_W), "W remains forward")
 	_check(_mapped_to_key("move_backward", KEY_S), "S remains backward")
-	_check(InputMap.has_action("Fire") and InputMap.has_action("dash"),
-		"Existing Fire and E dash actions are present")
+	_check(_mapped_to_mouse("Fire", MOUSE_BUTTON_LEFT), "Fire uses left click")
+	_check(_mapped_to_mouse("dash", MOUSE_BUTTON_RIGHT), "Dash uses right click")
+	_check(not _mapped_to_key("Fire", KEY_SPACE), "Space no longer fires")
+	_check(not _mapped_to_key("dash", KEY_E), "E no longer dashes")
+	_check(_mapped_to_mouse("next_weapon", MOUSE_BUTTON_WHEEL_DOWN), "Scroll down advances")
+	_check(_mapped_to_mouse("previous_weapon", MOUSE_BUTTON_WHEEL_UP), "Scroll up reverses")
+	_check(_mapped_to_key("default_shooting", KEY_1), "1 selects default")
+	_check(_mapped_to_key("mode1_shooting", KEY_2), "2 selects wave")
+	_check(_mapped_to_key("mode2_shooting", KEY_3), "3 selects laser")
+	_check(Controls.cycle_mode([0, 1, 2], 2, 1) == 0, "Cycle wraps forward")
+	_check(Controls.cycle_mode([0, 1, 2], 0, -1) == 2, "Cycle wraps backward")
+	_check(Controls.cycle_mode([0, 2], 0, 1) == 2, "Cycle skips locked wave")
+	_check(Controls.cycle_mode([0], 0, -1) == 0, "Single unlocked mode stays selected")
+	await _test_gameplay_inputs()
 	_check(is_equal_approx(1.8 * 1.5, 2.7),
 		"Speed multiplier scales the base Speed enemy stat to 2.7")
 	if failures > 0:
 		push_error(str(failures) + " player controls tests failed")
 	get_tree().quit(1 if failures > 0 else 0)
+
+## Exercise real viewport input dispatch, weapon selection and dash behavior in the main scene.
+## Temporarily disable automatic physics callbacks so assertions control elapsed time.
+func _test_gameplay_inputs() -> void:
+	Modecontrol.reset_run()
+	Shopcontrol.reset_run()
+	Shopcontrol.bought_shield = false
+	Wavecontrol.reset_run()
+	var scene: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	var main: Node2D = scene.instantiate() as Node2D
+	add_child(main)
+	var player: Player = main.get_node("Player") as Player
+	player.set_physics_process(false)
+	await get_tree().process_frame
+
+	var arena: Vector2 = Vector2(400, 400)
+	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
+	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
+	player.handle_fire_modes()
+	_check(Modecontrol.mode == Modecontrol.MODE2, "Two scroll notches select laser")
+	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
+	player.handle_fire_modes()
+	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Scroll down wraps to default")
+	_send_mouse(MOUSE_BUTTON_WHEEL_UP, true, arena)
+	player.handle_fire_modes()
+	_check(Modecontrol.mode == Modecontrol.MODE2, "Scroll up wraps to laser")
+
+	var key_event: InputEventKey = InputEventKey.new()
+	key_event.physical_keycode = KEY_2
+	key_event.pressed = true
+	get_viewport().push_input(key_event, true)
+	player.handle_fire_modes()
+	_check(Modecontrol.mode == Modecontrol.MODE1, "2 selects wave through viewport input")
+	Shopcontrol.bought_mode2 = false
+	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
+	player.handle_fire_modes()
+	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Wheel skips locked laser")
+	Shopcontrol.bought_mode2 = true
+
+	var original_energy: int = player.energy
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(player.fire_held and player.fire_requested, "Left click starts gameplay firing")
+	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
+	player._physics_process(1.0 / 60.0)
+	_check(player.energy == original_energy - player.energy_cost, "Left click fires a shot")
+	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Cannot switch weapons while firing")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_check(not player.fire_held, "Releasing left click stops holding Fire")
+
+	# Both charge weapons still respond to the same held Fire input and release.
+	Modecontrol.set_mode(Modecontrol.MODE1)
+	original_energy = player.energy
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(player.MODE1_CHARGE_TIME)
+	_check(player.energy == original_energy - player.energy_cost,
+		"Holding left click charges and releases a wave shot")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	player._physics_process(1.0 / 60.0)
+	_check(is_zero_approx(player.charge_time_m1), "Wave charge resets on release")
+
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	original_energy = player.energy
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(player.LASER_CHARGE_TIME)
+	_check(player.firing_m2 and player.energy < original_energy,
+		"Holding left click charges and fires the laser")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	player._physics_process(1.0 / 60.0)
+	_check(not player.firing_m2 and is_zero_approx(player.charge_time_m2),
+		"Laser stops and resets charge on release")
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+
+	# Click a real GUI surface; gameplay must not receive the press or start a shot.
+	var overlay: Button = Button.new()
+	overlay.position = arena - Vector2(20, 20)
+	overlay.size = Vector2(40, 40)
+	var layer: CanvasLayer = CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	layer.add_child(overlay)
+	await get_tree().process_frame
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(not player.fire_held and not player.fire_requested, "GUI clicks do not fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	layer.free()
+
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	_check(player.dash_requested, "Right click queues a dash")
+	original_energy = player.energy
+	player.dash_control(0.0)
+	_check(player.dashing and player.dash_cooldown, "Right click starts one dash")
+	_check(player.energy == original_energy - 2, "Dash costs energy once")
+	_check(player.dash_trail.emitting and not player.dash_trail.local_coords,
+		"Dash trail starts and leaves particles in world space")
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	player.dash_control(0.1)
+	_check(player.energy == original_energy - 2, "Cooldown rejects repeated clicks")
+	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
+	player.handle_fire_modes()
+	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Mode switching is blocked during dash")
+	player.dash_control(0.4)
+	_check(not player.dashing and not player.dash_trail.emitting,
+		"Dash and trail emission stop after the configured duration")
+	player.dash_control(2.5)
+	_check(not player.dash_cooldown, "Dash cooldown expires after three seconds")
+	_check(not player.dashing, "Holding dash does not automatically start a new burst")
+
+	# Dash aiming is independent of the laser's capped ship rotation.
+	for mode: int in [Modecontrol.MODE1, Modecontrol.MODE2]:
+		Modecontrol.set_mode(mode)
+		player.global_rotation = 0.0
+		original_energy = player.energy
+		_check(player._try_start_dash(player.global_position + Vector2.RIGHT * 100.0),
+			"Dash is available in weapon mode " + str(mode))
+		_check(player.dash_direction.is_equal_approx(Vector2.RIGHT),
+			"Dash locks onto the cursor's world direction")
+		player.global_rotation = PI
+		player.handle_movement(1.0 / 60.0)
+		_check(player.velocity.is_equal_approx(Vector2.RIGHT * player.DASH_SPEED),
+			"Changing aim does not curve the dash")
+		_check(player.energy == original_energy - 2, "Dash consumes energy in every mode")
+		player.dash_control(3.0)
+		_check(player.velocity.length() <= player.max_speed + 0.001,
+			"Normal speed limit returns when dash ends")
+	player.energy = 1
+	_check(not player._try_start_dash(player.global_position + Vector2.UP),
+		"Insufficient energy prevents dashing")
+	_check(player.energy == 1, "Failed dash does not consume energy")
+	player.energy = 100
+	player.global_rotation = 0.0
+	_check(player._try_start_dash(player.global_position),
+		"Coincident cursor can still start a forward dash")
+	_check(player.dash_direction.is_equal_approx(Vector2.UP),
+		"Coincident cursor uses current ship heading")
+	player.dash_control(3.0)
+	player.death = true
+	_check(not player._try_start_dash(player.global_position + Vector2.RIGHT),
+		"Dead players cannot dash")
+	main.free()
+	Shopcontrol.reset_run()
+	Modecontrol.reset_run()
+
+## Dispatch a mouse event at viewport-local position for input-map and GUI integration checks.
+func _send_mouse(button: MouseButton, pressed: bool, location: Vector2) -> void:
+	var event: InputEventMouseButton = InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = location
+	event.global_position = location
+	get_viewport().push_input(event, true)
+
+## Return whether an input action contains a mouse event matching the supplied button.
+func _mapped_to_mouse(action_name: String, expected: MouseButton) -> bool:
+	if not InputMap.has_action(action_name):
+		return false
+	for event: InputEvent in InputMap.action_get_events(action_name):
+		if event is InputEventMouseButton and event.button_index == expected:
+			return true
+	return false
 
 ## Return whether the named input action contains a physical key event matching the supplied key.
 func _mapped_to_key(action_name: String, expected: Key) -> bool:

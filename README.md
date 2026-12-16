@@ -16,6 +16,20 @@ Open the root `project.godot` file in Godot. The `.godot/` import/cache folder i
 
 This structure-only refactor intentionally preserves existing GDScript gameplay logic and original asset filenames. Assets will be reimported when first opened in Godot. The incomplete terminal add-on was removed; only the Git integration add-on remains.
 
+## Controls
+
+| Input | Action |
+|---|---|
+| Mouse | Aim |
+| W / A / S / D | Forward / strafe left / backward / strafe right |
+| Left click | Fire or charge weapon |
+| Scroll down / up | Next / previous unlocked weapon |
+| 1 / 2 / 3 | Default / wave / laser |
+| Right click | Dash toward the cursor |
+
+See [the player controls test plan](docs/player_controls_test_plan.md) for dash
+timing and weapon-switch rules.
+
 ## Campaign
 
 The 50-wave campaign is defined in [`data/waves/waves.json`](data/waves/waves.json). See [the full wave roster and balancing notes](docs/wave_campaign.md) for every enemy count, threat score, spawn interval and simultaneous cap.
