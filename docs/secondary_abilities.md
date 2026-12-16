@@ -78,12 +78,14 @@ automatically on return.
 
 ## Wave repulsion and stun pulse (initial tuning)
 
-- Radius: 250 px around the player at activation.
+- Radius: 325 px around the player at activation.
 - Outward impulse: 550 px/s, decaying at 1400 px/s².
 - Independent cooldown: 8 s; no additional energy cost or damage.
 - A single right-click applies the pulse; the expanding blue ring reaches
-  250 px before fading. The pulse also stuns living enemies within range
-  for 1.5 s; heavy-enemy knockback resistance is unchanged, including the
+  325 px before fading. Living enemies within range are stunned for
+  `1 + 2 * (1 - distance / 325)^2` seconds, measuring distance before knockback.
+  Duration falls quadratically from 3 s at the center to 1 s at the edge
+  (1.5 s at 162.5 px). Heavy-enemy knockback resistance is unchanged, including the
   existing displacement immunity of entering railguns.
 - Stun disables self-propelled movement, aiming, dodge, contact attacks,
   healing, railgun shots and mine deployment, but external displacement
@@ -101,15 +103,19 @@ automatically on return.
 
 ### Support field activation
 
-- The existing support detection radius remains unchanged (approximately
-  324 px). The field deploys only when a living non-support ally overlaps
-  the radius at or below 50% hull HP.
-- The original support artwork expands and retracts with a 0.25 s eased
-  scale/opacity transition. It heals injured non-support allies in range at
-  the existing non-stacking rate of one HP per second after full deployment.
-- If there is no qualifying ally, or the support is stunned, the field stops
-  healing immediately and retracts with the same transition. A sensor remains
-  active to detect demand; recovery alone does not force deployment.
+- The original support detection radius (approximately 324 px) remains unchanged.
+  Any living overlapping ally below maximum hull HP, including another support,
+  triggers deployment. The provider cannot heal itself.
+- The original artwork expands/retracts with its 0.25 s eased transition.
+  Each fully deployed field independently accrues 1 HP/s for every injured ally
+  in range. Two, three and four overlapping fields contribute 2, 3 and 4 HP/s.
+  Whole HP are awarded as earned, capped at the ally's maximum HP.
+- Once no overlapping ally needs healing, the field remains active for 3 s
+  before retracting. Renewed demand resets the countdown to 3 s.
+- Stun immediately retracts the field and stops that provider's healing;
+  destruction also removes only that provider's contribution. Leaving range,
+  full health or suppression discards that provider's unearned fractional HP.
+  The detection sensor remains active; recovery requires actual demand.
 
 ## Laser gravity anchor
 

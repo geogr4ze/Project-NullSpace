@@ -10,10 +10,17 @@ const ANCHOR_DURATION: float = 4.0
 const ANCHOR_COOLDOWN: float = 12.0
 const ANCHOR_THROW_SPEED: float = 850.0
 const ANCHOR_PULL_SPEED: float = 340.0
-const PULSE_RADIUS: float = 250.0
+const PULSE_RADIUS: float = 325.0
 const PULSE_COOLDOWN: float = 8.0
 const PULSE_SPEED: float = 550.0
-const PULSE_STUN_SECONDS: float = 1.5
+const PULSE_STUN_MIN_SECONDS: float = 1.0
+const PULSE_STUN_MAX_SECONDS: float = 3.0
+
+## Return the quadratic stun duration for a distance in pixels, clamped to the pulse range.
+## The caller must exclude targets outside the radius; this function has no side effects.
+static func pulse_stun_duration(distance: float) -> float:
+	var proximity: float = 1.0 - clampf(distance / PULSE_RADIUS, 0.0, 1.0)
+	return lerpf(PULSE_STUN_MIN_SECONDS, PULSE_STUN_MAX_SECONDS, proximity * proximity)
 
 ## Return a normalized world-space aim vector; a coincident cursor uses ship heading.
 static func aim_direction(origin: Vector2, cursor: Vector2, rotation: float) -> Vector2:

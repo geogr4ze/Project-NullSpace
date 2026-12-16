@@ -460,7 +460,6 @@ rotation = 1.5707964
 scale = Vector2(0.098, 0.098)
 sprite_frames = SubResource("SpriteFrames_qiwcb")
 
-[connection signal="area_entered" from="." to="." method="_on_area_entered"]
 [connection signal="body_entered" from="." to="." method="_on_body_entered"]
 [connection signal="timeout" from="RGShootTimer" to="." method="_on_shoot_timer_timeout"]
 [connection signal="timeout" from="MineTimer" to="." method="_on_mine_timer_timeout"]

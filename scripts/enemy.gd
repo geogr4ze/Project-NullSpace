@@ -5,6 +5,7 @@ const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerProjectileScript = preload("res://scripts/bullet.gd")
 const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
+const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
 
 var bullet_scene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
@@ -34,7 +35,8 @@ var RGbullet_speed: float = -1000.0
 const AI_DECISION_INTERVAL: float = 0.2
 const AI_COMMITMENT: float = 0.5
 const SUPPORT_TARGET_DISTANCE: float = 420.0
-const SUPPORT_LOW_HEALTH_RATIO: float = 0.5
+const SUPPORT_RETRACTION_DELAY: float = 3.0
+const SUPPORT_HEAL_RATE: float = 1.0
 const SUPPORT_FIELD_TRANSITION: float = 0.25
 const STUN_RECOVERY_SECONDS: float = 0.55
 const AVOIDANCE_WEIGHT: float = 0.75
@@ -43,8 +45,6 @@ const TURN_RESPONSE_NEAR: float = 8.0
 const TURN_RESPONSE_FAR: float = 4.0
 const TURN_DISTANCE_REFERENCE: float = 750.0
 const SPEED_TURN_MULTIPLIER: float = 1.25
-const STEERING_ACCELERATION_MULTIPLIER: float = 5.0
-const STEERING_ACCELERATION_MINIMUM: float = 200.0
 const TANK_PURSUIT_WEIGHT: float = 0.70
 const TANK_SCREENING_DISTANCE: float = 150.0
 const RAILGUN_MIN_RANGE: float = 650.0
@@ -73,6 +73,9 @@ var stun_recovery_elapsed: float = STUN_RECOVERY_SECONDS
 var stun_sparks: StunSparks
 var support_field_active: bool = false
 var support_field_progress: float = 0.0
+var support_retraction_remaining: float = 0.0
+# Each provider tracks earned fractional HP separately for each overlapping ally.
+var support_heal_progress: Dictionary[int, float] = {}
 @onready var support_field: Sprite2D = $%AoeSkin
 @onready var support_sensor: Area2D = $AoeS
 @onready var support_field_scale: Vector2 = support_field.scale
@@ -198,15 +201,13 @@ func _physics_process(delta: float) -> void:
 		preferred_velocity + separation * movement_speed * AVOIDANCE_WEIGHT
 		+ incoming_dodge * movement_speed * PROJECTILE_DODGE_WEIGHT
 	).limit_length(movement_speed)
-	# Steering acceleration prevents sudden sideways movement when an intercept
-	# point changes; turning and movement follow the same physics delta.
-	var acceleration: float = maxf(
-		STEERING_ACCELERATION_MINIMUM, movement_speed * STEERING_ACCELERATION_MULTIPLIER
-	)
 	if type == Wavecontrol.RAILGUN and not railgun_entered:
 		# No dodge or separation can push the ship away from its entry point.
 		desired_velocity = preferred_velocity
-	motion_velocity = motion_velocity.move_toward(desired_velocity, acceleration * delta)
+	# Use the player's inertial response while preserving each role's desired speed.
+	motion_velocity = PlayerControlsScript.glide_velocity(
+		motion_velocity, desired_velocity, PlayerControlsScript.GLIDE_ACCELERATION, delta
+	)
 	# Non-damaging secondary forces add to self-propelled movement.
 	_apply_external_motion(delta)
 
@@ -265,7 +266,8 @@ func apply_stun(duration: float) -> void:
 	warning_sign.stop()
 	warning_sign.frame = 0
 	_cancel_mine_attack()
-	support_field_active = false
+	if type == Wavecontrol.SUPPORT:
+		_retract_support_field()
 	_sync_tank_shield()
 	if not is_instance_valid(stun_sparks):
 		stun_sparks = StunSparks.new()
@@ -387,7 +389,7 @@ func _update_ai_decision() -> void:
 				new_tank = ally
 				closest_tank_distance = distance
 
-		if type == Wavecontrol.SUPPORT and ally_type != Wavecontrol.SUPPORT:
+		if type == Wavecontrol.SUPPORT:
 			var max_ally_health: int = int(Wavecontrol.enemies[ally_type]["health"])
 			var ally_health: int = ally.health
 			var missing_health: int = max_ally_health - ally_health
@@ -490,71 +492,98 @@ func _show_health_bar() -> void:
 
 ## Return whether the support field has fully deployed and can actually heal an ally.
 func support_field_can_heal() -> bool:
-	return (type == Wavecontrol.SUPPORT and alive and not is_stunned()
-		and support_field_active and support_field_progress >= 1.0)
+	return (
+		type == Wavecontrol.SUPPORT and alive and not is_queued_for_deletion()
+		and not is_stunned() and support_field_active and support_field_progress >= 1.0
+	)
 
-## Return the live non-support allies overlapping the original detection radius.
-## The sensor remains active while the visual field is retracted, so it can detect new demand.
+## Return living allies, including other supports, overlapping the original detection radius.
+## The sensor remains active while the field is retracted; the provider never targets itself.
 func _support_allies() -> Array[EnemyShip]:
 	var allies: Array[EnemyShip] = []
 	for area: Area2D in support_sensor.get_overlapping_areas():
 		var ally: EnemyShip = area as EnemyShip
 		if ally != null and ally != self and ally.alive and not ally.is_queued_for_deletion():
-			if ally.type != Wavecontrol.SUPPORT:
-				allies.append(ally)
+			allies.append(ally)
 	return allies
 
-## Expand/retract the existing support field in response to low-HP allies or stun.
-## Healing begins only when deployed, stops immediately when no longer needed or stunned,
-## and retains the existing one-health-per-second, non-stacking healing coroutine.
+## Update deployment from injured-ally demand and a three-second idle countdown.
+## Preserve the existing eased transition; heal only for time spent fully deployed.
+## Stun cancels deployment and all pending fractional healing immediately.
 func _update_support_field(delta: float) -> void:
 	if type != Wavecontrol.SUPPORT:
 		return
-	var allies: Array[EnemyShip] = []
-	support_field_active = false
-	if alive and not is_stunned():
-		allies = _support_allies()
-		for ally: EnemyShip in allies:
-			if float(ally.health) <= ally.hpbar.max_value * SUPPORT_LOW_HEALTH_RATIO:
-				support_field_active = true
-				break
+	if not alive or is_stunned() or is_queued_for_deletion():
+		_retract_support_field()
+		return
+
+	var injured_allies: Array[EnemyShip] = []
+	for ally: EnemyShip in _support_allies():
+		if ally.health < int(ally.hpbar.max_value):
+			injured_allies.append(ally)
+
+	var transition_delta: float = delta
+	if not injured_allies.is_empty():
+		support_retraction_remaining = SUPPORT_RETRACTION_DELAY
+		support_field_active = true
+	else:
+		# Keep the field deployed until the delay expires, including partial physics ticks.
+		transition_delta = maxf(0.0, delta - support_retraction_remaining)
+		support_retraction_remaining = maxf(0.0, support_retraction_remaining - delta)
+		if is_zero_approx(support_retraction_remaining):
+			support_retraction_remaining = 0.0
+		support_field_active = support_retraction_remaining > 0.0
+
+	var deployment_time: float = (1.0 - support_field_progress) * SUPPORT_FIELD_TRANSITION
 	var target: float = 1.0 if support_field_active else 0.0
+	# During the idle delay, an unfinished deployment can still complete.
+	if support_field_active:
+		transition_delta = delta
 	support_field_progress = move_toward(
-		support_field_progress, target, maxf(delta, 0.0) / SUPPORT_FIELD_TRANSITION
+		support_field_progress, target, transition_delta / SUPPORT_FIELD_TRANSITION
 	)
+	_update_support_visual()
+
+	if support_field_can_heal():
+		_heal_support_allies(injured_allies, maxf(0.0, delta - deployment_time))
+	else:
+		support_heal_progress.clear()
+
+## Immediately retract the field and discard this provider's incomplete healing progress.
+## Other providers and their healing progress are unaffected.
+func _retract_support_field() -> void:
+	support_field_active = false
+	support_field_progress = 0.0
+	support_retraction_remaining = 0.0
+	support_heal_progress.clear()
+	_update_support_visual()
+
+## Apply the existing eased support artwork scale and opacity from deployment progress.
+func _update_support_visual() -> void:
 	var eased: float = smoothstep(0.0, 1.0, support_field_progress)
 	support_field.visible = support_field_progress > 0.0
 	support_field.scale = support_field_scale * eased
 	support_field.self_modulate.a = support_field_alpha * eased
-	if support_field_can_heal():
-		for ally: EnemyShip in allies:
-			if ally.health < int(ally.hpbar.max_value):
-				ally.detect_support()
 
-var support_healing_active: bool = false
-
-## Run one healing coroutine while alive and overlapping any deployed support field.
-## Retains the existing one HP per second and prevents stacking multiple support fields.
-func detect_support() -> void:
-	if support_healing_active or type == Wavecontrol.SUPPORT or not _is_supported():
-		return
-	support_healing_active = true
-	while alive and _is_supported():
-		if health < int(hpbar.max_value):
-			health += 1
-			_show_health_bar()
-			hpbar.value = health
-		await get_tree().create_timer(1.0, false).timeout
-	support_healing_active = false
-
-## Return whether an overlapping support provider is alive, deployed and not stunned.
-func _is_supported() -> bool:
-	for area: Area2D in get_overlapping_areas():
-		if is_instance_valid(area) and area.name == "AoeS":
-			var provider: EnemyShip = area.get_parent() as EnemyShip
-			if provider != null and provider.support_field_can_heal():
-				return true
-	return false
+## Accrue one HP per second per injured ally for this provider, independently of other fields.
+## Only complete HP are awarded; leaving range, full health or suppression discards the remainder.
+## Requires nonnegative deployed seconds and a list of live, injured, overlapping allies.
+func _heal_support_allies(allies: Array[EnemyShip], delta: float) -> void:
+	var next_progress: Dictionary[int, float] = {}
+	for ally: EnemyShip in allies:
+		var ally_id: int = ally.get_instance_id()
+		var progress: float = support_heal_progress.get(ally_id, 0.0) + delta * SUPPORT_HEAL_RATE
+		# Tolerate floating point drift at an exact one-second boundary.
+		var earned_hp: int = floori(progress + 0.000001)
+		var missing_hp: int = int(ally.hpbar.max_value) - ally.health
+		var healed_hp: int = mini(earned_hp, missing_hp)
+		if healed_hp > 0:
+			ally.health += healed_hp
+			ally._show_health_bar()
+			ally.hpbar.value = ally.health
+		if ally.health < int(ally.hpbar.max_value):
+			next_progress[ally_id] = maxf(0.0, progress - earned_hp)
+	support_heal_progress = next_progress
 
 var contact_damage_active: bool = false
 
@@ -731,11 +760,6 @@ func _on_tank_shield_body_entered(body: Node2D) -> void:
 func _on_shield_regen_timeout() -> void:
 	tank_shield_hp = max_tank_shield_hp
 	_sync_tank_shield()
-
-## Start healing on overlap only if the non-support enemy's provider is deployed.
-func _on_area_entered(area: Area2D):
-	if area.name == "AoeS" and type != Wavecontrol.SUPPORT:
-		detect_support()
 
 ## Compute a conservative railgun screen margin from its sprites and frame dimensions.
 func _railgun_visual_margin() -> float:

@@ -8,12 +8,16 @@ This feature branch starts from current `main`; it does not depend on older refa
 |---|---|
 | Basic | Pursues player; avoids stacking with nearby ships |
 | Speed | Steers toward predicted interception normally; when at least five are visible, divides into two balanced flanks, stages at opposite vertical screen edges, then converges toward the player for a synchronized pincer; tank cover and projectile-based dodge rules still apply |
-| Support | Prioritizes damaged non-support allies inside 420 px search radius, follows them from a safer side; otherwise orbits at 290–425 px |
+| Support | Prioritizes damaged allies (including other supports) inside 420 px search radius, follows them from a safer side; otherwise orbits at 290–425 px |
 | Tank | Keeps advancing on the player, while biasing its route to defend an assigned nearby support (one-to-one protection) |
 | Railgun | Tries to stay 340–535 px away, strafes within that band, leads shots using estimated flight time |
 | Mine ship | Tries to stay 275–435 px away, strafes, and deploys mines toward the player's predicted path with small random spread |
 
-Enemy movement remains frame-rate independent; existing attack timers, projectile interactions, health, score, shield, and wave data are unchanged.
+All enemy ships now use the player's velocity interpolation (response 1.5/s):
+they build thrust gradually, retain drift when desired velocity is zero, and
+blend velocity through directional changes. Role-specific speed limits, target
+selection, attacks, and railgun screen constraints are unchanged. Stun still
+immediately cancels self-propelled movement; external forces remain separate.
 
 ## Shared rules
 
@@ -72,13 +76,20 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
    with the wave pulse. Dependents should immediately return to normal behavior.
 6. Add a wounded tank near a support ship. The support should move into healing
    distance without repeatedly circling the player in melee range. Confirm the
-   field expands only with an in-range ally at or below half HP and retracts
-   when no such ally remains. Stun the support mid-heal; the same retraction
-   must immediately stop healing, and recovery must evaluate demand again.
+   field expands for any injured in-range ally, including other supports.
+   Confirm independent 1 HP/s stacking, maximum HP capping, and a 3 s idle
+   delay that resets on renewed demand. Stun or destroy one provider mid-heal:
+   only its contribution stops, and stun retracts its field immediately.
+   Recovery must evaluate demand again.
 7. Move in a straight line across a speed enemy's view: it should lead your movement, physically face its new travel direction, and curve around smoothly. Compare turning at close and far distances and at 30/60/120 FPS.
 8. Approach a railgun ship and then retreat. It should try to back away when close, advance when far, and lead its projectile shots.
 9. Approach a mine ship: it should retreat and deploy mines roughly toward your projected path.
 10. Test tank defense: the tank must keep progressing toward the player while biasing toward its assigned support. Test with high enemy counts and at 30/60/120 FPS. Verify no stuttering or new crashes and that damage, waves, projectiles, tank shields, and support auras still work.
+
+11. Observe all six enemy types from rest, during a reversal, and as their AI
+    target becomes stationary: velocity should accelerate/decelerate and drift
+    like the player. Verify railgun entry/retreat, formation staging, pursuit,
+    evasive steering and mine attack slowdown remain effective.
 
 ## Limits
 

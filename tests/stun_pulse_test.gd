@@ -2,6 +2,7 @@ extends Node
 
 const Player = preload("res://scripts/player.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
+const Controls = preload("res://scripts/combat/player_controls.gd")
 const Projectile = preload("res://scripts/bullet.gd")
 var failures: int = 0
 
@@ -21,6 +22,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	await _test_pulse(main, player)
 	await _test_support(main, player)
+	_test_gliding(main, player)
 	await _test_contact(main, player)
 	main.free()
 	Shopcontrol.reset_run()
@@ -39,7 +41,9 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	var rail: EnemyShip = _spawn(main, Wavecontrol.RAILGUN, origin + Vector2(0, 220))
 	var mine: EnemyShip = _spawn(main, Wavecontrol.MINESHIP, origin + Vector2(160, 150))
 	var support: EnemyShip = _spawn(main, Wavecontrol.SUPPORT, origin + Vector2(-160, -150))
-	var outside: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin + Vector2(251, 0))
+	var outside: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin + Vector2(326, 0))
+	var edge: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin + Vector2(325, 0))
+	var center: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin)
 	var targets: Array[EnemyShip] = [basic, speedy, tank, rail, mine, support]
 	rail.railgun_entered = true
 	rail.get_node("RGShootTimer").start(2.0)
@@ -60,7 +64,7 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 		"Pulse stun retains its original cooldown")
 	for enemy: EnemyShip in targets:
 		_check(enemy.is_stunned() and is_equal_approx(
-			enemy.stun_remaining, Ability.PULSE_STUN_SECONDS
+			enemy.stun_remaining, Ability.pulse_stun_duration(origin.distance_to(enemy.global_position))
 		), "Pulse stuns every in-range enemy type")
 		_check(enemy.health == startup_hp[enemy.type] and enemy.motion_velocity.is_zero_approx(),
 			"Pulse freezes active motion without doing damage")
@@ -74,8 +78,15 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 			)
 			and is_zero_approx(enemy.stun_sparks.color_ramp.sample(1.0).a),
 			"Yellow sparks emit in world space and fade to transparent")
+	_check(is_equal_approx(center.stun_remaining, 3.0)
+		and is_equal_approx(edge.stun_remaining, 1.0),
+		"Pulse includes its center and exact radius with maximum and minimum durations")
+	_check(is_equal_approx(Ability.pulse_stun_duration(162.5), 1.5)
+		and is_equal_approx(Ability.pulse_stun_duration(81.25), 2.125)
+		and is_equal_approx(Ability.pulse_stun_duration(243.75), 1.125),
+		"Stun duration follows quadratic falloff at quarter-radius intervals")
 	_check(not outside.is_stunned() and outside.repulsion_velocity.is_zero_approx(),
-		"Targets beyond the original 250 px radius are unaffected")
+		"Targets beyond the expanded 325 px radius are unaffected")
 	_check(not tank.is_tank_shield_active() and tank.tank_shield_hp == 13,
 		"Tank's shield drops without losing stored shield HP")
 	_check(not support.support_field_can_heal(), "Stunned support cannot heal")
@@ -138,8 +149,8 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	var remaining: float = basic.stun_remaining
 	basic.apply_stun(0.1)
 	_check(is_equal_approx(basic.stun_remaining, remaining), "A shorter stun never cuts recovery short")
-	basic.apply_stun(Ability.PULSE_STUN_SECONDS)
-	_check(is_equal_approx(basic.stun_remaining, Ability.PULSE_STUN_SECONDS),
+	basic.apply_stun(Ability.PULSE_STUN_MAX_SECONDS)
+	_check(is_equal_approx(basic.stun_remaining, Ability.PULSE_STUN_MAX_SECONDS),
 		"A second stun refreshes duration")
 	basic.repulsion_velocity = Vector2.ZERO
 	basic._physics_process(basic.stun_remaining)
@@ -194,72 +205,174 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 		"Regeneration during stun cannot prematurely deploy the shield")
 	tank._physics_process(tank.stun_remaining)
 	_check(tank.is_tank_shield_active(), "A regenerated shield deploys after stun")
-	for enemy: EnemyShip in targets + [outside]:
+	for enemy: EnemyShip in targets + [outside, edge, center]:
 		enemy.free()
 
-## Exercise the existing detection radius using actual physics area overlaps and healing timers.
+## Verify healing using real sensor overlaps and deterministic per-provider physics steps.
 func _test_support(main: Node2D, player: Player) -> void:
 	player.global_position = Vector2(150, 150)
 	var support: EnemyShip = _spawn(main, Wavecontrol.SUPPORT, Vector2(1000, 450))
 	var ally: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1200, 450))
-	var distant: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1500, 450))
+	var second_ally: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1100, 500))
+	var distant: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1600, 450))
 	distant.health = 10
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	support._update_support_field(0.25)
-	_check(not support.support_field.visible and not support.support_field_can_heal(),
-		"Support field is retracted with only a distant wounded ally")
-	ally.health = 38
-	support._update_support_field(0.25)
-	_check(not support.support_field_active, "An ally above half HP does not activate healing")
-	ally.health = 10
+	_check(not support.support_field.visible, "A distant wounded ally cannot activate the field")
+	ally.health = 74
+	second_ally.health = 60
 	support._update_support_field(0.125)
 	_check(support.support_field_active and support.support_field.visible
-		and is_equal_approx(support.support_field_progress, 0.5)
-		and ally.health == 10, "A wounded ally triggers a gradual field expansion")
+		and is_equal_approx(support.support_field_progress, 0.5),
+		"Any injured ally activates the existing gradual field expansion")
 	support._update_support_field(0.125)
-	_check(support.support_field_can_heal() and ally.health == 11
-		and not distant._is_supported(), "Fully deployed field heals only allies in range")
+	_check(support.support_field_can_heal() and ally.health == 74,
+		"Deployment consumes time without awarding unearned HP")
+	for index: int in 60:
+		support._update_support_field(1.0 / 60.0)
+	_check(ally.health == 75 and second_ally.health == 61 and distant.health == 10,
+		"One field heals every injured ally at one HP/s, capped at maximum")
+	second_ally.health = 75
+	support._update_support_field(2.9)
+	_check(support.support_field_can_heal(), "Idle field remains active for three seconds")
+	ally.health = 74
+	support._update_support_field(0.1)
+	_check(is_equal_approx(support.support_retraction_remaining, 3.0),
+		"New healing demand resets the idle countdown")
+	ally.health = 75
+	support._update_support_field(2.9)
+	_check(support.support_field_can_heal(), "Reset countdown grants a fresh three seconds")
+	support._update_support_field(0.1)
+	_check(not support.support_field_active, "Field begins retraction at three seconds")
+	support._update_support_field(0.25)
+	_check(not support.support_field.visible, "Field fully retracts after its existing animation")
 
-	support.apply_stun(Ability.PULSE_STUN_SECONDS)
-	_check(not support.support_field_can_heal() and not ally._is_supported(),
-		"Stun disables healing immediately while field retracts")
-	support._update_support_field(0.125)
-	_check(support.support_field.visible and is_equal_approx(support.support_field_progress, 0.5),
-		"Stun reuses the same graded support-field transition")
-	support._update_support_field(0.125)
-	_check(not support.support_field.visible, "Field is fully retracted during stun")
-	await get_tree().create_timer(1.1, false).timeout
-	_check(ally.health == 11, "Pending heal timer cannot restore HP while the provider is stunned")
-	support._physics_process(support.stun_remaining)
-	support._update_support_field(0.25)
-	_check(support.support_field_can_heal() and ally.health == 12,
-		"Recovered support redeploys only when a low-HP ally remains")
-	ally.health = 60
-	support._update_support_field(0.25)
-	_check(not support.support_field.visible and not ally._is_supported(),
-		"Field retracts when no in-range ally needs healing")
-	support.apply_stun(1.0)
-	support._physics_process(support.stun_remaining)
-	support._update_support_field(0.25)
-	_check(not support.support_field.visible, "Recovery alone cannot activate an unneeded field")
-	ally.health = 10
-	support._update_support_field(0.25)
-	_check(support.support_field_can_heal(), "Field redeploys for a newly wounded ally")
-	ally.global_position = Vector2(1550, 450)
+	var extra_supports: Array[EnemyShip] = []
+	for index: int in 3:
+		extra_supports.append(_spawn(main, Wavecontrol.SUPPORT, Vector2(1050 + index * 20, 450)))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	var providers: Array[EnemyShip] = [support]
+	providers.append_array(extra_supports)
+	ally.health = 20
+	second_ally.health = 20
+	for provider: EnemyShip in providers:
+		provider._update_support_field(0.25)
+	for count: int in range(1, 5):
+		var previous_hp: int = ally.health
+		var previous_second_hp: int = second_ally.health
+		for provider: EnemyShip in providers.slice(0, count):
+			provider._update_support_field(1.0)
+		_check(ally.health == previous_hp + count and second_ally.health == previous_second_hp + count,
+			"%d overlapping fields add %d HP/s to each injured ally" % [count, count])
+
+	# Each support has its own healing progress, and cannot target itself.
+	support.health = 10
+	extra_supports[0].health = 10
+	support._update_support_field(1.0)
+	_check(support.health == 10 and extra_supports[0].health == 11,
+		"Support heals another support but never itself")
+	extra_supports[0]._update_support_field(1.0)
+	_check(support.health == 11 and extra_supports[0].health == 11,
+		"Other support independently returns healing")
+	support._update_support_field(0.5)
+	support.apply_stun(2.0)
+	_check(not support.support_field_can_heal() and not support.support_field.visible
+		and support.support_heal_progress.is_empty(),
+		"Stun immediately retracts and cancels only this provider's pending healing")
+	var hp_before: int = ally.health
+	for provider: EnemyShip in providers:
+		provider._update_support_field(1.0)
+	_check(ally.health == hp_before + 3, "Three unstunned providers keep healing")
+	extra_supports[0].receive_dash_blade_hit(1000)
+	hp_before = ally.health
+	for provider: EnemyShip in providers:
+		provider._update_support_field(1.0)
+	_check(ally.health == hp_before + 2, "Destroyed provider stops without disabling others")
+	providers.erase(extra_supports[0])
+	extra_supports.remove_at(0)
+
+	support._physics_process(support.stun_remaining)
 	support._update_support_field(0.25)
-	_check(not support.support_field.visible, "Leaving the detection radius also retracts the field")
-	for enemy: EnemyShip in [support, ally, distant]:
+	hp_before = ally.health
+	support._update_support_field(0.5)
+	_check(support.support_field_can_heal() and ally.health == hp_before,
+		"Recovered support deploys with demand but no stale healing credit")
+	support._update_support_field(0.5)
+	_check(ally.health == hp_before + 1, "Recovered support contributes its independent rate")
+	ally.health = 74
+	for provider: EnemyShip in providers:
+		provider._update_support_field(1.0)
+	_check(ally.health == 75, "Overlapping fields never exceed maximum HP")
+
+	# An injured ally leaving the sensor starts the delay; re-entry restores demand.
+	ally.health = 20
+	ally.global_position = Vector2(1600, 450)
+	second_ally.health = 75
+	for provider: EnemyShip in providers:
+		if provider.alive:
+			provider.health = int(provider.hpbar.max_value)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	hp_before = ally.health
+	support._update_support_field(2.0)
+	_check(ally.health == hp_before and support.support_field_can_heal(),
+		"An ally outside the sensor gets no healing during the idle delay")
+	ally.global_position = Vector2(1200, 450)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	support._update_support_field(1.0)
+	_check(ally.health == hp_before + 1
+		and is_equal_approx(support.support_retraction_remaining, 3.0),
+		"An injured ally re-entering the sensor resets delay and resumes healing")
+	for enemy: EnemyShip in providers + [ally, second_ally, distant]:
+		if is_instance_valid(enemy):
+			enemy.free()
+
+## Verify all role-specific movement uses the same inertial response as the player.
+func _test_gliding(main: Node2D, player: Player) -> void:
+	player.global_position = Vector2(1000, 450)
+	var delta: float = 1.0 / 60.0
+	for enemy_type: int in [Wavecontrol.BASIC, Wavecontrol.SPEED, Wavecontrol.TANK,
+			Wavecontrol.SUPPORT, Wavecontrol.RAILGUN, Wavecontrol.MINESHIP]:
+		var enemy: EnemyShip = _spawn(main, enemy_type, Vector2(700, 450))
+		if enemy_type == Wavecontrol.RAILGUN:
+			enemy.railgun_entered = true
+		enemy.decision_timer = 100.0
+		enemy.motion_velocity = Vector2.ZERO
+		enemy._physics_process(delta)
+		var first: Vector2 = enemy.motion_velocity
+		var limit: float = enemy.speed
+		if enemy_type == Wavecontrol.RAILGUN:
+			limit = enemy.RAILGUN_RETREAT_SPEED
+		_check(first.length() > 0.0 and first.length() <= limit * 1.5 * delta + 0.001,
+			"Enemy type %d accelerates from rest at the shared glide rate" % enemy_type)
+		var old: Vector2 = first.normalized() * limit
+		enemy.motion_velocity = -old
+		enemy._physics_process(delta)
+		_check(enemy.motion_velocity.dot(old) < 0.0,
+			"Enemy type %d retains momentum during a direction reversal" % enemy_type)
 		enemy.free()
+	var coasting: EnemyShip = _spawn(main, Wavecontrol.BASIC, player.global_position)
+	coasting.decision_timer = 100.0
+	coasting.motion_velocity = Vector2(20, 0)
+	coasting._physics_process(0.1)
+	_check(coasting.motion_velocity.is_equal_approx(Vector2(17, 0)),
+		"A real enemy with zero desired thrust preserves decaying momentum")
+	coasting.free()
+	var drifting: Vector2 = Controls.glide_velocity(Vector2(100, 0), Vector2.ZERO, 1.5, 0.1)
+	_check(drifting.is_equal_approx(Vector2(85, 0)),
+		"Zero thrust gradually decelerates rather than instantly stopping")
+	_check(Controls.glide_velocity(Vector2(100, 0), Vector2(0, 100), 1.5, 0.1)
+		.is_equal_approx(Vector2(85, 15)), "Directional changes smoothly blend velocity components")
 
 ## Check that stunned overlapping enemies do not inflict contact damage and recover normally.
 func _test_contact(main: Node2D, player: Player) -> void:
 	player.global_position = Vector2(600, 450)
 	var enemy: EnemyShip = _spawn(main, Wavecontrol.BASIC, player.global_position)
 	enemy.rotation = 0.0
-	enemy.apply_stun(Ability.PULSE_STUN_SECONDS)
+	enemy.apply_stun(Ability.PULSE_STUN_MAX_SECONDS)
 	var hits: Array[int] = [0]
 	var record_hit: Callable = func(): hits[0] += 1
 	Signalbus.hit.connect(record_hit)

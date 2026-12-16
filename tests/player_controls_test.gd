@@ -606,18 +606,18 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 	var outer: EnemyShip = enemies[-1] as EnemyShip
 	for enemy: EnemyShip in [inner, outer]:
 		enemy.set_physics_process(false)
-	inner.global_position = player.global_position + Vector2(225, 0)
-	outer.global_position = player.global_position + Vector2(251, 0)
+	inner.global_position = player.global_position + Vector2(300, 0)
+	outer.global_position = player.global_position + Vector2(326, 0)
 	var hp: int = inner.health
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_toggle_alt(arena)
 	_check(is_equal_approx(inner.repulsion_velocity.x, 550.0) and inner.health == hp,
-		"One right-click pushes enemies within the expanded 250 px radius without damage")
-	_check(inner.is_stunned() and is_equal_approx(inner.stun_remaining, Ability.PULSE_STUN_SECONDS),
+		"One right-click pushes enemies within the expanded 325 px radius without damage")
+	_check(inner.is_stunned() and is_equal_approx(inner.stun_remaining, Ability.pulse_stun_duration(300.0)),
 		"Actual wave right-click also stuns the affected enemy")
 	_check(outer.repulsion_velocity.is_zero_approx() and not outer.is_stunned(),
-		"Pulse excludes targets beyond 250 px")
-	_check(is_equal_approx(Pulse.radius_at(0.8), 250.0),
+		"Pulse excludes targets beyond 325 px")
+	_check(is_equal_approx(Pulse.radius_at(0.8), 325.0),
 		"Visual pulse reaches its mechanical radius before disappearing")
 	_check(player.fire_held and not player.secondary_alt_active and not player.secondary_charging,
 		"Pulse preserves primary firing and never enters charged alternate mode")

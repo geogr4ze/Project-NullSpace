@@ -28,8 +28,8 @@ locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
 Default mode: right-click once, then hold left-click to retract the shield and
 charge a dash; release to travel 120–400 px toward the crosshair at 900 px/s. The shield
 returns after the burst; the original cost of 2 energy and 3-second cooldown
-remain. Wave mode uses an immediate 250 px repulsion/stun pulse on right-click,
-with 1.5 s of enemy stun and no direct damage. Laser mode
+remain. Wave mode uses an immediate 325 px repulsion/stun pulse on right-click,
+with quadratic distance-based enemy stun (3 s at center, 1 s at edge) and no direct damage. Laser mode
 throws a non-damaging gravity anchor, with its independent cooldown and a
 charge-controlled throwing distance of 80–500 px and a 200 px field radius. Neither secondary resets
 laser heat. Charging dash or gravity anchor stops WASD and residual drift

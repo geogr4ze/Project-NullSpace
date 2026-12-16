@@ -27,7 +27,7 @@ const LASER_COOL_PER_SECOND: float = 0.45
 const MODE1_CHARGE_TIME: float = 1.3
 
 # Mobility Variables
-@export var acceleration: float = 1.5
+@export var acceleration: float = PlayerControlsScript.GLIDE_ACCELERATION
 @export var max_speed: float = 450.0
 
 # Live health and shield values
@@ -675,8 +675,8 @@ func handle_movement(delta: float) -> void:
 			input_vector, global_rotation
 		)
 		var target_velocity: Vector2 = movement_direction * max_speed
-		velocity = velocity.lerp(
-			target_velocity, clampf(acceleration * delta, 0.0, 1.0)
+		velocity = PlayerControlsScript.glide_velocity(
+			velocity, target_velocity, acceleration, delta
 		)
 		move_and_slide()
 	position = position.clamp(Vector2.ZERO, screen_size)
