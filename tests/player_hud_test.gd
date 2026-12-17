@@ -33,8 +33,11 @@ func _run() -> void:
 	_check(status.BAR_SIZES[0].x > status.BAR_SIZES[1].x
 		and status.BAR_SIZES[1].x > status.BAR_SIZES[2].x,
 		"Health remains the longest bar and secondary rows retain compact sizing")
-	_check(not player.health_bar.is_visible_in_tree() and not player.shield_bar.is_visible_in_tree(),
-		"Old ship-local health and shield bars are hidden")
+	_check(not player.has_node("Node2D/Healthbar") and not player.has_node("Node2D/Shieldbar")
+		and not player.has_node("Mode2_overheat/Overheatbar"),
+		"All original ship-local bars are removed")
+	_check(not player.has_node("Node2D") and not player.has_node("Mode2_overheat"),
+		"Empty legacy bar parents are removed")
 	ui.update_energy(42)
 	ui.update_money(125)
 	ui.update_score(800)
@@ -49,7 +52,6 @@ func _run() -> void:
 	_check(is_equal_approx(status.transition, 1.0) and is_equal_approx(
 		ui.get_node("EnergyCount").position.y, base + status.COUNTER_SHIFT),
 		"Heat expansion completes with counters displaced")
-	_check(not player.overheat_bar.is_visible_in_tree(), "Old world-space heat strip stays hidden")
 	Modecontrol.set_mode(Modecontrol.MODE1)
 	status._process(0.12)
 	_check(status.transition > 0.0 and status.transition < 1.0, "Exit retracts smoothly")
@@ -66,6 +68,7 @@ func _run() -> void:
 	_test_retained_heat(player, status, base, ui.get_node("EnergyCount"))
 	_test_overheat_warning(player, status, base, ui.get_node("EnergyCount"))
 	_test_vitals(player, status)
+	_test_live_caps(player, status)
 	player.global_position = Vector2(30, 15)
 	status._process(1.0)
 	_check(status.row_opacity[0] < 0.5 and status.row_opacity[0] >= status.MIN_OPACITY,
@@ -323,12 +326,40 @@ func _test_vitals(player: Player, status: StatusHUD) -> void:
 		and status.health_display.trail_fraction > status.health_display.fill_fraction,
 		"Damage during recovery immediately reflects the latest real health")
 	# A changed capacity is not damage and cannot create a phantom loss trail.
-	player.max_health += 10
-	player.health += 10
+	var old_max_health: int = player.max_health
+	var old_health: int = player.health
+	player._on_ship_upgraded("hull")
 	status._process(0.0)
+	_check(player.max_health == old_max_health + 10 and player.health == old_health + 10,
+		"Hull upgrade updates live capacity and points without a legacy bar")
 	_check(is_equal_approx(status.health_display.trail_fraction,
 		status.health_display.fill_fraction) and is_zero_approx(status.health_display.flash_strength()),
 		"Capacity upgrades reset the visual fraction without a false damage flash")
+
+## Verify regeneration is capped by live capacities after the original bars are removed.
+## The player has already acquired a shield; finish with both resources full.
+func _test_live_caps(player: Player, status: StatusHUD) -> void:
+	var old_max_shield: int = player.max_shield
+	var old_shield: int = player.shield
+	player._on_ship_upgraded("shield")
+	_check(player.max_shield == old_max_shield + 5 and player.shield == old_shield + 5,
+		"Shield upgrade updates live capacity and points")
+	player.health = player.max_health - 1
+	player.hit_timer = 0.0
+	player.healing_timer.start()
+	player._on_healing_timer_timeout()
+	_check(player.health == player.max_health and player.healing_timer.is_stopped(),
+		"Hull healing reaches live capacity and stops the timer")
+	player.shield = player.max_shield - 1
+	player.shield_act = false
+	player.shield_regen_timer.start()
+	player._on_shield_regen_timeout()
+	_check(player.shield == player.max_shield and player.shield_regen_timer.is_stopped()
+		and player.shield_act, "Shield regeneration clamps to live capacity and activates")
+	status._process(0.4)
+	_check(is_equal_approx(status.health_display.fill_fraction, 1.0)
+		and is_equal_approx(status.shield_display.fill_fraction, 1.0),
+		"HUD tracks upgraded live capacities")
 
 ## Exercise action control styling and real wave lifecycle while the heat layout changes.
 ## Advance independent slide tweens deterministically without relying on frame rate.
@@ -352,8 +383,16 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	var bottom_y: float = play_tab.position.y
 	_check(is_equal_approx(cool_y, score.position.y + score.size.y + status.SHOP_GAP),
 		"Shop docks directly below the score counter")
+	var row_updates: Array[float] = []
+	var record_row: Callable = func(row_y: float) -> void: row_updates.append(row_y)
+	status.shop_row_changed.connect(record_row)
+	status._process(0.1)
+	_check(row_updates.is_empty(), "Unchanged shop row does not emit redundant updates")
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	status._process(0.3)
+	status._process(0.1)
+	_check(row_updates.size() == 1, "Heat expansion emits one new row, not repeated updates")
+	status.shop_row_changed.disconnect(record_row)
 	_check(is_equal_approx(shop_tab.position.y, cool_y + status.COUNTER_SHIFT)
 		and is_equal_approx(play_tab.position.y, bottom_y),
 		"Shop follows the counters; wave controls retain their bottom-left dock")
@@ -422,6 +461,11 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	play_button.pressed.emit()
 	_check(not buttons.auto_start and shop_button.disabled and play_button.disabled,
 		"Stopping autoplay during a wave does not reveal shop")
+	Wavecontrol.reset_run()
+	Signalbus.wave_complete.emit(1)
+	play_button.pressed.emit()
+	_check(Wavecontrol.wave_active and shop_button.disabled and play_button.disabled
+		and auto_button.disabled, "Manual button wave start retracts all controls via the signal")
 	Wavecontrol.reset_run()
 
 ## Record a failing test condition and print its description.

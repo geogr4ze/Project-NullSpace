@@ -39,15 +39,20 @@
   disables and retracts shop; completion of a manual wave restores it to the
   current counter row. Autoplay keeps its pause control while the shop stays hidden.
 - Existing energy, money, score, wave and low-energy warning updates stay connected.
-  Old world-space player bars are hidden, not removed, so the underlying player
-  state, shield logic and heat behavior remain unchanged.
+  The original world-space player bars, containers, themes, redundant fade timers
+  and unused action-button textures are removed. Player capacities, death handling,
+  shield activation and heat mechanics remain independent of HUD nodes. The shop
+  row signal emits only when its position changes; the actual wave-start signal
+  updates action controls once. Counter styling is configured by the HUD.
 
 ## Verification
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`
 to check the real scene, distinct binary glyph masks, bold bar font and unchanged counter font,
-value fit, size, counter positions, cooling, animation reversal, overheat pulse and steam,
+value fit, size, legacy bar removal, counter positions, cooling, animation reversal,
+overheat pulse and steam, live-capacity upgrades and regeneration,
 real damage and regeneration callbacks, two disconnected shield fragments, opacity, themed button
-size/hover/input, shop opening, hidden heat layout and actual round-start retraction.
+size/hover/input, shop opening, deduplicated shop-row updates, hidden heat layout
+and actual round-start retraction.
 Manually verify full-size visual readability, style, heat expansion/retraction,
 proximity fade, pause/shop buttons and HUD at different window sizes.

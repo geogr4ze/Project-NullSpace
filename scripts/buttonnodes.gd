@@ -63,14 +63,12 @@ func play_pause_control() -> void:
 		clicked($%Button1)
 		auto_start = false
 		autoplay_generation += 1
-		_refresh_button_glyph($%Button1)
 		if Wavecontrol.wave_active:
 			_set_controls(false, false, false)
 		else:
 			_set_controls(true, true, true)
 	elif _can_start():
 		clicked($%Button1)
-		_set_controls(false, false, false)
 		Wavecontrol.spawn_enemy()
 
 ## Enable autoplay and start an eligible wave; ignores repeated or unavailable requests.
@@ -79,8 +77,6 @@ func autoplay_control() -> void:
 		return
 	clicked($%Button2)
 	auto_start = true
-	_refresh_button_glyph($%Button1)
-	_set_controls(true, false, false)
 	Wavecontrol.spawn_enemy()
 
 ## Open the upgrade shop only between eligible waves; instantiate the shop scene and update shared state.
@@ -191,7 +187,7 @@ func _move_tab(tab: Control, duration: float) -> void:
 	tween.tween_property(tab, property, target, duration)
 	tab_tweens[tab] = tween
 
-## Apply the same control visibility for any actual wave start, including external starts.
+## Apply control visibility once on any actual wave start, including external starts.
 ## Autoplay keeps only the pause control; normal waves retract all three controls.
 func _on_wave_started(_wave: int) -> void:
 	if not ended:

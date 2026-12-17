@@ -31,9 +31,6 @@
 [ext_resource type="Texture2D" uid="uid://d8t4patt0ror" path="res://assets/player/mode2/Player Mode2 Animation-14.png.png" id="17_u84n6"]
 [ext_resource type="Texture2D" uid="uid://b33sqm8fam2o3" path="res://assets/player/mode1/Player Mode1 Animation-10.png.png" id="18_fepoj"]
 [ext_resource type="Texture2D" uid="uid://67g0dermyb66" path="res://assets/player/mode1/Player Mode1 Animation-11.png.png" id="19_32n4f"]
-[ext_resource type="Theme" uid="uid://b7m7817woimtf" path="res://resources/ui/overheat_bar.tres" id="19_3522b"]
-[ext_resource type="Theme" uid="uid://jg0wht6m30m" path="res://resources/ui/hp_bar_player.tres" id="21_ynwet"]
-[ext_resource type="Theme" uid="uid://couvqrc7xwyr1" path="res://resources/ui/shield_bar_theme.tres" id="31_npvc4"]
 [ext_resource type="Texture2D" uid="uid://b1gxj0imxnko4" path="res://assets/player/shield_animations/default/Player Shield Skins-15.png.png" id="33_6atm3"]
 [ext_resource type="Texture2D" uid="uid://1sou1libcjpn" path="res://assets/player/shield_animations/default/Player Shield Skins-16.png.png" id="34_npvc4"]
 [ext_resource type="Texture2D" uid="uid://b68jesj745gjv" path="res://assets/player/shield_animations/default/Player Shield Skins-17.png.png" id="35_qdqju"]
@@ -385,50 +382,6 @@ points = PackedVector2Array(0, 0, 0, -2200)
 width = 10.0
 default_color = Color(0.68, 0.86, 1, 1)
 antialiased = true
-
-[node name="Node2D" type="Node2D" parent="." unique_id=1664092000]
-visible = false
-
-[node name="Shieldbar" type="ProgressBar" parent="Node2D" unique_id=855765110]
-mouse_filter = 2
-unique_name_in_owner = true
-modulate = Color(1, 1, 1, 0)
-offset_left = -33.0
-offset_top = 55.0
-offset_right = 33.0
-offset_bottom = 62.0
-theme = ExtResource("31_npvc4")
-theme_override_colors/font_color = Color(0.18039216, 0.44705883, 0.8901961, 1)
-max_value = 0.0
-show_percentage = false
-
-[node name="Healthbar" type="ProgressBar" parent="Node2D" unique_id=1023698456]
-mouse_filter = 2
-unique_name_in_owner = true
-modulate = Color(1, 1, 1, 0)
-offset_left = -33.0
-offset_top = 46.0
-offset_right = 33.0
-offset_bottom = 53.0
-theme = ExtResource("21_ynwet")
-max_value = 0.0
-show_percentage = false
-
-[node name="Mode2_overheat" type="Node2D" parent="." unique_id=685289070]
-visible = false
-
-[node name="Overheatbar" type="ProgressBar" parent="Mode2_overheat" unique_id=975910111]
-mouse_filter = 2
-unique_name_in_owner = true
-visible = false
-offset_left = -37.0
-offset_top = 14.0
-offset_right = 28.0
-offset_bottom = 21.0
-rotation = 4.71239
-theme = ExtResource("19_3522b")
-max_value = 3.0
-show_percentage = false
 
 [node name="Default" type="CollisionPolygon2D" parent="." unique_id=913328927]
 position = Vector2(0, -3)

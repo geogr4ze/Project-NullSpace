@@ -108,6 +108,7 @@ var counters: Array[Label] = []
 var wave_label: Label
 var tabs: Array[Control] = []
 var transition: float = 0.0
+var last_shop_row_y: float = -1.0
 var overheat_elapsed: float = 0.0
 var bar_font := FontVariation.new()
 var health_display := VitalDisplay.new()
@@ -121,6 +122,7 @@ func configure(
 		ship: PlayerShip, labels: Array[Label], wave: Label, controls: Array[Control]
 	) -> void:
 	player = ship
+	last_shop_row_y = -1.0
 	overheat_elapsed = 0.0
 	bar_font.base_font = FONT
 	bar_font.variation_opentype = {
@@ -177,7 +179,7 @@ func _process(delta: float) -> void:
 		tab.modulate.a = _ease_opacity(tab.modulate.a, bounds.abs(), ship_position, delta)
 	queue_redraw()
 
-## Place the counters below the bars and publish the matching shop row.
+## Place counters below the bars and publish the matching shop row only when it changes.
 ## The independent shop retraction tween remains horizontal, even as this row moves.
 func _layout_counters() -> void:
 	var offset: float = COUNTER_SHIFT * smoothstep(0.0, 0.60, transition)
@@ -188,7 +190,10 @@ func _layout_counters() -> void:
 		label.size = label.get_combined_minimum_size()
 	if not counters.is_empty():
 		var score: Label = counters[-1]
-		shop_row_changed.emit(score.position.y + score.size.y + SHOP_GAP)
+		var row_y: float = score.position.y + score.size.y + SHOP_GAP
+		if not is_equal_approx(row_y, last_shop_row_y):
+			last_shop_row_y = row_y
+			shop_row_changed.emit(row_y)
 
 ## Keep heat visible for Mode 3 or any positive residual heat in another mode.
 func _should_show_heat() -> bool:
