@@ -97,6 +97,7 @@ func _test_style(status: StatusHUD) -> void:
 		_check(not seen.has(encoded), "Glyph %d has a distinct silhouette" % kind)
 		seen[encoded] = true
 		_check(mask == Glyphs.icon_mask(kind), "Glyph %d retains its cached mask" % kind)
+	_test_broken_shield_mask()
 	var weight_tag: int = TextServerManager.get_primary_interface().name_to_tag("wght")
 	_check(status.bar_font.base_font == status.FONT
 		and status.bar_font.variation_opentype.get(weight_tag, 0) == 700,
@@ -113,6 +114,48 @@ func _test_style(status: StatusHUD) -> void:
 			examples[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		_check(width + 2.0 * status.BAR_NUMBER_OUTLINE <= status.BAR_SIZES[index].x - 8.0,
 			"Bold value fits the unchanged gauge dimensions")
+
+## Verify the broken shield is two substantial, disconnected fragments with a visible gap,
+## unlike the single connected intact shield. Read only the cached masks.
+func _test_broken_shield_mask() -> void:
+	var intact: PackedByteArray = Glyphs.icon_mask(Glyphs.Kind.SHIELD)
+	var broken: PackedByteArray = Glyphs.icon_mask(Glyphs.Kind.BROKEN_SHIELD)
+	var fragments: Array[int] = _component_sizes(broken)
+	_check(_component_sizes(intact).size() == 1, "Intact shield remains a single silhouette")
+	_check(fragments.size() == 2 and fragments[0] >= 20 and fragments[1] >= 20,
+		"Broken shield has exactly two substantial fragments")
+	var side: int = Glyphs.PIXEL_GRID_SIZE
+	var middle: int = floori(side / 2.0)
+	for y: int in side:
+		_check(broken[y * side + middle - 1] == 0 and broken[y * side + middle] == 0,
+			"Broken shield keeps a visible two-pixel-wide gap at row %d" % y)
+
+## Return the pixel counts of all eight-connected components in a square glyph mask.
+## Copy the valid binary mask first so the cached glyph is not mutated.
+func _component_sizes(mask: PackedByteArray) -> Array[int]:
+	var remaining: PackedByteArray = mask.duplicate()
+	var side: int = Glyphs.PIXEL_GRID_SIZE
+	var sizes: Array[int] = []
+	for index: int in remaining.size():
+		if remaining[index] == 0:
+			continue
+		var pending: Array[Vector2i] = [Vector2i(index % side, floori(float(index) / side))]
+		remaining[index] = 0
+		var count: int = 0
+		while not pending.is_empty():
+			var pixel: Vector2i = pending.pop_back()
+			count += 1
+			for dy: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					var neighbor: Vector2i = pixel + Vector2i(dx, dy)
+					if not Rect2i(0, 0, side, side).has_point(neighbor):
+						continue
+					var neighbor_index: int = neighbor.y * side + neighbor.x
+					if remaining[neighbor_index] != 0:
+						remaining[neighbor_index] = 0
+						pending.append(neighbor)
+		sizes.append(count)
+	return sizes
 
 ## Verify positive heat retains the expanded HUD in either other mode until cooling reaches zero.
 func _test_retained_heat(player: Player, status: StatusHUD, base: float, energy: Label) -> void:

@@ -51,13 +51,17 @@ static func icon_mask(kind: int) -> PackedByteArray:
 				Vector2(12, 2)
 			])
 		Kind.BROKEN_SHIELD:
+			# Two closed fragments retain the shield's tapered outline. Leave a wide
+			# empty gap between the jagged edges and offset the right fragment down.
 			_stroke(mask, [
-				Vector2(10, 3), Vector2(3, 5), Vector2(3, 12), Vector2(6, 17),
-				Vector2(10, 20), Vector2(13, 15), Vector2(8, 12), Vector2(12, 7)
+				Vector2(8, 2), Vector2(2, 5), Vector2(2, 12), Vector2(5, 17),
+				Vector2(8, 20), Vector2(9, 14), Vector2(5.5, 11), Vector2(9, 6),
+				Vector2(8, 2)
 			])
 			_stroke(mask, [
-				Vector2(14, 3), Vector2(21, 5), Vector2(21, 12), Vector2(18, 17),
-				Vector2(14, 21), Vector2(17, 14), Vector2(12, 11), Vector2(16, 6)
+				Vector2(15.5, 4), Vector2(22, 6), Vector2(22, 13), Vector2(19, 19),
+				Vector2(14.5, 22), Vector2(17, 15), Vector2(14, 12), Vector2(17, 7),
+				Vector2(15.5, 4)
 			])
 		Kind.HEAT:
 			_stroke(mask, [

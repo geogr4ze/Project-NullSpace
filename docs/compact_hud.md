@@ -16,9 +16,10 @@
 - Hull and shield numbers always show the true current values. The solid bar
   immediately drops on damage; recently lost points linger for 0.25 seconds then
   shrink over 0.40 seconds (red for health, light blue for shield). The matching
-  icon briefly flashes; an acquired depleted shield shows a cracked pixel icon
-  until shield points return. Both bars ease toward regeneration increments
-  over 0.40 seconds, blending new increments from the displayed fill. Capacity
+  icon briefly flashes; an acquired depleted shield shows two separate jagged
+  shield fragments with a visible gap until shield points return. Both bars ease
+  toward regeneration increments over 0.40 seconds, blending new increments
+  from the displayed fill. Capacity
   upgrades reset the displayed fractions without false damage feedback.
   These animations never alter healing, shield regeneration or damage mechanics.
 - HUD rows fade separately near the ship (120–240 px from their bounds; 36% minimum)
@@ -40,7 +41,7 @@
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`
 to check the real scene, distinct binary glyph masks, bold bar font and unchanged counter font,
 value fit, size, counter positions, cooling, animation reversal,
-real damage and regeneration callbacks, broken shield glyph, opacity, themed button
+real damage and regeneration callbacks, two disconnected shield fragments, opacity, themed button
 size/hover/input, shop opening, hidden heat layout and actual round-start retraction.
 Manually verify full-size visual readability, style, heat expansion/retraction,
 proximity fade, pause/shop buttons and HUD at different window sizes.
