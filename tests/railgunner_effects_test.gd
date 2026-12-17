@@ -27,6 +27,7 @@ func _run() -> void:
 	rail.get_node("RGShootTimer").stop()
 	await get_tree().process_frame
 	_test_movement(rail, player)
+	_test_predictive_aim(rail, player)
 	await _test_shot(main, rail, player)
 	main.free()
 	Shopcontrol.reset_run()
@@ -71,6 +72,30 @@ func _test_movement(rail: EnemyShip, player: Player) -> void:
 	rail.incoming_dodge = Vector2.ZERO
 
 
+## Verify the hull leads a laterally moving player on either side and turns smoothly.
+## For a stationary player, prediction returns to the direct heading.
+func _test_predictive_aim(rail: EnemyShip, player: Player) -> void:
+	var center: Vector2 = rail._railgun_arena().get_center()
+	var step: float = 1.0 / 60.0
+	rail.railgun_entered = true
+	rail.stun_recovery_elapsed = rail.STUN_RECOVERY_SECONDS
+	player.global_position = center + Vector2(250.0, 0.0)
+	for side: float in [-1.0, 1.0]:
+		rail.global_position = center - Vector2(250.0, 0.0)
+		rail.global_rotation = 0.0
+		rail.motion_velocity = Vector2.ZERO
+		player.velocity = Vector2(0.0, side * 450.0)
+		var lead_heading: float = rail._railgun_aim_heading()
+		rail._physics_process(step)
+		_check(rail.global_rotation * side > 0.0
+			and absf(rail.global_rotation) < absf(lead_heading),
+			"Hull turns smoothly toward the predicted target on either side")
+	player.velocity = Vector2.ZERO
+	var direct_heading: float = rail.global_position.direction_to(player.global_position).angle()
+	_check(is_equal_approx(rail._railgun_aim_heading(), direct_heading),
+		"Stationary target uses its direct heading")
+
+
 ## Exercise actual emitted projectiles, check no effects occur on denied shots,
 ## and prove a successful shot applies one opposite-direction impulse with fading visuals.
 func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
@@ -99,6 +124,7 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	rail.motion_velocity = before
 	var muzzle: Vector2 = rail.railgun_muzzle.global_position
 	var heading: float = rail.global_rotation
+	var barrel: Vector2 = rail.global_position.direction_to(muzzle)
 	rail._on_shoot_timer_timeout()
 	Signalbus.shot_RG.disconnect(observe)
 	_check(shots.size() == 1, "A successful firing event creates exactly one projectile")
@@ -114,8 +140,11 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	_check(rail.motion_velocity.is_equal_approx(
 		before - bullet.linear_velocity.normalized() * rail.RAILGUN_RECOIL_SPEED
 	) and is_equal_approx(rail.RAILGUN_RECOIL_SPEED, 150.0),
-		"Recoil is one 150 px/s impulse opposite the actual predicted firing direction")
+		"Recoil is one 150 px/s impulse opposite the actual barrel direction")
 	_check(is_equal_approx(rail.global_rotation, heading), "Firing recoil does not snap ship aim")
+	_check(bullet.global_position.is_equal_approx(muzzle)
+		and bullet.linear_velocity.normalized().is_equal_approx(barrel),
+		"Projectile originates at the muzzle and travels directly along the visible barrel")
 	_check(flash.global_position.is_equal_approx(muzzle)
 		and is_equal_approx(flash.global_rotation, bullet.global_rotation),
 		"Muzzle flash starts at the actual muzzle and aligns with the projectile")

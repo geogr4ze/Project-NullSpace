@@ -43,7 +43,10 @@ immediately cancels self-propelled movement; external forces remain separate.
 ## Railgunner firing polish
 
 - Entry/ordinary movement cap: 88 px/s (previously 110); retreat and dodge cap: 152 px/s
-  (previously 190). Target selection, predictive aim, warning timing and firing cadence are unchanged.
+  (previously 190). Target selection, warning timing and firing cadence are unchanged.
+- The ship smoothly turns toward the existing predicted firing target, including while strafing.
+  Shots always leave along the current visible barrel; there is no instantaneous aiming snap.
+  Rapid player direction changes may evade the shot before the hull finishes turning.
 - Each successful shot applies a 150 px/s backwards velocity impulse opposite its actual direction.
   Normal gliding absorbs the impulse and existing arena bounds still apply. Aim never snaps.
 - A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.
@@ -103,7 +106,9 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
    only its contribution stops, and stun retracts its field immediately.
    Recovery must evaluate demand again.
 7. Move in a straight line across a speed enemy's view: it should lead your movement, physically face its new travel direction, and curve around smoothly. Compare turning at close and far distances and at 30/60/120 FPS.
-8. Approach a railgun ship and then retreat. It should try to back away when close, advance when far, and lead its projectile shots.
+8. Approach a railgun ship and then retreat. It should back away when close and advance when far.
+   Strafe across its view to verify the hull turns toward the predicted target, and observe the
+   projectile, muzzle flash and recoil all following its visible barrel without a firing snap.
 9. Approach a mine ship: it should retreat and deploy mines roughly toward your projected path.
 10. Test tank defense: the tank must keep progressing toward the player while biasing toward its assigned support. Test with high enemy counts and at 30/60/120 FPS. Verify no stuttering or new crashes and that damage, waves, projectiles, tank shields, and support auras still work.
 

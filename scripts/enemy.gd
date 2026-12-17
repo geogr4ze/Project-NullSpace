@@ -229,11 +229,13 @@ func _physics_process(delta: float) -> void:
 	# Non-damaging secondary forces add to self-propelled movement.
 	_apply_external_motion(delta)
 
-	# Speed ships point where they are actually flying, not straight toward
-	# the player's old position. Other ships preserve player-facing attacks.
+	# Speed ships face their movement; railguns face their predicted shot target.
+	# Other ships preserve player-facing attacks.
 	var desired_heading: float = (player.global_position - global_position).angle()
 	if type == Wavecontrol.SPEED and motion_velocity.length_squared() > 4.0:
 		desired_heading = motion_velocity.angle()
+	elif type == Wavecontrol.RAILGUN:
+		desired_heading = _railgun_aim_heading()
 	var distance_to_player: float = global_position.distance_to(player.global_position)
 	var distance_ratio: float = clampf(
 		distance_to_player / TURN_DISTANCE_REFERENCE, 0.0, 1.0
@@ -778,19 +780,26 @@ func _cancel_mine_attack() -> void:
 	skin.frame = 0
 	_finish_mine_attack()
 
-## Fire at the predicted player position only when alive, unstunned and inside the arena.
+## Calculate the railgun's desired hull heading in radians; requires a valid player and muzzle.
+## Preserve the original travel-time prediction and its 0.8-second lead cap. Aim from the
+## hull pivot so the forward-offset muzzle points along the predicted direction as it turns.
+func _railgun_aim_heading() -> float:
+	var travel_seconds: float = railgun_muzzle.global_position.distance_to(
+		player.global_position) / absf(RGbullet_speed)
+	var lead: Vector2 = player.global_position + player.velocity * minf(travel_seconds, 0.8)
+	var offset: Vector2 = lead - global_position
+	return global_rotation if offset.is_zero_approx() else offset.angle()
+
+
+## Fire along the actual barrel only when alive, unstunned and inside the arena.
+## Predictive tracking happens during movement; do not snap the hull at the firing instant.
 ## A spawned shot applies one opposite-direction recoil impulse and a short cosmetic muzzle flash.
 func _on_shoot_timer_timeout() -> void:
 	if not alive or is_stunned() or not railgun_entered or not is_instance_valid(player):
 		return
 	var bullet: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
-	# Lead the player's current velocity by estimated projectile travel time.
-	var travel_seconds: float = railgun_muzzle.global_position.distance_to(
-		player.global_position) / absf(RGbullet_speed)
-	var lead: Vector2 = player.global_position + player.velocity * minf(travel_seconds, 0.8)
-	var direction: float = (
-		lead - railgun_muzzle.global_position
-	).angle() + PI * 0.5
+	# The barrel points along local +X; the projectile travels along its local -Y.
+	var direction: float = railgun_muzzle.global_rotation + PI * 0.5
 	bullet.position = railgun_muzzle.global_position
 	bullet.rotation = direction
 	var velocity_bullet: Vector2 = Vector2(0, RGbullet_speed)
