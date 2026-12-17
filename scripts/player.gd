@@ -653,6 +653,63 @@ func _check_hull_death() -> void:
 		laser_beam.visible = false
 		Signalbus.player_death.emit()
 
+## Cancel any active gravity well or pulse and release its references, without changing cooldowns.
+## Used by sandbox cleanup; normal combat effects finish through their existing lifecycles.
+func clear_active_secondary_effects() -> void:
+	for child: Node in get_children():
+		if child is GravityAnchor or child is RepulsionPulse:
+			child.process_mode = Node.PROCESS_MODE_DISABLED
+			child.queue_free()
+	gravity_anchor = null
+
+
+## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
+## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
+func reset_for_sandbox(energy_amount: int) -> void:
+	death = false
+	fire_held = false
+	fire_requested = false
+	secondary_alt_active = false
+	mode_requests.clear()
+	dashing = false
+	dash_time_remaining = 0.0
+	dash_cooldown = false
+	dash_cooldown_remaining = 0.0
+	gravity_cooldown = 0.0
+	pulse_cooldown = 0.0
+	m2_kill = false
+	shield_recovery_remaining = 0.0
+	_cancel_secondary_charge()
+	clear_active_secondary_effects()
+	dash_trail.emitting = false
+	velocity = Vector2.ZERO
+	laser_heat = 0.0
+	laser_fired_this_tick = false
+	anchor_heat_added = false
+	laser_aim_recovering = false
+	laser_release_elapsed = 0.0
+	_reset_laser_charge()
+	charge_time_m1 = 0.0
+	frameindex_m1 = 0
+	shot_timer.remaining = 0.0
+	health = max_health
+	shield = max_shield
+	energy = maxi(0, energy_amount)
+	hit_timer = 0.0
+	healing_timer.stop()
+	shield_regen_timer.stop()
+	shield_conf = Shopcontrol.bought_shield
+	shield_act = shield_conf and shield > 0
+	player_skin.stop()
+	player_skin.animation = Modecontrol.modes[Modecontrol.mode]["skin"]
+	player_skin.frame = 0
+	shield_skin.stop()
+	shield_skin.animation = Modecontrol.modes[Modecontrol.mode]["skin"]
+	shield_skin.frame = 0 if shield_act else 7
+	_set_crosshair(true)
+	_update_aim_preview()
+
+
 ## Advance the damage-delay timer or heal hull toward max_health.
 ## Stop the healing timer at capacity and check the live hull for death.
 func _on_healing_timer_timeout() -> void:

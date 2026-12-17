@@ -40,7 +40,7 @@ func _ready():
 	_refresh_money()
 	Signalbus.dash.connect(_on_dash)
 	Modecontrol.mode_changed.connect(_change_bp)
-	if Wavecontrol.test_enable:
+	if Wavecontrol.test_enable and not Wavecontrol.finished:
 		# Autoloads initialize before the start screen. Start test enemies
 		# only after Main and the UI have connected to Signalbus.
 		Signalbus.test_mode.emit()
@@ -137,17 +137,28 @@ func spawn_energy() -> void:
 		add_child(portal)
 		await get_tree().create_timer(randf_range(7, 15), false).timeout
 
-## Instantiate a registered enemy at a randomized spawn point with its campaign identity.
-## Test spawns have invalid campaign IDs; report invalid enemy scenes.
-func spawn_enemy(enemy_type: int, generation: int = -1, spawn_id: int = -1) -> void:
+## Instantiate a registered enemy with its campaign identity and optional world-space position.
+## Omitting the position preserves ordinary randomized campaign edge spawning.
+## Untracked sandbox/test enemies retain generation and spawn ID -1; returns null on failure.
+func spawn_enemy(
+		enemy_type: int, generation: int = -1, spawn_id: int = -1,
+		spawn_position: Vector2 = Vector2.INF
+	) -> EnemyShipScript:
+	if not Wavecontrol.enemies.has(enemy_type):
+		return null
 	var enemy: EnemyShipScript = enemy_scene.instantiate() as EnemyShipScript
 	if enemy == null:
 		push_error("Enemy scene did not instantiate an enemy. Check enemy.gd.")
-		return
+		return null
 	enemy.configure_enemy(enemy_type, generation, spawn_id)
-	enemy_spawn_location.progress_ratio = randf()
-	enemy.position = enemy_spawn_location.position
+	if spawn_position == Vector2.INF:
+		enemy_spawn_location.progress_ratio = randf()
+		enemy.position = enemy_spawn_location.position
+	else:
+		enemy.position = to_local(spawn_position)
 	add_child(enemy)
+	return enemy
+
 
 ## Add a prepared energy pickup to the main scene.
 func _on_spawn_energy(energy: RigidBody2D) -> void:
