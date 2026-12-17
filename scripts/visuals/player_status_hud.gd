@@ -21,6 +21,11 @@ const REGEN_SECONDS: float = 0.40
 const DAMAGE_HOLD_SECONDS: float = 0.25
 const DAMAGE_DRAIN_SECONDS: float = 0.40
 const DAMAGE_FLASH_SECONDS: float = 0.18
+const OVERHEAT_PULSE_SECONDS: float = 1.0
+const STEAM_INTERVAL: float = 0.18
+const STEAM_PIXEL_COUNT: int = 4
+const STEAM_LIFETIME: float = STEAM_INTERVAL * STEAM_PIXEL_COUNT
+const STEAM_RISE: float = 15.0
 const BROKEN_SHIELD_ICON: int = Glyphs.Kind.BROKEN_SHIELD
 const MIN_OPACITY: float = 0.36
 const NEAR_DISTANCE: float = 120.0
@@ -30,6 +35,8 @@ const BLUE := Color("#499bff")
 const HEALTH_LOSS := Color("#e86b65")
 const SHIELD_LOSS := Color("#a1d9ff")
 const HEAT := Color("#f0ac62")
+const OVERHEAT_RED := Color("#f05a58")
+const STEAM_TINT := Color("#d8dce3")
 const INK := Color("#101318")
 const FRAME := Color("#747b86")
 const TRACK := Color("#343943")
@@ -101,6 +108,7 @@ var counters: Array[Label] = []
 var wave_label: Label
 var tabs: Array[Control] = []
 var transition: float = 0.0
+var overheat_elapsed: float = 0.0
 var bar_font := FontVariation.new()
 var health_display := VitalDisplay.new()
 var shield_display := VitalDisplay.new()
@@ -113,6 +121,7 @@ func configure(
 		ship: PlayerShip, labels: Array[Label], wave: Label, controls: Array[Control]
 	) -> void:
 	player = ship
+	overheat_elapsed = 0.0
 	bar_font.base_font = FONT
 	bar_font.variation_opentype = {
 		TextServerManager.get_primary_interface().name_to_tag("wght"): BAR_NUMBER_WEIGHT
@@ -135,12 +144,13 @@ func configure(
 	_layout_counters()
 
 ## Advance or reverse the heat timeline only when the weapon and remaining heat permit it.
-## Update visual health/shield animation and each row's proximity opacity.
+## Update visual health/shield animation, overheat warning and each row's proximity opacity.
 ## Coordinates are viewport-local so player movement near the corner does not obscure combat.
 func _process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
 	var target: float = 1.0 if _should_show_heat() else 0.0
+	overheat_elapsed = overheat_elapsed + delta if player.m2_kill else 0.0
 	health_display.advance(player.health, player.max_health, delta)
 	shield_display.advance(_shield_points(), player.max_shield, delta)
 	transition = move_toward(transition, target, delta / TRANSITION_SECONDS)
@@ -184,6 +194,46 @@ func _layout_counters() -> void:
 func _should_show_heat() -> bool:
 	return Modecontrol.mode == Modecontrol.MODE2 or player.laser_heat > 0.0
 
+## Return the shared icon/bar tint. Only a real laser lockout pulses from red to amber.
+func _heat_tint() -> Color:
+	if not player.m2_kill:
+		return HEAT
+	var pulse: float = 0.5 + 0.5 * cos(TAU * overheat_elapsed / OVERHEAT_PULSE_SECONDS)
+	return HEAT.lerp(OVERHEAT_RED, pulse)
+
+## Return the number of live steam pixels, capped to the short emission window.
+## Stop emitting immediately when the player's actual lockout clears.
+func _steam_pixel_count() -> int:
+	if not player.m2_kill:
+		return 0
+	return mini(STEAM_PIXEL_COUNT, floori(overheat_elapsed / STEAM_INTERVAL) + 1)
+
+## Return a pixel-aligned steam puff rectangle for normalized lifetime progress.
+## Alternate lateral drift by emission index so successive puffs do not form a rigid line.
+static func _steam_pixel_bounds(origin: Vector2, progress: float, emission: int) -> Rect2:
+	var direction: float = -1.0 if emission % 2 == 0 else 1.0
+	var drift: float = direction * (2.0 + 4.0 * progress)
+	var side: float = roundf(lerpf(2.0, 4.0, progress))
+	var center: Vector2 = origin + Vector2(ICON_SIZE * 0.5 + drift, 4.0 - STEAM_RISE * progress)
+	return Rect2((center - Vector2.ONE * side * 0.5).round(), Vector2.ONE * side)
+
+## Return the steam tint faded by lifetime and by the heat icon's current opacity.
+static func _steam_pixel_tint(progress: float, icon_alpha: float) -> Color:
+	return _alpha(STEAM_TINT, 0.8 * (1.0 - clampf(progress, 0.0, 1.0)) * icon_alpha)
+
+## Draw short-lived square steam puffs rising from the thermometer tip during lockout.
+## The bounded timeline needs no particle nodes or gameplay timers; use the icon's alpha.
+func _draw_steam(origin: Vector2, icon_alpha: float) -> void:
+	if icon_alpha <= 0.0:
+		return
+	var latest: int = floori(overheat_elapsed / STEAM_INTERVAL)
+	for offset: int in _steam_pixel_count():
+		var emission: int = latest - offset
+		var age: float = maxf(0.0, overheat_elapsed - emission * STEAM_INTERVAL)
+		var progress: float = clampf(age / STEAM_LIFETIME, 0.0, 1.0)
+		draw_rect(_steam_pixel_bounds(origin, progress, emission),
+			_steam_pixel_tint(progress, icon_alpha))
+
 ## Return displayable shield HP; an unconfigured shield has no available protection.
 func _shield_points() -> int:
 	return player.shield if player.shield_conf else 0
@@ -219,9 +269,12 @@ func _draw() -> void:
 		var width_fraction: float = smoothstep(0.36, 1.0, transition)
 		var heat_fraction: float = clampf(player.laser_heat / maxf(player.maxoverheat, 0.001),
 			0.0, 1.0)
-		_draw_icon(2, _bar_icon_origin(2), HEAT, icon_alpha)
+		var heat_tint: Color = _heat_tint()
+		var icon_origin: Vector2 = _bar_icon_origin(2)
+		_draw_icon(2, icon_origin, heat_tint, icon_alpha)
 		_draw_gauge(2, heat_fraction, "%d%%" % ceili(100 * heat_fraction),
-			HEAT, width_fraction, row_opacity[2])
+			heat_tint, width_fraction, row_opacity[2])
+		_draw_steam(icon_origin, icon_alpha)
 	for index: int in counters.size():
 		var origin := Vector2(ICON_ORIGIN_X,
 			counters[index].position.y + (counters[index].size.y - ICON_SIZE) * 0.5)

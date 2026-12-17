@@ -13,6 +13,12 @@
   the thermometer fades in, and the heat gauge expands horizontally. The reverse
   animation starts only outside weapon 3 once heat reaches zero, including
   halfway through an interrupted animation. Health and shield do not move.
+- At maximum heat, the existing laser lockout triggers a one-second red/amber
+  pulse on both the heat bar and thermometer. Small gray-white pixel steam puffs
+  drift upward and fade from the thermometer, following its proximity and
+  transition opacity. The pulse and steam persist during forced cooling in any
+  weapon mode, then return to steady amber with no steam when lockout clears.
+  Ordinary partial heat never triggers the warning.
 - Hull and shield numbers always show the true current values. The solid bar
   immediately drops on damage; recently lost points linger for 0.25 seconds then
   shrink over 0.40 seconds (red for health, light blue for shield). The matching
@@ -40,7 +46,7 @@
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`
 to check the real scene, distinct binary glyph masks, bold bar font and unchanged counter font,
-value fit, size, counter positions, cooling, animation reversal,
+value fit, size, counter positions, cooling, animation reversal, overheat pulse and steam,
 real damage and regeneration callbacks, two disconnected shield fragments, opacity, themed button
 size/hover/input, shop opening, hidden heat layout and actual round-start retraction.
 Manually verify full-size visual readability, style, heat expansion/retraction,

@@ -64,6 +64,7 @@ func _run() -> void:
 		and is_equal_approx(ui.get_node("EnergyCount").position.y, base),
 		"Leaving laser restores the compact layout")
 	_test_retained_heat(player, status, base, ui.get_node("EnergyCount"))
+	_test_overheat_warning(player, status, base, ui.get_node("EnergyCount"))
 	_test_vitals(player, status)
 	player.global_position = Vector2(30, 15)
 	status._process(1.0)
@@ -184,6 +185,64 @@ func _test_retained_heat(player: Player, status: StatusHUD, base: float, energy:
 	_check(is_equal_approx(status.transition, 1.0), "Mode 3 shows heat even at zero")
 	Modecontrol.set_mode(Modecontrol.DEFAULT)
 	status._process(0.3)
+
+## Drive the real laser heat/lockout callbacks and check the synchronized warning,
+## bounded steam lifecycle and mode-switch behavior without changing weapon logic.
+func _test_overheat_warning(player: Player, status: StatusHUD, base: float, energy: Label) -> void:
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	player.laser_heat = player.maxoverheat - 0.05
+	status._process(0.3)
+	_check(status._heat_tint() == status.HEAT and status._steam_pixel_count() == 0,
+		"High heat below lockout remains steady amber without steam")
+	player.laser_fired_this_tick = true
+	player._update_laser_heat(0.1)
+	player.laser_fired_this_tick = false
+	status._process(0.0)
+	_check(player.m2_kill and is_equal_approx(player.laser_heat, player.maxoverheat)
+		and status._heat_tint().is_equal_approx(status.OVERHEAT_RED)
+		and status._steam_pixel_count() == 1,
+		"Actual overheat lockout starts the pulse at red and emits steam")
+	var half_period: float = status.OVERHEAT_PULSE_SECONDS * 0.5
+	player._update_laser_heat(half_period)
+	status._process(half_period)
+	_check(player.m2_kill and status._heat_tint().is_equal_approx(status.HEAT)
+		and status._steam_pixel_count() > 1,
+		"Forced cooling reaches amber halfway through the pulse and continues emitting")
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	player._update_laser_heat(half_period)
+	status._process(half_period)
+	_check(player.m2_kill and player.laser_heat > 0.0
+		and status._heat_tint().is_equal_approx(status.OVERHEAT_RED)
+		and status._steam_pixel_count() == status.STEAM_PIXEL_COUNT
+		and is_equal_approx(status.transition, 1.0),
+		"Red pulse and bounded steam continue outside Mode 3 until cooled")
+	_test_steam_style(status)
+	player._update_laser_heat(10.0)
+	status._process(0.1)
+	_check(not player.m2_kill and is_zero_approx(player.laser_heat)
+		and status._heat_tint() == status.HEAT and status._steam_pixel_count() == 0
+		and is_zero_approx(status.overheat_elapsed) and status.transition < 1.0,
+		"Lockout end resets warning and steam and starts the existing heat retraction")
+	status._process(0.3)
+	_check(is_zero_approx(status.transition) and is_equal_approx(energy.position.y, base),
+		"Warning never changes the resting counter layout")
+
+## Verify steam pixels rise, drift, grow and fade with age and with HUD proximity opacity.
+func _test_steam_style(status: StatusHUD) -> void:
+	var origin: Vector2 = status._bar_icon_origin(2)
+	var fresh: Rect2 = status._steam_pixel_bounds(origin, 0.0, 0)
+	var older: Rect2 = status._steam_pixel_bounds(origin, 0.75, 0)
+	var alternate: Rect2 = status._steam_pixel_bounds(origin, 0.75, 1)
+	_check(older.position.y < fresh.position.y and older.position.x < fresh.position.x
+		and older.size.x > fresh.size.x and alternate.position.x > origin.x + 15.0,
+		"Steam pixels drift in alternating directions, rise and grow")
+	var full_alpha: Color = status._steam_pixel_tint(0.0, 1.0)
+	var aged_alpha: Color = status._steam_pixel_tint(0.75, 1.0)
+	var nearby_alpha: Color = status._steam_pixel_tint(0.0, status.MIN_OPACITY)
+	_check(aged_alpha.a < full_alpha.a
+		and is_equal_approx(nearby_alpha.a, full_alpha.a * status.MIN_OPACITY)
+		and is_zero_approx(status._steam_pixel_tint(1.0, 1.0).a),
+		"Steam fades with age and the heat icon's opacity")
 
 ## Verify real damage/regeneration callbacks update numbers immediately but animate fill only.
 ## This fixture keeps the player alive and uses the real health and shield caps.
