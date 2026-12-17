@@ -52,10 +52,10 @@ func _run() -> void:
 	# angle changes even if the cursor jumps to the opposite side.
 	var charged_rate: float = Controls.laser_turn_rate(0.0)
 	var firing_rate: float = Controls.laser_turn_rate(1.0)
-	_check(is_equal_approx(charged_rate, deg_to_rad(72.0)),
-		"Laser charge begins with a 72-degree/second limit")
-	_check(is_equal_approx(firing_rate, deg_to_rad(8.0)),
-		"Active laser is capped at 8 degrees/second")
+	_check(is_equal_approx(charged_rate, deg_to_rad(45.0)),
+		"Laser charge begins with a 45-degree/second limit")
+	_check(is_equal_approx(firing_rate, deg_to_rad(5.0)),
+		"Active laser is capped at 5 degrees/second")
 	var release_start_rate: float = Controls.laser_release_turn_rate(0.0)
 	var release_middle_rate: float = Controls.laser_release_turn_rate(0.21)
 	var release_fast_rate: float = Controls.laser_release_turn_rate(0.42)
@@ -232,6 +232,7 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
 	layer.free()
 
+	_test_laser_mobility(player)
 	_test_charge_input(player, arena)
 	_test_dash(player, arena)
 	_test_anchor(player, main, arena)
@@ -239,6 +240,43 @@ func _test_gameplay_inputs() -> void:
 	main.free()
 	Shopcontrol.reset_run()
 	Modecontrol.reset_run()
+
+## Verify the laser slows steering during charge/fire and recoils once per successful burst.
+## Reset the fixture to its initial weapon, heat and velocity afterward.
+func _test_laser_mobility(player: Player) -> void:
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	player.global_position = Vector2(800, 450)
+	player.global_rotation = 0.0
+	player.velocity = Vector2.ZERO
+	player.laser_heat = 0.0
+	player.fire_held = true
+	Input.action_press(&"move_forward")
+	player.handle_movement(1.0)
+	_check(is_equal_approx(player.velocity.length(), player.max_speed * 0.4),
+		"Charging laser reduces movement to 40 percent of normal speed")
+	Input.action_release(&"move_forward")
+	player.velocity = Vector2.ZERO
+	player.shot_timer.advance(10.0)
+	player.mode2_control(player.LASER_CHARGE_TIME)
+	_check(player.laser_fired_this_tick and player.velocity.is_equal_approx(
+		Vector2.DOWN * player.LASER_RECOIL_SPEED), "First successful shot recoils backward")
+	var recoil: Vector2 = player.velocity
+	player.shot_timer.advance(1.0)
+	player.mode2_control(0.02)
+	_check(player.laser_fired_this_tick and player.velocity.is_equal_approx(recoil),
+		"Sustained fire never repeats the initial recoil")
+	player.fire_held = false
+	player.mode2_control(0.0)
+	_check(not player.laser_recoil_applied, "Releasing primary resets recoil for the next burst")
+	player.velocity = Vector2.ZERO
+	Input.action_press(&"move_forward")
+	player.handle_movement(1.0)
+	Input.action_release(&"move_forward")
+	_check(is_equal_approx(player.velocity.length(), player.max_speed),
+		"Releasing the laser restores normal movement target")
+	player.velocity = Vector2.ZERO
+	player.laser_heat = 0.0
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
 
 ## Verify left-click routing, cancellation and fresh-button rearming in the arena.
 func _test_charge_input(player: Player, arena: Vector2) -> void:
@@ -358,7 +396,7 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
-	_check(player.secondary_alt_active, "Firing dash leaves alternate mode enabled")
+	_check(not player.secondary_alt_active, "Firing dash returns to primary mode")
 	_check(player.dashing and player.dash_cooldown, "Release starts exactly one dash")
 	_check(player.dash_blades.visible and player.dash_blades.striking,
 		"Released dash commits the grown blades for combat")
@@ -366,8 +404,8 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 		"Dash costs energy once and hides the preview")
 	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
 		"Dash release starts an empty cooldown ring")
-	_check(player._selected_crosshair() == player.alternate_crosshair,
-		"Cooldown preserves the alternate indicator")
+	_check(player._selected_crosshair() == player.crosshair,
+		"Cooldown remains visible with primary cursor")
 	var dash_distance: float = lerpf(Ability.DASH_MIN_DISTANCE, Ability.DASH_MAX_DISTANCE, 0.5)
 	_check(is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, dash_distance),
 		"Half charge produces half-range dash")
@@ -402,6 +440,7 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 
 	# Tap and release before one physics tick: always execute the short dash.
 	player.shield_skin.stop()
+	_toggle_alt(arena)
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_toggle_alt(arena)
@@ -480,7 +519,8 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	)
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
-	_check(player.secondary_alt_active, "Anchor launch leaves alternate mode enabled")
+	_check(not player.secondary_alt_active and player._selected_crosshair() == player.crosshair,
+		"Anchor launch restores primary mode and cursor")
 	_check(player.shield_act, "Gravity launch restores the eligible shield immediately")
 	var anchor: Anchor = player.gravity_anchor
 	_check(is_instance_valid(anchor) and not player.aim_indicator.charging,
@@ -564,6 +604,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	anchor.free()
 	# Cancel a gravity charge and confirm the muzzle ball never sticks on the ship.
 	player.dash_control(Ability.ANCHOR_COOLDOWN)
+	_toggle_alt(arena)
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player.secondary_control(Ability.CHARGE_SECONDS)
 	_check(not player.shield_act, "A repeated full anchor charge retracts the shield")
@@ -613,7 +654,7 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 	_toggle_alt(arena)
 	_check(is_equal_approx(inner.repulsion_velocity.x, 550.0) and inner.health == hp,
 		"One right-click pushes enemies within the expanded 325 px radius without damage")
-	_check(inner.is_stunned() and is_equal_approx(inner.stun_remaining, Ability.pulse_stun_duration(300.0)),
+	_check(inner.is_stunned() and is_equal_approx(inner.stun_remaining, Ability.pulse_stun_duration(300.0) * inner.pulse_stun_multiplier()),
 		"Actual wave right-click also stuns the affected enemy")
 	_check(outer.repulsion_velocity.is_zero_approx() and not outer.is_stunned(),
 		"Pulse excludes targets beyond 325 px")

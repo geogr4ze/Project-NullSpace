@@ -48,7 +48,9 @@ See [secondary abilities](secondary_abilities.md) for details.
 Old A/D steering and the Shift slow-turn binding are removed. Mouse aiming
 remains immediate with default and wave weapons. Holding Fire while the
 large laser is selected now limits angular turn speed: it decreases from
-72 degrees/second at the start of charge to 8 degrees/second when firing.
+45 degrees/second at the start of charge to 5 degrees/second when firing.
+WASD target speed falls to 40% while charging/firing; the first actual shot
+applies a 135 px/s backward velocity impulse that decays through normal glide.
 Releasing Fire eases turn speed back toward normal; changing modes restores
 immediate aiming.
 
@@ -88,8 +90,8 @@ preview lifecycle, gravity attraction and wave repulsion.
    aiming slows progressively to prevent instant screen-wide sweeps. Test
    smooth recovery after releasing Fire and during overheat.
 6. Click and release right-click once, then tap or hold/release left-click in default mode.
-   Verify alternate mode stays selected after releasing right-click and after using
-   an ability, with the diagonal crosshair markers visible even at idle.
+   Verify alternate stays selected after releasing right-click, but successful
+   activation returns to primary; the cooldown ring remains visible.
    Hold WASD before and during charging: the ship must stop immediately and
    continue aiming. Change aim during the burst: the dash follows its original
    direction. Verify charge arc, endpoint, energy drain, shield retraction/recovery,

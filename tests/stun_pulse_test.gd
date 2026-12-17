@@ -53,6 +53,10 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	var interrupted_windup: Tween = mine.mine_attack_tween
 	tank.tank_shield_hp = 13
 	var mine_speed: float = mine.mine_attack_base_speed
+	_check(basic.pulse_stun_multiplier() == 0.75 and speedy.pulse_stun_multiplier() == 1.0
+		and support.pulse_stun_multiplier() == 1.0 and mine.pulse_stun_multiplier() == 1.5
+		and tank.pulse_stun_multiplier() == 2.0 and rail.pulse_stun_multiplier() == 2.0,
+		"Hull size classes increase stun duration")
 	var startup_hp: Dictionary = {}
 	for enemy: EnemyShip in targets:
 		startup_hp[enemy.type] = enemy.health
@@ -65,6 +69,7 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	for enemy: EnemyShip in targets:
 		_check(enemy.is_stunned() and is_equal_approx(
 			enemy.stun_remaining, Ability.pulse_stun_duration(origin.distance_to(enemy.global_position))
+				* enemy.pulse_stun_multiplier()
 		), "Pulse stuns every in-range enemy type")
 		_check(enemy.health == startup_hp[enemy.type]
 			and enemy.motion_velocity.is_equal_approx(Vector2(100, 0)),
@@ -79,8 +84,8 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 			)
 			and is_zero_approx(enemy.stun_sparks.color_ramp.sample(1.0).a),
 			"Yellow sparks emit in world space and fade to transparent")
-	_check(is_equal_approx(center.stun_remaining, 3.0)
-		and is_equal_approx(edge.stun_remaining, 1.0),
+	_check(is_equal_approx(center.stun_remaining, 2.25)
+		and is_equal_approx(edge.stun_remaining, 0.75),
 		"Pulse includes its center and exact radius with maximum and minimum durations")
 	_check(is_equal_approx(Ability.pulse_stun_duration(162.5), 1.5)
 		and is_equal_approx(Ability.pulse_stun_duration(81.25), 2.125)
@@ -177,8 +182,12 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	for enemy: EnemyShip in [tank, rail, mine]:
 		enemy.repulsion_velocity = Vector2.ZERO
 		enemy._physics_process(enemy.stun_remaining)
-	_check(tank.is_tank_shield_active() and tank.tank_shield_hp == 13,
-		"Unbroken shield restores exactly its prior HP")
+	_check(not tank.is_tank_shield_active() and tank.tank_shield_hp == 13,
+		"Unbroken shield stays down after stun, preserving stored HP")
+	tank._physics_process(1.99)
+	_check(not tank.is_tank_shield_active(), "Shield remains down for two seconds")
+	tank._physics_process(0.01)
+	_check(tank.is_tank_shield_active(), "Unbroken shield deploys after the recovery delay")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_check(not tank.get_node("TankShield/ShieldCollision").disabled,
@@ -207,7 +216,14 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	_check(not tank.is_tank_shield_active() and tank.tank_shield_hp == tank.max_tank_shield_hp,
 		"Regeneration during stun cannot prematurely deploy the shield")
 	tank._physics_process(tank.stun_remaining)
-	_check(tank.is_tank_shield_active(), "A regenerated shield deploys after stun")
+	_check(not tank.is_tank_shield_active(), "Regenerated shield respects post-stun delay")
+	tank._physics_process(1.0)
+	tank.apply_stun(0.2)
+	tank._physics_process(0.2)
+	tank._physics_process(1.0)
+	_check(not tank.is_tank_shield_active(), "Renewed stun restarts the full delay")
+	tank._physics_process(1.0)
+	_check(tank.is_tank_shield_active(), "A regenerated shield deploys after renewed delay")
 	for enemy: EnemyShip in targets + [outside, edge, center]:
 		enemy.free()
 

@@ -24,6 +24,8 @@ const DASH_SPEED: float = 900.0
 const LASER_CHARGE_TIME: float = 1.25
 const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
+const LASER_MOVE_MULTIPLIER: float = 0.4
+const LASER_RECOIL_SPEED: float = 135.0
 const MODE1_CHARGE_TIME: float = 1.3
 
 # Mobility Variables
@@ -69,6 +71,7 @@ var wave_last_frame: int = 0
 var laser_last_frame: int = 0
 var laser_heat: float = 0.0
 var laser_fired_this_tick: bool = false
+var laser_recoil_applied: bool = false
 # Keep accelerating after release until the aim almost catches the cursor.
 var laser_aim_recovering: bool = false
 var laser_release_elapsed: float = 0.0
@@ -306,8 +309,8 @@ func dash_control(delta: float) -> void:
 	pulse_cooldown = maxf(0.0, pulse_cooldown - delta)
 
 ## Consume accepted alternate left-click presses/releases; taps use minimum charge.
-## Dash and anchor execute on release and restore the shield
-## when eligible (after the dash ends for the default ship).
+## Dash and anchor execute on release and return to primary only on success.
+## Restore the shield when eligible (after dash travel for the default ship).
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
 		_begin_secondary()
@@ -319,12 +322,17 @@ func secondary_control(delta: float) -> void:
 			var cursor: Vector2 = get_global_mouse_position()
 			secondary_charging = false
 			secondary_mode = -1
+			var activated: bool = false
 			if selected_mode == Modecontrol.DEFAULT:
-				if not _try_start_dash(cursor, fraction) and shield_conf:
+				activated = _try_start_dash(cursor, fraction)
+				if not activated and shield_conf:
 					_shield_act()
 			elif selected_mode == Modecontrol.MODE2:
-				_try_launch_anchor(cursor, fraction)
+				activated = _try_launch_anchor(cursor, fraction)
 				_shield_act()
+			if activated:
+				secondary_alt_active = false
+				_set_crosshair(true)
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
 			charge_ball.hide()
@@ -660,7 +668,7 @@ func handle_rotation(delta: float) -> void:
 		global_rotation = cursor_heading
 
 ## Apply relative WASD motion, committed dash travel or a stationary secondary charge.
-## Zero residual velocity while charging; rotation remains independent and arena bounds still apply.
+## Laser primary charge/fire reduces target speed; glide preserves momentum and recoil.
 func handle_movement(delta: float) -> void:
 	if dashing:
 		_move_dash(delta)
@@ -674,7 +682,10 @@ func handle_movement(delta: float) -> void:
 		var movement_direction: Vector2 = PlayerControlsScript.relative_move_direction(
 			input_vector, global_rotation
 		)
-		var target_velocity: Vector2 = movement_direction * max_speed
+		var movement_speed: float = max_speed
+		if Modecontrol.mode == Modecontrol.MODE2 and fire_held and not m2_kill:
+			movement_speed *= LASER_MOVE_MULTIPLIER
+		var target_velocity: Vector2 = movement_direction * movement_speed
 		velocity = PlayerControlsScript.glide_velocity(
 			velocity, target_velocity, acceleration, delta
 		)
@@ -720,10 +731,11 @@ var firing_m2: bool = false
 var m2_kill: bool = false
 var charge_time_m2: float = 0.0
 
-## Hide the laser and reset firing, charge and animation-frame state.
+## Hide the laser and reset firing, charge, recoil and animation-frame state.
 func _reset_laser_charge() -> void:
 	laser_beam.visible = false
 	firing_m2 = false
+	laser_recoil_applied = false
 	charge_time_m2 = 0.0
 	frameindex_m2 = 0
 
@@ -749,7 +761,8 @@ func _update_laser_heat(delta: float) -> void:
 			_shield_act()
 	overheat_bar.value = laser_heat
 
-## Manage laser charging, firing and shield interactions, respecting overheat lockout. delta is elapsed seconds.
+## Advance laser charge/fire and shield state, respecting overheat lockout.
+## Apply one backward impulse on the first successful shot of each firing cycle.
 func mode2_control(delta: float) -> void:
 	if m2_kill:
 		if player_skin.animation != "CD_mode2":
@@ -768,6 +781,9 @@ func mode2_control(delta: float) -> void:
 				player_skin.play("Stage2_mode2")
 			firing_m2 = true
 			laser_fired_this_tick = fire()
+			if laser_fired_this_tick and not laser_recoil_applied:
+				velocity += Vector2.DOWN.rotated(global_rotation) * LASER_RECOIL_SPEED
+				laser_recoil_applied = true
 		return
 	_reset_laser_charge()
 	player_skin.animation = "mode2"

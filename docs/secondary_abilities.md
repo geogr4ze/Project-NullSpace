@@ -1,14 +1,15 @@
 # Mode-specific secondary abilities
 
 In default and laser modes, right-click toggles the equipped weapon between
-primary and alternate mode. Releasing right-click or using an ability does
-not exit alternate mode. Hold left-click to charge and release left-click to
+primary and alternate mode. Releasing right-click does not exit alternate mode.
+Successfully executing dash or gravity anchor returns to primary fire. Hold left-click to charge and release left-click to
 execute the alternate; right-click again while holding left-click to cancel.
 In wave mode, right-click activates the repulsion/stun pulse immediately without
 changing primary firing. Space is not a combat input.
 The gameplay pointer is a 27-pixel blue-white crosshair with a bright
 center and dark contrasting outline. Four blue pixel markers in its diagonal
-gaps identify alternate mode, even while idle or cooling down; the aim point
+gaps identify alternate mode; they disappear on successful activation while
+the independent cooldown ring remains visible; the aim point
 and size remain identical. Normal menu and paused-game pointers are restored.
 Charged abilities draw a blue circular charge meter around the
 crosshair and a dashed line to the projected endpoint. The gravity anchor
@@ -84,8 +85,9 @@ automatically on return.
 - A single right-click applies the pulse; the expanding blue ring reaches
   325 px before fading. Living enemies within range are stunned for
   `1 + 2 * (1 - distance / 325)^2` seconds, measuring distance before knockback.
-  Duration falls quadratically from 3 s at the center to 1 s at the edge
-  (1.5 s at 162.5 px). Heavy-enemy knockback resistance is unchanged, including the
+  Base duration falls quadratically from 3 s at the center to 1 s at the edge
+  (1.5 s at 162.5 px). Multiply by hull size: Basic 0.75×, Speed/Support 1×,
+  Mineship 1.5×, Tank/Railgun 2×. Heavy-enemy knockback resistance is unchanged, including the
   existing displacement immunity of entering railguns.
 - Stun disables thrust, aiming, dodge, contact attacks, healing, railgun
   shots and mine deployment. Existing velocity is preserved and decays
@@ -93,7 +95,8 @@ automatically on return.
   External displacement (pulse knockback and gravity) still applies.
 - Tank shields retract using the existing animation, with immediate defense
   and collision suppression. Stored shield HP is preserved; broken shields
-  still require their original regeneration. Attacks can hit exposed hulls.
+  still require their original regeneration. Shields remain down for two seconds
+  after stun ends, restarting the delay after another stun. Attacks can hit exposed hulls.
 - Railgun and mine attack timers pause. A pending mine windup is cancelled
   and cannot deploy late. Existing bullets and mines remain active.
 - Yellow pixel sparks use the railgun warning colour and fade toward gold in
@@ -138,7 +141,7 @@ automatically on return.
 - Shield retracts during gravity charge and cannot reactivate through idle
   laser logic or regeneration. Launch/cancellation restores it when configured,
   nonempty and not blocked by existing laser overheat lockout.
-- The laser's charge time, turning caps, heat, lockout and cooling rate
+- The laser's charge time, heat, lockout and cooling rate
   remain unchanged.
 
 ### Gravity visuals
