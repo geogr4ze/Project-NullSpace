@@ -94,6 +94,8 @@ var dash_ship_form: DashShipForm
 var charge_animation_elapsed: float = 0.0
 var skin_rest_position: Vector2
 var glow_rest_position: Vector2
+var dash_form_rest_position: Vector2
+var dash_blades_rest_position: Vector2
 var anchor_heat_added: bool = false
 var crosshair: ImageTexture
 var alternate_crosshair: ImageTexture
@@ -129,8 +131,10 @@ func _ready():
 	add_child(dash_ship_form)
 	move_child(dash_ship_form, player_skin.get_index() + 1)
 	dash_ship_form.configure(player_skin)
+	dash_form_rest_position = dash_ship_form.position
 	dash_blades = DashBlades.new()
 	add_child(dash_blades)
+	dash_blades_rest_position = dash_blades.position
 	crosshair = AimIndicator.crosshair_texture()
 	alternate_crosshair = AimIndicator.crosshair_texture(true)
 	_set_crosshair(true)
@@ -294,19 +298,25 @@ func dash_control(delta: float) -> void:
 	gravity_cooldown = maxf(0.0, gravity_cooldown - delta)
 	pulse_cooldown = maxf(0.0, pulse_cooldown - delta)
 
-## Advance charge while held; the anchor may remain fully charged for five seconds.
+## Return the maximum full-charge hold duration for the active charged ability.
+## A dash holds for three seconds and the gravity anchor holds for five.
+func _secondary_max_hold_seconds() -> float:
+	return Secondary.DASH_MAX_HOLD_SECONDS if secondary_mode == Modecontrol.DEFAULT else (
+		Secondary.ANCHOR_MAX_HOLD_SECONDS
+	)
+
+
+## Advance charge while held; after full charge dash holds for three seconds, anchor for five.
 ## Release or timeout attempts the selected ability exactly once.
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
 		_begin_secondary()
 	secondary_requested = false
 	if secondary_charging:
-		var limit: float = Secondary.CHARGE_SECONDS
-		if secondary_mode == Modecontrol.MODE2:
-			limit += Secondary.ANCHOR_MAX_HOLD_SECONDS
+		var limit: float = Secondary.CHARGE_SECONDS + _secondary_max_hold_seconds()
 		if secondary_held and not secondary_released:
 			secondary_elapsed = minf(secondary_elapsed + delta, limit)
-		var timed_out: bool = secondary_mode == Modecontrol.MODE2 and secondary_elapsed >= limit
+		var timed_out: bool = secondary_elapsed >= limit or is_equal_approx(secondary_elapsed, limit)
 		if secondary_released or timed_out:
 			_finish_secondary()
 	secondary_released = false
@@ -334,7 +344,7 @@ func _finish_secondary() -> void:
 		_set_crosshair(true)
 	secondary_elapsed = 0.0
 	charge_animation_elapsed = 0.0
-	_reset_anchor_shake()
+	_reset_charge_shake()
 	charge_ball.hide()
 	_update_aim_preview()
 
@@ -351,6 +361,7 @@ func _begin_secondary() -> void:
 			secondary_mode = Modecontrol.DEFAULT
 			secondary_charging = true
 			secondary_elapsed = 0.0
+			charge_animation_elapsed = 0.0
 			_shield_deact()
 			dash_ship_form.set_tucked(true)
 			if Shopcontrol.bought_blades:
@@ -387,7 +398,7 @@ func _cancel_secondary_charge() -> void:
 	secondary_elapsed = 0.0
 	charge_animation_elapsed = 0.0
 	if is_instance_valid(charge_ball):
-		_reset_anchor_shake()
+		_reset_charge_shake()
 		charge_ball.hide()
 	if not dashing:
 		if is_instance_valid(dash_blades):
@@ -424,7 +435,7 @@ func _current_secondary_cooldown() -> Vector2:
 	return Vector2.ZERO
 
 ## Update a charged ability preview or the selected secondary's cooldown around the cursor.
-## Animate the muzzle ball continuously while the laser secondary is held at any charge.
+## Animate both charging ships; visual shake grows during the full-charge hold.
 func _update_aim_preview(delta: float = 0.0) -> void:
 	var cursor: Vector2 = get_global_mouse_position()
 	if not secondary_charging:
@@ -439,10 +450,10 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 	var target: Vector2 = secondary_destination(cursor, fraction, secondary_mode)
 	var radius: float = Secondary.ANCHOR_RADIUS if secondary_mode == Modecontrol.MODE2 else 0.0
 	var preview_origin: Vector2 = global_position
+	charge_animation_elapsed += delta
+	_update_charge_shake(fraction)
 	if secondary_mode == Modecontrol.MODE2:
-		charge_animation_elapsed += delta
 		charge_ball.global_rotation = 0.0
-		_update_anchor_shake(fraction)
 		charge_ball.show_charge(fraction, charge_animation_elapsed)
 		preview_origin = charge_ball.global_position
 	else:
@@ -453,11 +464,11 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 			dash_blades.end_dash()
 	aim_indicator.update_preview(preview_origin, cursor, target, fraction, radius)
 
-## Offset only the ship art and ball drawing, increasing intensity during the full-charge hold.
+## Offset the charging ship art, glow and ability visuals as the full-charge hold progresses.
 ## The muzzle, ship collision, aiming preview and physical position remain unchanged.
-func _update_anchor_shake(fraction: float) -> void:
+func _update_charge_shake(fraction: float) -> void:
 	var held: float = clampf(
-		(secondary_elapsed - Secondary.CHARGE_SECONDS) / Secondary.ANCHOR_MAX_HOLD_SECONDS,
+		(secondary_elapsed - Secondary.CHARGE_SECONDS) / _secondary_max_hold_seconds(),
 		0.0, 1.0
 	)
 	var amplitude: float = fraction * (2.0 + held * 3.0)
@@ -466,13 +477,22 @@ func _update_anchor_shake(fraction: float) -> void:
 	) * amplitude
 	player_skin.position = skin_rest_position + jitter
 	ship_glow.position = glow_rest_position + jitter
-	charge_ball.charge_shake = jitter.rotated(global_rotation)
+	if secondary_mode == Modecontrol.DEFAULT:
+		# The blades are cosmetic during charge, and reset before the swept hitbox is active.
+		dash_ship_form.position = dash_form_rest_position + jitter
+		dash_blades.position = dash_blades_rest_position + jitter
+	else:
+		charge_ball.charge_shake = jitter.rotated(global_rotation)
 
 
 ## Restore the original visual positions after release or cancellation; no physical nodes move.
-func _reset_anchor_shake() -> void:
+func _reset_charge_shake() -> void:
 	player_skin.position = skin_rest_position
 	ship_glow.position = glow_rest_position
+	if is_instance_valid(dash_ship_form):
+		dash_ship_form.position = dash_form_rest_position
+	if is_instance_valid(dash_blades):
+		dash_blades.position = dash_blades_rest_position
 	charge_ball.charge_shake = Vector2.ZERO
 
 

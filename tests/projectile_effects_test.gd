@@ -93,6 +93,7 @@ func _run() -> void:
 		bullet.free()
 
 	await _test_wave_absorption(scene)
+	await _test_regular_shield_impact(scene)
 
 	var enemy_scene: PackedScene = load("res://scenes/enemy_bullet.tscn") as PackedScene
 	var enemy_bullet: RigidBody2D = enemy_scene.instantiate() as RigidBody2D
@@ -163,6 +164,72 @@ func _test_wave_absorption(scene: PackedScene) -> void:
 	tank.free()
 	gap_target.free()
 	wing_target.free()
+	player.free()
+
+
+## Check regular bullet shield hits produce exactly one independent fading burst.
+## Sweep through the shield and call the overlap handler again to exercise hit deduplication.
+func _test_regular_shield_impact(scene: PackedScene) -> void:
+	var player: CharacterBody2D = (
+		load("res://scenes/player.tscn") as PackedScene
+	).instantiate()
+	player.position = Vector2(100, 100)
+	add_child(player)
+	player.set_physics_process(false)
+	var tank: EnemyShip = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	tank.configure_enemy(Wavecontrol.TANK)
+	tank.position = Vector2(630, 450)
+	add_child(tank)
+	tank.set_physics_process(false)
+	var bullet: Projectile = scene.instantiate() as Projectile
+	bullet.configure_mode(Modecontrol.DEFAULT)
+	bullet.position = Vector2(630, 650)
+	add_child(bullet)
+	bullet.set_physics_process(false)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var shield_before: int = tank.tank_shield_hp
+	var hull_before: int = tank.health
+	bullet.global_position = Vector2(630, 330)
+	bullet._physics_process(0.0)
+	tank._on_tank_shield_body_entered(bullet)
+	_check(bullet.is_queued_for_deletion(), "Regular bullet is consumed by the shield")
+	_check(tank.tank_shield_hp == shield_before and tank.health == hull_before,
+		"Regular bullet particles cannot damage the tank or shield")
+	var impacts: Array[WavePixelTrail] = []
+	for child: Node in get_children():
+		if child is WavePixelTrail and child.free_after_burst:
+			impacts.append(child)
+	_check(impacts.size() == 1, "Swept hit and overlap produce one detached burst")
+	if impacts.size() == 1:
+		var impact: WavePixelTrail = impacts[0]
+		_check(impact.pixels.size() == 5 and impact.is_processing() and not impact.emitting,
+			"Impact emits the wave's five fading pixels without a continuous trail")
+		for pixel in impact.pixels:
+			_check(pixel.world_position.y > tank.global_position.y,
+				"Impact particles appear on the entry side, not the projectile endpoint")
+		var id: int = bullet.get_instance_id()
+		await get_tree().process_frame
+		_check(not is_instance_id_valid(id) and is_instance_valid(impact),
+			"Pixels survive deletion of the absorbed bullet")
+		impact._process(impact.lifetime + 0.01)
+		_check(impact.is_queued_for_deletion(), "Impact frees itself when all pixels expire")
+	# Exercise an actual body-entered callback as well as the high-speed sweep.
+	var direct: Projectile = scene.instantiate() as Projectile
+	direct.configure_mode(Modecontrol.DEFAULT)
+	direct.position = tank.position + Vector2(0, 45)
+	add_child(direct)
+	direct.set_physics_process(false)
+	var direct_id: int = direct.get_instance_id()
+	for frame: int in 3:
+		await get_tree().physics_frame
+	_check(not is_instance_id_valid(direct_id), "Ordinary shield overlap consumes a regular bullet")
+	var overlap_bursts: int = 0
+	for child: Node in get_children():
+		if child is WavePixelTrail and child.free_after_burst and not child.is_queued_for_deletion():
+			overlap_bursts += 1
+	_check(overlap_bursts == 1, "Real shield overlap emits one standalone impact burst")
+	tank.free()
 	player.free()
 
 

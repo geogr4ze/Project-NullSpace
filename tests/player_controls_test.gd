@@ -229,6 +229,7 @@ func _test_gameplay_inputs() -> void:
 	_test_laser_mobility(player)
 	_test_charge_input(player, arena)
 	_test_dash(player, arena)
+	_test_dash_timeout(player, arena)
 	_test_anchor(player, main, arena)
 	_test_anchor_heat_and_timeout(player, arena)
 	_test_wave_recoil(player)
@@ -476,6 +477,77 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	_check(player._selected_crosshair() == player.crosshair,
 		"Focus loss restores the primary crosshair")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+
+## Verify the expanded dash range, visual-only shake and exact three-second full-charge hold.
+## A successful timeout consumes energy once; cancellation or failed activation resets all visuals.
+func _test_dash_timeout(player: Player, arena: Vector2) -> void:
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	player.global_position = Vector2(800, 450)
+	player.shield_skin.stop()
+	player.velocity = Vector2.ZERO
+	player.dash_control(player.DASH_COOLDOWN)
+	player.energy = 100
+	_check(Ability.DASH_MIN_DISTANCE == 150.0 and Ability.DASH_MAX_DISTANCE == 500.0,
+		"Dash minimum and maximum range both increase by 25 percent")
+	_toggle_alt(arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player.secondary_control(Ability.CHARGE_SECONDS)
+	player._update_aim_preview(0.1)
+	var start: Vector2 = player.global_position
+	var muzzle_position: Vector2 = player.muzzle.global_position
+	var initial_shake: Vector2 = player.dash_ship_form.position - player.dash_form_rest_position
+	_check(not initial_shake.is_zero_approx(), "Tucked ship visibly shakes at full charge")
+	_check(player.dash_blades.position.is_equal_approx(
+		player.dash_blades_rest_position + initial_shake
+	), "Charging blades shake with the tucked ship")
+	_check(player.global_position.is_equal_approx(start)
+		and player.muzzle.global_position.is_equal_approx(muzzle_position),
+		"Shake does not move the player or muzzle")
+	player.secondary_control(Ability.DASH_MAX_HOLD_SECONDS - 0.01)
+	player._update_aim_preview(0.0)
+	_check((player.dash_ship_form.position - player.dash_form_rest_position).length()
+		> initial_shake.length(), "Shake intensifies as maximum charge is held")
+	_check(player.secondary_charging and not player.dashing and player.energy == 100,
+		"Just under three seconds at full charge does not launch")
+	player.secondary_control(0.02)
+	_check(player.dashing and not player.secondary_charging and not player.secondary_alt_active
+		and not player.secondary_held and player.energy == 98,
+		"Three seconds at full charge automatically launches once and returns to primary")
+	_check(is_equal_approx(player.dash_time_remaining * player.DASH_SPEED, 500.0),
+		"Automatic dash commits maximum range")
+	_check(player.dash_ship_form.position.is_equal_approx(player.dash_form_rest_position)
+		and player.dash_blades.position.is_equal_approx(player.dash_blades_rest_position),
+		"Ship and blades reset before actual travel")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	player.secondary_control(0.0)
+	_check(player.energy == 98, "Releasing after automatic dash does not repeat activation")
+	player.handle_movement(1.0)
+	player.dash_control(player.DASH_COOLDOWN)
+	player.shield_skin.stop()
+
+	_toggle_alt(arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player.secondary_control(Ability.CHARGE_SECONDS + 1.0)
+	player._update_aim_preview(0.1)
+	_toggle_alt(arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_check(player.dash_ship_form.position.is_equal_approx(player.dash_form_rest_position)
+		and player.dash_blades.position.is_equal_approx(player.dash_blades_rest_position)
+		and not player.secondary_charging and not player.dashing and player.energy == 98,
+		"Cancelling charged dash clears shake without spending energy")
+
+	_toggle_alt(arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player.secondary_control(Ability.CHARGE_SECONDS)
+	player.energy = 1
+	player.secondary_control(Ability.DASH_MAX_HOLD_SECONDS)
+	_check(not player.dashing and not player.secondary_charging and player.energy == 1
+		and not player.dash_cooldown and player.secondary_alt_active,
+		"Timeout with insufficient energy cancels without starting cooldown")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_toggle_alt(arena)
+	player.energy = 100
+
 
 ## Verify laser-only placement, capped/tap ranges, cooldown and enemy attraction without heat changes.
 func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:

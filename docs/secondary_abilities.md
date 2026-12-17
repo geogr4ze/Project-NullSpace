@@ -21,7 +21,7 @@ resetting progress. No additional permanent health-style bar is introduced.
 
 | Mode | Secondary | Input | Charge | Independent cooldown |
 |---|---|---|---|---|
-| 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full | 3 s |
+| 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full; 3 s hold | 3 s |
 | 2 — Wave | Repulsion/stun pulse | Right-click | Immediate | 8 s |
 | 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full; 5 s hold | 12 s |
 
@@ -32,8 +32,9 @@ mode returns to primary selection. The wave pulse can be used while left-click
 is held, without interrupting the primary shot. Weapon switching
 is blocked while charging, dashing or undergoing the existing primary-fire and
 shield-animation restrictions. A tap before the next physics tick still uses
-the minimum range. Full charge caps the distance. Dash can remain held; gravity anchor auto-launches after
-five seconds at full charge (5.8 seconds total), if sufficient heat capacity remains.
+the minimum range. Full charge caps the distance. Dash auto-launches after three seconds at full charge
+(3.8 seconds total); gravity anchor auto-launches after five seconds (5.8 seconds total).
+Both require the usual activation resources.
 While charging dash or gravity anchor, movement and residual drift stop
 immediately; aiming remains available. Moving resumes after cancellation or
 anchor launch, or follows the committed dash on dash release. The instant wave
@@ -45,9 +46,11 @@ automatically on return.
 
 ## Default dash
 
-- Range: 120–400 px, linearly interpolated by charge.
-- Speed: 900 px/s. Full-charge travel lasts about 0.44 seconds.
-- Cost: 2 energy on release.
+- Range: 150–500 px, linearly interpolated by charge.
+- Speed: 900 px/s. Full-charge travel lasts about 0.56 seconds.
+- Cost: 2 energy on successful release or timeout.
+- The tucked artwork, glow and charged blades shake progressively during the hold.
+  The shake is visual only and resets on activation or cancellation.
 - Shield retracts during charge and dash; it returns on completion or
   cancellation if configured and not otherwise disabled.
 - Travel direction is fixed on release; the ship can continue to aim.

@@ -15,6 +15,7 @@ const PIXEL_BLUE: Color = Color8(0, 115, 255)
 const START_ALPHA: float = 0.94
 
 var emitting: bool = false
+var free_after_burst: bool = false
 var blocked_ranges: Array[Vector2] = []
 var pixels: Array[Pixel] = []
 var _previous_origin: Vector2
@@ -45,10 +46,12 @@ func pixel_color(age: float) -> Color:
 	var alpha: float = START_ALPHA * (1.0 - progress)
 	return Color(PIXEL_BLUE.r, PIXEL_BLUE.g, PIXEL_BLUE.b, alpha)
 
-## Advance the particle simulation by elapsed seconds and request redraw.
+## Advance and redraw pixels; detached one-shot impacts free themselves when the burst fades.
 func _process(delta: float) -> void:
 	advance(delta)
 	queue_redraw()
+	if free_after_burst and pixels.is_empty():
+		queue_free()
 
 ## Age and move particles, remove expired ones, and update emission along projectile motion; ignore nonpositive elapsed time.
 func advance(delta: float) -> void:
@@ -90,7 +93,7 @@ func _spawn_pixel(origin: Vector2, age: float) -> void:
 	pixel.size = 3.0 * randf_range(0.95, 1.45)
 	pixels.append(pixel)
 
-## Emit a small burst of the existing pixel palette at an absorbed wave section's world position.
+## Emit five fading blue pixels at the impact world position; enable processing for one-shot bursts.
 func burst(impact: Vector2) -> void:
 	for index: int in 5:
 		var pixel: Pixel = Pixel.new()
@@ -98,6 +101,7 @@ func burst(impact: Vector2) -> void:
 		pixel.velocity = Vector2.from_angle(randf() * TAU) * randf_range(24.0, 70.0)
 		pixel.size = randf_range(2.5, 4.0)
 		pixels.append(pixel)
+	set_process(true)
 	queue_redraw()
 
 

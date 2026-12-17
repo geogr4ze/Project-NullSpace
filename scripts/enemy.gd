@@ -665,12 +665,15 @@ func _on_body_entered(body: Node2D) -> void:
 # Both the tank hull and shield area report here. One shared entry point
 # prevents callback ordering from changing the result of a projectile hit.
 # Player bullets also use this for high-speed swept collision checks.
-## Route a valid incoming projectile to the tank shield or hull; register each hit only once.
-func intercept_projectile(projectile: PlayerProjectileScript) -> void:
+## Route a valid projectile to shield or hull; optional world impact comes from a swept ray.
+## A body overlap without a swept contact uses the projectile's current world position.
+func intercept_projectile(
+		projectile: PlayerProjectileScript, impact: Vector2 = Vector2.INF
+	) -> void:
 	if !alive or !is_instance_valid(projectile) or projectile.is_queued_for_deletion():
 		return
 	if is_tank_shield_active():
-		_absorb_shield_hit(projectile)
+		_absorb_shield_hit(projectile, impact)
 	elif projectile.register_hit(self):
 		_take_damage(projectile.damage)
 
@@ -681,15 +684,18 @@ func receive_dash_blade_hit(amount: int) -> void:
 		return
 	_take_damage(amount)
 
-## Consume the registered projectile hit; only the large laser decreases shield HP, while other modes are absorbed.
-func _absorb_shield_hit(bullet: PlayerProjectileScript) -> void:
+## Consume a unique shield hit; laser damages shield HP, regular bullets emit impact pixels,
+## and each intersecting wave strip is removed by the wave's own collision routine.
+func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void:
 	if not is_tank_shield_active() or not bullet.register_hit(self):
 		return
 	if bullet.weapon_mode == Modecontrol.MODE2:
 		# Only the large laser reduces shield HP.
 		tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
-	elif bullet.weapon_mode != Modecontrol.MODE1:
-		# Regular shots are consumed; a wave handles absorption per visible strip.
+	elif bullet.weapon_mode == Modecontrol.DEFAULT:
+		# The registered hit may already have queued the regular shot for deletion.
+		# Spawn independently so the impact fades after the bullet disappears.
+		bullet.spawn_shield_impact(bullet.global_position if impact == Vector2.INF else impact)
 		bullet.queue_free()
 	if shield_flash != null and shield_flash.is_valid():
 		shield_flash.kill()

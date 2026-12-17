@@ -26,7 +26,7 @@ blocked while firing, charging a secondary, dashing or playing the shield animat
 locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
 
 Default mode: right-click once, then hold left-click to retract the shield and
-charge a dash; release to travel 120–400 px toward the crosshair at 900 px/s. The shield
+charge a dash; release to travel 150–500 px toward the crosshair at 900 px/s. The shield
 returns after the burst; the original cost of 2 energy and 3-second cooldown
 remain. Wave mode uses an immediate 325 px repulsion/stun pulse on right-click,
 with quadratic distance-based enemy stun (3 s at center, 1 s at edge) and no direct damage. Laser mode
@@ -99,7 +99,9 @@ preview lifecycle, gravity attraction and wave repulsion.
    flare as charge grows, reaching roughly one third of the original ship's visible area
    combined at full charge.
    Blades strike only while dashing; tank shields block them. The original ship
-   appearance returns on completion or cancellation.
+   appearance returns on completion or cancellation. Hold full dash charge for three
+   seconds and verify automatic maximum-range activation; shake must not move the
+   ship collision or aiming origin.
    In wave mode, right-click during primary fire to verify immediate repulsion,
    stun, yellow sparks, shield/field retraction and eased turn recovery.
    In laser mode, verify the charged

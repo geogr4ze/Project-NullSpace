@@ -320,11 +320,22 @@ func _physics_process(_delta: float) -> void:
 		if target != null and target.has_method("intercept_projectile") and (
 			target.is_in_group("enemy_tanks")
 		):
-			target.call("intercept_projectile", self)
+			target.call("intercept_projectile", self, contact["position"])
 			if is_queued_for_deletion():
 				break
 		excluded.append(hit_area.get_rid())
 	previous_position = current_position
+
+## Spawn the same world-space pixel burst as wave absorption for a regular shield impact.
+## The detached effect is parented to the gameplay scene so it outlives the consumed projectile.
+func spawn_shield_impact(impact: Vector2) -> void:
+	if weapon_mode != Modecontrol.DEFAULT or not is_inside_tree():
+		return
+	var effect: WavePixelTrail = WavePixelTrail.new()
+	effect.free_after_burst = true
+	get_parent().add_child(effect)
+	effect.burst(impact)
+
 
 ## Record a unique target hit and consume one pierce; return false for repeated targets, exhausted pierce or a queued projectile.
 func register_hit(target: Node2D) -> bool:
