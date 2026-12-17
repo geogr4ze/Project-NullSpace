@@ -22,7 +22,8 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - The tank also checks the swept centerline of fast projectiles between physics ticks, including the outer shield sensor (layer 10) and the hull (layer 2), in addition to body-entered events. Test high laser speed and default hits while the tank is moving. Wave uses swept strip collision derived from its visible crest; test partial and full absorption, angles, and enemies behind the gap.
 - Multiple bullets hitting an enemy on the same physics tick must not award money/score/kill count more than once.
 - Enemies stop at zero HP. Player shield and HP do not become negative. Player death pauses the scene exactly once.
-- Enemy railgun bullets disappear after hitting the player once.
+- Enemy railgun bullets disappear after hitting the player once; their short purple wake fades
+  independently. Check the violet muzzle flash and single backward recoil on each shot.
 - Mines can be destroyed with projectiles; an explosion damages the player at most once; explosions finish and despawn.
 - Check that health bars appear on hits, hold for about five seconds, then fade smoothly.
 - Support-area healing must not hang the game when the target is already at full health.

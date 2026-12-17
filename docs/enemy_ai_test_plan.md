@@ -10,7 +10,7 @@ This feature branch starts from current `main`; it does not depend on older refa
 | Speed | Steers toward predicted interception normally; when at least five are visible, divides into two balanced flanks, stages at opposite vertical screen edges, then converges toward the player for a synchronized pincer; tank cover and projectile-based dodge rules still apply |
 | Support | Prioritizes damaged allies (including other supports) inside 420 px search radius, follows them from a safer side; otherwise orbits at 290–425 px |
 | Tank | Keeps advancing on the player, while biasing its route to defend an assigned nearby support (one-to-one protection) |
-| Railgun | Tries to stay 340–535 px away, strafes within that band, leads shots using estimated flight time |
+| Railgun | Enters the arena, maintains a 650 px minimum range, retreats within bounds, leads shots using estimated flight time |
 | Mine ship | Tries to stay 275–435 px away, strafes, and deploys mines toward the player's predicted path with small random spread |
 
 All enemy ships now use the player's velocity interpolation (response 1.5/s):
@@ -39,6 +39,27 @@ immediately cancels self-propelled movement; external forces remain separate.
 - Ships use one of five stable formation lanes, 135 px behind their tank. A 0.5-second commitment prevents switching between valid tanks too rapidly, and a 0.5-second reacquisition delay prevents oscillation after cover is lost. **Neither delay overrides the closer-to-player rule**.
 - Small repulsion keeps enemies from occupying exactly the same position. Enemy spacing is sampled only when their AI decision updates.
 - If no valid tank is in front, each enemy immediately uses its own role's movement logic.
+
+## Railgunner firing polish
+
+- Entry/ordinary movement cap: 88 px/s (previously 110); retreat and dodge cap: 152 px/s
+  (previously 190). Target selection, predictive aim, warning timing and firing cadence are unchanged.
+- Each successful shot applies a 150 px/s backwards velocity impulse opposite its actual direction.
+  Normal gliding absorbs the impulse and existing arena bounds still apply. Aim never snaps.
+- A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.
+  The flash originates at the muzzle and matches the projectile's actual firing direction.
+- The original projectile sprite and collision capsule remain unchanged; a restrained purple glow
+  pulses behind it and a 0.14-second pixel wake fades in world space. When the projectile hits,
+  the remaining wake fades independently. Speed and damage are unchanged.
+- Stunned, dead and not-yet-entered Railgunners produce neither shots, flash nor recoil.
+
+Run the dedicated integration coverage:
+
+```sh
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/railgunner_effects_test.gd
+```
+
+Manually check the effect during actual shots and at different display frame rates.
 
 ## Automated geometry tests
 

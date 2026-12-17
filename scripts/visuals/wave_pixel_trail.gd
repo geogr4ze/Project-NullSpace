@@ -13,6 +13,7 @@ class Pixel:
 @export var emission_rect_extents: Vector2 = Vector2(92.0, 26.0)
 const PIXEL_BLUE: Color = Color8(0, 115, 255)
 const START_ALPHA: float = 0.94
+@export var pixel_tint: Color = PIXEL_BLUE
 
 var emitting: bool = false
 var free_after_burst: bool = false
@@ -38,13 +39,13 @@ func start_emitting() -> void:
 	set_process(true)
 	queue_redraw()
 
-## Return the fixed blue palette color with opacity decreasing linearly from START_ALPHA to zero over the particle lifetime; age is in seconds.
+## Return the configured palette tint with opacity decreasing linearly to zero; age is in seconds.
 func pixel_color(age: float) -> Color:
 	# Calculate opacity directly; no imported Gradient resource can reverse
-	# the fade or reorder the color stops. Preserve the original blue RGB.
+	# the fade or reorder the color stops. Preserve the configured RGB tint.
 	var progress: float = clampf(age / lifetime, 0.0, 1.0)
 	var alpha: float = START_ALPHA * (1.0 - progress)
-	return Color(PIXEL_BLUE.r, PIXEL_BLUE.g, PIXEL_BLUE.b, alpha)
+	return Color(pixel_tint.r, pixel_tint.g, pixel_tint.b, alpha)
 
 ## Advance and redraw pixels; detached one-shot impacts free themselves when the burst fades.
 func _process(delta: float) -> void:

@@ -7,6 +7,7 @@ const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
+const RailgunMuzzleFlash = preload("res://scripts/visuals/railgun_muzzle_flash.gd")
 
 var bullet_scene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
 var mine_scene: PackedScene = preload("res://scenes/enemy_mine.tscn")
@@ -51,8 +52,10 @@ const SPEED_TURN_MULTIPLIER: float = 1.25
 const TANK_PURSUIT_WEIGHT: float = 0.70
 const TANK_SCREENING_DISTANCE: float = 150.0
 const RAILGUN_MIN_RANGE: float = 650.0
-const RAILGUN_ENTRY_SPEED: float = 110.0
-const RAILGUN_RETREAT_SPEED: float = 190.0
+# Reduce the original 110/190 px/s movement caps by 20%, including evasive steering.
+const RAILGUN_ENTRY_SPEED: float = 88.0
+const RAILGUN_RETREAT_SPEED: float = 152.0
+const RAILGUN_RECOIL_SPEED: float = 150.0
 const RAILGUN_SCREEN_MARGIN: float = 155.0
 var railgun_entered: bool = false
 var railgun_margin: float = RAILGUN_SCREEN_MARGIN
@@ -776,6 +779,7 @@ func _cancel_mine_attack() -> void:
 	_finish_mine_attack()
 
 ## Fire at the predicted player position only when alive, unstunned and inside the arena.
+## A spawned shot applies one opposite-direction recoil impulse and a short cosmetic muzzle flash.
 func _on_shoot_timer_timeout() -> void:
 	if not alive or is_stunned() or not railgun_entered or not is_instance_valid(player):
 		return
@@ -792,6 +796,11 @@ func _on_shoot_timer_timeout() -> void:
 	var velocity_bullet: Vector2 = Vector2(0, RGbullet_speed)
 	bullet.linear_velocity = velocity_bullet.rotated(direction)
 	Signalbus.shot_RG.emit(bullet)
+	if bullet.is_inside_tree():
+		motion_velocity -= bullet.linear_velocity.normalized() * RAILGUN_RECOIL_SPEED
+		var flash: RailgunMuzzleFlash = RailgunMuzzleFlash.new()
+		get_parent().add_child(flash)
+		flash.start_at(railgun_muzzle.global_position, direction)
 
 ## Route player projectiles entering the tank shield to the shared interception handler.
 func _on_tank_shield_body_entered(body: Node2D) -> void:
