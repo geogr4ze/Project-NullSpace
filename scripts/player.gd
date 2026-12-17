@@ -356,7 +356,7 @@ func _begin_secondary() -> void:
 		return
 	match Modecontrol.mode:
 		Modecontrol.DEFAULT:
-			if dash_cooldown or energy < 2:
+			if dash_cooldown or energy < Secondary.DASH_ENERGY_COST:
 				return
 			secondary_mode = Modecontrol.DEFAULT
 			secondary_charging = true
@@ -369,17 +369,38 @@ func _begin_secondary() -> void:
 		Modecontrol.MODE2:
 			if m2_kill or gravity_cooldown > 0.0 or is_instance_valid(gravity_anchor):
 				return
+			if not _can_afford_secondary(Secondary.ANCHOR_ENERGY_COST):
+				return
 			secondary_mode = Modecontrol.MODE2
 			secondary_charging = true
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
 			_shield_deact()
 
-## Activate one wave-mode pulse if ready; leaves primary firing and movement unchanged.
-## Returns false without creating an effect or changing cooldown when unavailable.
+## Check available energy without spending it; signal the existing HUD warning if insufficient.
+## Requires a nonnegative ability cost; returns true only when that cost is affordable.
+func _can_afford_secondary(cost: int) -> bool:
+	if energy < cost:
+		Signalbus.energy_low.emit()
+		return false
+	return true
+
+
+## Deduct a validated secondary activation cost and notify the HUD (not the pickup signal).
+## Requires sufficient energy and a nonnegative cost; only call on committed activations.
+func _spend_secondary_energy(cost: int) -> void:
+	energy -= cost
+	Signalbus.secondary_energy_spent.emit()
+
+
+## Activate one wave-mode pulse if ready and affordable; leave primary fire and movement unchanged.
+## Returns false without spending energy, creating an effect or starting cooldown when unavailable.
 func _try_repulsion_pulse() -> bool:
 	if death or Modecontrol.mode != Modecontrol.MODE1 or pulse_cooldown > 0.0 or dashing:
 		return false
+	if not _can_afford_secondary(Secondary.PULSE_ENERGY_COST):
+		return false
+	_spend_secondary_energy(Secondary.PULSE_ENERGY_COST)
 	pulse_cooldown = Secondary.PULSE_COOLDOWN
 	var pulse: RepulsionPulse = RepulsionPulse.new()
 	pulse.configure(global_position)
@@ -499,13 +520,14 @@ func _reset_charge_shake() -> void:
 ## Start a cursor-directed dash with the tucked ship form, charged range and optional blade damage.
 ## Returns false without consuming energy if unavailable; blades do not gate mobility.
 func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
-	if death or Modecontrol.mode != Modecontrol.DEFAULT or dashing or dash_cooldown or energy < 2:
+	if (death or Modecontrol.mode != Modecontrol.DEFAULT or dashing or dash_cooldown
+			or energy < Secondary.DASH_ENERGY_COST):
 		return false
 	dash_direction = Secondary.aim_direction(global_position, cursor_position, global_rotation)
 	var distance: float = Secondary.charge_distance(
 		fraction, Secondary.DASH_MIN_DISTANCE, Secondary.DASH_MAX_DISTANCE
 	)
-	energy -= 2
+	_spend_secondary_energy(Secondary.DASH_ENERGY_COST)
 	dashing = true
 	dash_cooldown = true
 	dash_time_remaining = distance / DASH_SPEED
@@ -543,16 +565,20 @@ func _move_dash(delta: float) -> void:
 			_shield_act()
 
 ## Launch one non-damaging gravity anchor toward the charged destination; reject unavailable launches.
-## Reject insufficient heat capacity or lockout without costs; successful throws add heat and recoil.
+## Reject insufficient energy, heat capacity or lockout without costs.
+## Successful throws consume energy once and add heat and recoil.
 func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 	if death or Modecontrol.mode != Modecontrol.MODE2 or gravity_cooldown > 0.0 or m2_kill:
 		return false
 	if is_instance_valid(gravity_anchor):
 		return false
+	if not _can_afford_secondary(Secondary.ANCHOR_ENERGY_COST):
+		return false
 	var heat_cost: float = maxoverheat * Secondary.ANCHOR_HEAT_FRACTION
 	var new_heat: float = laser_heat + heat_cost
 	if new_heat > maxoverheat and not is_equal_approx(new_heat, maxoverheat):
 		return false
+	_spend_secondary_energy(Secondary.ANCHOR_ENERGY_COST)
 	var target: Vector2 = secondary_destination(cursor_position, fraction, Modecontrol.MODE2)
 	var launch_direction: Vector2 = charge_ball.global_position.direction_to(target)
 	if launch_direction.is_zero_approx():

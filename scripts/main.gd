@@ -38,7 +38,7 @@ func _ready():
 	Signalbus.game_over.connect(_on_game_over)
 	Signalbus.shop_money_changed.connect(_refresh_money)
 	_refresh_money()
-	Signalbus.dash.connect(_on_dash)
+	Signalbus.secondary_energy_spent.connect(_on_energy)
 	Modecontrol.mode_changed.connect(_change_bp)
 	if Wavecontrol.test_enable and not Wavecontrol.finished:
 		# Autoloads initialize before the start screen. Start test enemies
@@ -81,7 +81,7 @@ func _on_money(reward_amount: int) -> void:
 func _refresh_money() -> void:
 	hud.update_money(Shopcontrol.shopmoney)
 
-## Refresh the HUD energy count after a pickup.
+## Refresh the HUD energy count after a pickup or successful secondary activation.
 func _on_energy() -> void:
 	hud.update_energy(ship.energy)
 
@@ -102,10 +102,6 @@ func _on_RGshot(bulletRG: RigidBody2D) -> void:
 ## Add a prepared enemy mine to the main scene.
 func _on_mine_dispense(mine: RigidBody2D) -> void:
 	add_child(mine)
-
-## Refresh the HUD energy display after dashing.
-func _on_dash() -> void:
-	hud.update_energy(ship.energy)
 
 ## Instantiate and configure the player projectile for the current mode, update energy HUD and apply weapon-specific direction and motion.
 func _on_shot() -> void:
