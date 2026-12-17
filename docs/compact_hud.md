@@ -1,11 +1,13 @@
 # Compact player HUD
 
-- Fixed top-left compact line-art status display with dark metallic frames,
+- Fixed top-left compact pixel-art status display with dark metallic frames,
   green hull, blue shield, and amber heat. Icons replace normal word labels.
 - Health is 342 px wide; shield is 286 px and heat 246 px (another approximately 40% larger).
-  30 px antialiased line-art icons and larger outlined numeric values replace the coarse masks.
-  Values display current /
-  maximum hull and shield, and percentage heat. An unconfigured shield reads zero.
+  30 px icons retain the line-art silhouettes on a fine 18-by-18 binary pixel grid.
+  Live values use the existing Space Grotesk font at weight 700, bright white text,
+  a 4 px dark outline and a translucent dark backing local to the text. Values
+  display current / maximum hull and shield, and percentage heat. An unconfigured
+  shield reads zero.
 - The heat bar appears for weapon 3 or while residual heat is positive.
   Over 0.30 seconds, the energy, money and score counters slide down 42 pixels,
   the thermometer fades in, and the heat gauge expands horizontally. The reverse
@@ -23,7 +25,7 @@
   and regain opacity smoothly. Wave messages retain their own timed fade; existing
   control tabs retain their independent proximity fades. Crosshair visuals are untouched.
 - Shop, play/pause and autoplay have 70 px dark metallic buttons with matching
-  smooth line-art icons, hover accents and their existing press animations.
+  fine pixel-art icons, hover accents and their existing press animations.
   Play and autoplay retain the bottom-left dock. Shop is below the counters and
   synchronizes its vertical position with their animated movement while its
   original horizontal hover/retraction animates independently. Any wave start
@@ -36,7 +38,8 @@
 ## Verification
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`
-to check the real scene, size, counter positions, cooling, animation reversal,
+to check the real scene, distinct binary glyph masks, bold bar text configuration,
+value fit, size, counter positions, cooling, animation reversal,
 real damage and regeneration callbacks, broken shield glyph, opacity, themed button
 size/hover/input, shop opening, hidden heat layout and actual round-start retraction.
 Manually verify full-size visual readability, style, heat expansion/retraction,

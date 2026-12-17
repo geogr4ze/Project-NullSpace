@@ -11,6 +11,10 @@ const COUNTER_ORIGIN_Y: float = 97.0
 const COUNTER_SPACING: float = 41.0
 const SHOP_GAP: float = 12.0
 const COUNTER_FONT_SIZE: int = 31
+const BAR_NUMBER_WEIGHT: int = 700
+const BAR_NUMBER_OUTLINE: int = 4
+const BAR_NUMBER_COLOR := Color.WHITE
+const BAR_NUMBER_BACKDROP := Color(0.03, 0.035, 0.045, 0.58)
 const ICON_ORIGIN_X: float = 20.0
 const BAR_ORIGIN_X: float = 59.0
 const ICON_SIZE: float = 30.0
@@ -98,6 +102,7 @@ var counters: Array[Label] = []
 var wave_label: Label
 var tabs: Array[Control] = []
 var transition: float = 0.0
+var bar_font := FontVariation.new()
 var health_display := VitalDisplay.new()
 var shield_display := VitalDisplay.new()
 var row_opacity: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
@@ -108,6 +113,10 @@ func configure(
 		ship: PlayerShip, labels: Array[Label], wave: Label, controls: Array[Control]
 	) -> void:
 	player = ship
+	bar_font.base_font = FONT
+	bar_font.variation_opentype = {
+		TextServerManager.get_primary_interface().name_to_tag("wght"): BAR_NUMBER_WEIGHT
+	}
 	counters = labels
 	wave_label = wave
 	tabs = controls
@@ -232,7 +241,7 @@ func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: Stri
 		display.trail_fraction, loss_tint)
 
 ## Draw a gauge with independent width, solid fill and optional trailing damage segment.
-## Draw the live numeric value over the fills using a dark outline for contrast.
+## Draw bold live values over a small darkened backing for contrast on any fill.
 func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		width_fraction: float, opacity: float, trail_fraction: float = 0.0,
 		loss_tint: Color = Color.TRANSPARENT) -> void:
@@ -256,17 +265,23 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		if solid_width > 2.0:
 			draw_rect(Rect2(fill.position, Vector2(solid_width, 4)), _alpha(tint, opacity))
 	var font_size: int = 25 if index == 0 else 22
-	var text_width: float = FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
+	var text_width: float = bar_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		font_size).x
-	if text_width + 9.0 <= dimensions.x:
+	if text_width + 14.0 <= track.size.x:
+		# Preserve the coloured fill at the edges and top highlight, darkening only
+		# underneath the numbers so damage and regeneration remain readable.
+		var backing := Rect2(Vector2(bounds.get_center().x - text_width / 2.0 - 7.0,
+			track.position.y + 4.0), Vector2(text_width + 14.0, track.size.y - 4.0))
+		draw_rect(backing, _alpha(BAR_NUMBER_BACKDROP, opacity))
 		var baseline := Vector2(bounds.get_center().x - text_width / 2.0,
-			bounds.get_center().y + (FONT.get_ascent(font_size) - FONT.get_descent(font_size)) / 2)
-		draw_string_outline(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
-			-1, font_size, 3, _alpha(INK, opacity))
-		draw_string(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
-			-1, font_size, _alpha(TEXT, opacity))
+			bounds.get_center().y + (bar_font.get_ascent(font_size)
+				- bar_font.get_descent(font_size)) / 2.0)
+		draw_string_outline(bar_font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
+			-1, font_size, BAR_NUMBER_OUTLINE, _alpha(INK, opacity))
+		draw_string(bar_font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
+			-1, font_size, _alpha(BAR_NUMBER_COLOR, opacity))
 
-## Draw a smooth line-art icon in the status colour at the specified screen-space origin.
+## Draw a fine pixel-art icon in the status colour at the specified screen-space origin.
 func _draw_icon(index: int, origin: Vector2, tint: Color, opacity: float) -> void:
 	Glyphs.draw_icon(self, index, origin, ICON_SIZE, _alpha(tint, opacity))
 

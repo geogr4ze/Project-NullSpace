@@ -112,7 +112,7 @@ func _set_button_enabled(button: Button, enabled: bool) -> void:
 	button.mouse_filter = Control.MOUSE_FILTER_STOP if enabled else Control.MOUSE_FILTER_IGNORE
 	_refresh_button_glyph(button)
 
-## Draw the shared antialiased glyph above the button's metallic stylebox.
+## Draw the shared fine pixel-art glyph above the button's metallic stylebox.
 ## The child Node2D is visual only and does not alter the Button's input or signals.
 func _draw_button_glyph(button: Button, glyph: Node2D) -> void:
 	var kind: int = Glyphs.Kind.SHOP

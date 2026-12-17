@@ -3,6 +3,7 @@ extends Node
 const StatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 const Player = preload("res://scripts/player.gd")
 const ButtonControls = preload("res://scripts/buttonnodes.gd")
+const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 var failures: int = 0
 
 ## Defer the HUD test until normal autoload initialization.
@@ -23,6 +24,7 @@ func _run() -> void:
 	var ui = main.get_node("UI")
 	var status: StatusHUD = ui.status_hud
 	status.set_process(false)
+	_test_style(status)
 	var base: float = ui.get_node("EnergyCount").position.y
 	_check(status.BAR_SIZES[0].x >= 340 and status.BAR_SIZES[0].y >= 37
 		and status.BAR_SIZES[1].x >= 285 and status.BAR_SIZES[2].x >= 245
@@ -81,6 +83,34 @@ func _run() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
 	get_tree().quit(1 if failures else 0)
+
+## Verify each HUD/button glyph has a distinct binary pixel mask and that the bolder
+## bar font fits the existing tracks. The supplied HUD must already be configured.
+func _test_style(status: StatusHUD) -> void:
+	var seen: Dictionary = {}
+	for kind: int in Glyphs.Kind.values():
+		var mask: PackedByteArray = Glyphs.icon_mask(kind)
+		var encoded: String = mask.hex_encode()
+		_check(mask.size() == 18 * 18 and mask.count(1) > 0
+			and mask.count(0) > 0 and mask.count(0) + mask.count(1) == mask.size(),
+			"Glyph %d uses a nonempty fine binary pixel mask" % kind)
+		_check(not seen.has(encoded), "Glyph %d has a distinct silhouette" % kind)
+		seen[encoded] = true
+		_check(mask == Glyphs.icon_mask(kind), "Glyph %d retains its cached mask" % kind)
+	var weight_tag: int = TextServerManager.get_primary_interface().name_to_tag("wght")
+	_check(status.bar_font.base_font == status.FONT
+		and status.bar_font.variation_opentype.get(weight_tag, 0) == 700,
+		"Bar values use the bold weight of the existing HUD font")
+	_check(status.BAR_NUMBER_COLOR == Color.WHITE and status.BAR_NUMBER_OUTLINE >= 4
+		and status.BAR_NUMBER_BACKDROP.a > 0.0,
+		"Numbers retain white text, a dark outline and a contrasting backing")
+	var examples: Array[String] = ["50 / 50", "25 / 25", "100%"]
+	for index: int in examples.size():
+		var font_size: int = 25 if index == 0 else 22
+		var width: float = status.bar_font.get_string_size(
+			examples[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		_check(width + 24.0 <= status.BAR_SIZES[index].x,
+			"Bold value fits the unchanged gauge dimensions")
 
 ## Verify positive heat retains the expanded HUD in either other mode until cooling reaches zero.
 func _test_retained_heat(player: Player, status: StatusHUD, base: float, energy: Label) -> void:
