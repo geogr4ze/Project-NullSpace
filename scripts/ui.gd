@@ -14,6 +14,7 @@ var energy_warning_tween: Tween
 func _ready() -> void:
 	status_hud = PlayerStatusHUD.new()
 	add_child(status_hud)
+	status_hud.shop_row_changed.connect($Buttons.set_shop_row_y)
 	status_hud.configure(
 		player, [$EnergyCount, $MoneyCount, $ScoreCount], wave_label,
 		[$Buttons/Play_PauseTab, $Buttons/AutoPlayTab, $Buttons/ShopTab]

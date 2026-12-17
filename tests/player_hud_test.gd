@@ -2,6 +2,7 @@ extends Node
 
 const StatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 const Player = preload("res://scripts/player.gd")
+const ButtonControls = preload("res://scripts/buttonnodes.gd")
 var failures: int = 0
 
 ## Defer the HUD test until normal autoload initialization.
@@ -23,9 +24,9 @@ func _run() -> void:
 	var status: StatusHUD = ui.status_hud
 	status.set_process(false)
 	var base: float = ui.get_node("EnergyCount").position.y
-	_check(status.BAR_SIZES[0].x >= 240 and status.BAR_SIZES[0].y >= 26
-		and status.BAR_SIZES[1].x >= 200 and status.BAR_SIZES[2].x >= 175
-		and status.ICON_PIXEL_SIZE == 3.0 and status.COUNTER_FONT_SIZE >= 22,
+	_check(status.BAR_SIZES[0].x >= 340 and status.BAR_SIZES[0].y >= 37
+		and status.BAR_SIZES[1].x >= 285 and status.BAR_SIZES[2].x >= 245
+		and status.ICON_SIZE >= 29 and status.COUNTER_FONT_SIZE >= 30,
 		"All compact HUD rows, icons and values are visibly enlarged")
 	_check(status.BAR_SIZES[0].x > status.BAR_SIZES[1].x
 		and status.BAR_SIZES[1].x > status.BAR_SIZES[2].x,
@@ -74,7 +75,9 @@ func _run() -> void:
 	ui.update_energy_low(2)
 	_check(ui.get_node("EnergyCount").text.contains("Not enough energy"),
 		"Insufficient energy warning is preserved")
+	await _test_button_layout(main, player, status)
 	main.free()
+	Wavecontrol.reset_run()
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
 	get_tree().quit(1 if failures else 0)
@@ -192,6 +195,100 @@ func _test_vitals(player: Player, status: StatusHUD) -> void:
 	_check(is_equal_approx(status.health_display.trail_fraction,
 		status.health_display.fill_fraction) and is_zero_approx(status.health_display.flash_strength()),
 		"Capacity upgrades reset the visual fraction without a false damage flash")
+
+## Exercise action control styling and real wave lifecycle while the heat layout changes.
+## Advance independent slide tweens deterministically without relying on frame rate.
+func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> void:
+	var ui = main.get_node("UI")
+	var buttons: ButtonControls = ui.get_node("Buttons")
+	var shop_tab: Control = buttons.get_node("ShopTab")
+	var shop_button: Button = shop_tab.get_node("Button3")
+	var play_tab: Control = buttons.get_node("Play_PauseTab")
+	var play_button: Button = play_tab.get_node("Button1")
+	var auto_tab: Control = buttons.get_node("AutoPlayTab")
+	var auto_button: Button = auto_tab.get_node("Button2")
+	var score: Label = ui.get_node("ScoreCount")
+	for button: Button in [shop_button, play_button, auto_button]:
+		var style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(button.size == Vector2(70, 70) and is_instance_valid(button.get_node("Glyph"))
+			and style != null and style.border_width_left == 3,
+			"Each 70 px button has the new metallic HUD style and shared glyph")
+	var cool_y: float = shop_tab.position.y
+	var shop_x: float = shop_tab.position.x
+	var bottom_y: float = play_tab.position.y
+	_check(is_equal_approx(cool_y, score.position.y + score.size.y + status.SHOP_GAP),
+		"Shop docks directly below the score counter")
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	status._process(0.3)
+	_check(is_equal_approx(shop_tab.position.y, cool_y + status.COUNTER_SHIFT)
+		and is_equal_approx(play_tab.position.y, bottom_y),
+		"Shop follows the counters; wave controls retain their bottom-left dock")
+	# Hover retains horizontal motion without disturbing the animated row.
+	buttons._on_button_3_mouse_entered()
+	buttons.tab_tweens[shop_tab].custom_step(0.1)
+	_check(is_equal_approx(shop_tab.position.x, shop_x + buttons.HOVER_DISTANCE),
+		"Visible shop hover slides outward")
+	buttons._on_button_3_mouse_exited()
+	buttons.tab_tweens[shop_tab].custom_step(0.1)
+	_check(is_equal_approx(shop_tab.position.x, shop_x), "Shop returns from hover")
+	# Confirm the real button press still opens the shop, not just a visual tab.
+	shop_button.pressed.emit()
+	_check(Shopcontrol.shop_open and get_tree().paused, "The themed shop button opens the shop")
+	var shop: Node = null
+	for child: Node in ui.get_children():
+		if child.has_method("_purchase"):
+			shop = child
+			break
+	_check(is_instance_valid(shop), "Shop scene is still attached")
+	if is_instance_valid(shop):
+		shop.call("_on_button_pressed")
+		await get_tree().create_timer(0.3, true).timeout
+	_check(not Shopcontrol.shop_open and not get_tree().paused,
+		"Shop closes and resumes normal gameplay")
+	# A real external wave start must retract the shop too.
+	Wavecontrol.spawn_enemy()
+	_check(Wavecontrol.wave_active and not buttons.shop_available
+		and shop_button.disabled and shop_button.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"Wave start disables shop input before it retracts")
+	buttons.tab_tweens[shop_tab].custom_step(0.5)
+	var retract_x: float = shop_tab.position.x
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	status._process(0.3)
+	_check(is_equal_approx(shop_tab.position.x, retract_x)
+		and is_equal_approx(shop_tab.position.y, cool_y),
+		"Cooling changes the vertical shop row without restarting horizontal retraction")
+	buttons.tab_tweens[shop_tab].custom_step(0.6)
+	_check(shop_tab.position.x + shop_tab.size.x < 0.0,
+		"Shop retracts fully offscreen during a wave")
+	shop_button.pressed.emit()
+	_check(not Shopcontrol.shop_open, "Retracted shop cannot open during waves")
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	status._process(0.3)
+	_check(shop_tab.position.x + shop_tab.size.x < 0.0
+		and is_equal_approx(shop_tab.position.y, score.position.y + score.size.y + status.SHOP_GAP),
+		"Hidden shop follows the updated counters without reappearing")
+	Wavecontrol.reset_run()
+	Signalbus.wave_complete.emit(1)
+	buttons.tab_tweens[shop_tab].custom_step(1.1)
+	_check(buttons.shop_available and not shop_button.disabled
+		and is_equal_approx(shop_tab.position.x, shop_x)
+		and is_equal_approx(shop_tab.position.y, cool_y + status.COUNTER_SHIFT),
+		"Shop reappears between waves at its latest row")
+	player.global_position = shop_tab.get_global_rect().get_center()
+	status._process(1.0)
+	_check(shop_tab.modulate.a < 0.5 and shop_tab.modulate.a >= status.MIN_OPACITY,
+		"Themed shop button retains independent proximity fading")
+	player.global_position = Vector2(800, 450)
+	status._process(1.0)
+	_check(shop_tab.modulate.a > 0.99, "Shop regains opacity away from the ship")
+	auto_button.pressed.emit()
+	_check(buttons.auto_start and Wavecontrol.wave_active and shop_button.disabled
+		and not play_button.disabled and auto_button.disabled,
+		"Autoplay starts a wave, keeps pause available and retracts shop")
+	play_button.pressed.emit()
+	_check(not buttons.auto_start and shop_button.disabled and play_button.disabled,
+		"Stopping autoplay during a wave does not reveal shop")
+	Wavecontrol.reset_run()
 
 ## Record a failing test condition and print its description.
 func _check(condition: bool, description: String) -> void:

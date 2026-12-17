@@ -1,21 +1,24 @@
 extends Node2D
 
 const PlayerShip = preload("res://scripts/player.gd")
+const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
+
+signal shop_row_changed(row_y: float)
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const TRANSITION_SECONDS: float = 0.30
-const COUNTER_SHIFT: float = 30.0
-const COUNTER_ORIGIN_Y: float = 69.0
-const COUNTER_SPACING: float = 29.0
-const COUNTER_FONT_SIZE: int = 22
-const ICON_ORIGIN_X: float = 14.0
-const BAR_ORIGIN_X: float = 42.0
-const ICON_PIXEL_SIZE: float = 3.0
-const ICON_HEIGHT: float = 6.0 * ICON_PIXEL_SIZE
+const COUNTER_SHIFT: float = 42.0
+const COUNTER_ORIGIN_Y: float = 97.0
+const COUNTER_SPACING: float = 41.0
+const SHOP_GAP: float = 12.0
+const COUNTER_FONT_SIZE: int = 31
+const ICON_ORIGIN_X: float = 20.0
+const BAR_ORIGIN_X: float = 59.0
+const ICON_SIZE: float = 30.0
 const REGEN_SECONDS: float = 0.40
 const DAMAGE_HOLD_SECONDS: float = 0.25
 const DAMAGE_DRAIN_SECONDS: float = 0.40
 const DAMAGE_FLASH_SECONDS: float = 0.18
-const BROKEN_SHIELD_ICON: int = 6
+const BROKEN_SHIELD_ICON: int = Glyphs.Kind.BROKEN_SHIELD
 const MIN_OPACITY: float = 0.36
 const NEAR_DISTANCE: float = 120.0
 const FAR_DISTANCE: float = 240.0
@@ -28,20 +31,11 @@ const INK := Color("#101318")
 const FRAME := Color("#747b86")
 const TRACK := Color("#343943")
 const TEXT := Color("#e9edf3")
-const ICONS: Array[String] = [
-	"0110110/1111111/1111111/0111110/0011100/0001000",
-	"1111111/1000001/1000001/0100010/0010100/0001000",
-	"0011000/0011000/0011000/0011000/0111100/0111100",
-	"0001100/0011000/0111100/0011000/0110000/0100000",
-	"0011100/0100010/1011101/1010101/0100010/0011100",
-	"0111110/1111111/1101011/0011100/0001000/0011100",
-	"1110111/1101111/1100111/0111010/0010100/0000000"
-]
 const COUNTER_COLORS: Array[Color] = [BLUE, Color("#e2bc67"), TEXT]
 const BAR_POSITIONS: Array[Vector2] = [
-	Vector2(BAR_ORIGIN_X, 14), Vector2(BAR_ORIGIN_X, 45), Vector2(BAR_ORIGIN_X, 71)
+	Vector2(BAR_ORIGIN_X, 20), Vector2(BAR_ORIGIN_X, 63), Vector2(BAR_ORIGIN_X, 100)
 ]
-const BAR_SIZES: Array[Vector2] = [Vector2(244, 27), Vector2(204, 21), Vector2(176, 21)]
+const BAR_SIZES: Array[Vector2] = [Vector2(342, 38), Vector2(286, 29), Vector2(246, 29)]
 
 
 # Display-only state shared by hull and shield. Actual game values never change here.
@@ -126,7 +120,7 @@ func configure(
 		label.add_theme_font_size_override("font_size", COUNTER_FONT_SIZE)
 		label.add_theme_color_override("font_color", TEXT)
 		label.add_theme_color_override("font_outline_color", INK)
-		label.add_theme_constant_override("outline_size", 3)
+		label.add_theme_constant_override("outline_size", 4)
 	wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layout_counters()
 
@@ -163,7 +157,8 @@ func _process(delta: float) -> void:
 		tab.modulate.a = _ease_opacity(tab.modulate.a, bounds.abs(), ship_position, delta)
 	queue_redraw()
 
-## Place the three counters below the bars; start sliding before the heat bar unfolds.
+## Place the counters below the bars and publish the matching shop row.
+## The independent shop retraction tween remains horizontal, even as this row moves.
 func _layout_counters() -> void:
 	var offset: float = COUNTER_SHIFT * smoothstep(0.0, 0.60, transition)
 	for index: int in counters.size():
@@ -171,6 +166,9 @@ func _layout_counters() -> void:
 		label.position = Vector2(BAR_ORIGIN_X,
 			COUNTER_ORIGIN_Y + index * COUNTER_SPACING + offset)
 		label.size = label.get_combined_minimum_size()
+	if not counters.is_empty():
+		var score: Label = counters[-1]
+		shop_row_changed.emit(score.position.y + score.size.y + SHOP_GAP)
 
 ## Keep heat visible for Mode 3 or any positive residual heat in another mode.
 func _should_show_heat() -> bool:
@@ -216,13 +214,13 @@ func _draw() -> void:
 			HEAT, width_fraction, row_opacity[2])
 	for index: int in counters.size():
 		var origin := Vector2(ICON_ORIGIN_X,
-			counters[index].position.y + (counters[index].size.y - ICON_HEIGHT) * 0.5)
+			counters[index].position.y + (counters[index].size.y - ICON_SIZE) * 0.5)
 		_draw_icon(index + 3, origin, COUNTER_COLORS[index], row_opacity[index + 3])
 
 ## Return the icon's screen-space origin centered vertically on the specified status bar.
 func _bar_icon_origin(index: int) -> Vector2:
 	return Vector2(ICON_ORIGIN_X,
-		BAR_POSITIONS[index].y + (BAR_SIZES[index].y - ICON_HEIGHT) * 0.5)
+		BAR_POSITIONS[index].y + (BAR_SIZES[index].y - ICON_SIZE) * 0.5)
 
 ## Draw a vital row and its damage flash, using live numbers and display-only fill fractions.
 func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: String,
@@ -239,12 +237,12 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		width_fraction: float, opacity: float, trail_fraction: float = 0.0,
 		loss_tint: Color = Color.TRANSPARENT) -> void:
 	var dimensions := Vector2(BAR_SIZES[index].x * width_fraction, BAR_SIZES[index].y)
-	if dimensions.x < 7.0:
+	if dimensions.x < 9.0:
 		return
 	var bounds := Rect2(BAR_POSITIONS[index], dimensions)
 	draw_rect(bounds, _alpha(INK, opacity))
-	draw_rect(bounds.grow(-1.0), _alpha(FRAME, opacity))
-	var track: Rect2 = bounds.grow(-3.0)
+	draw_rect(bounds.grow(-2.0), _alpha(FRAME, opacity))
+	var track: Rect2 = bounds.grow(-4.0)
 	draw_rect(track, _alpha(TRACK, opacity))
 	var solid_width: float = track.size.x * clampf(fraction, 0.0, 1.0)
 	var trail_width: float = track.size.x * clampf(trail_fraction, 0.0, 1.0)
@@ -256,26 +254,21 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		var fill := Rect2(track.position, Vector2(solid_width, track.size.y))
 		draw_rect(fill, _alpha(tint.darkened(0.28), opacity))
 		if solid_width > 2.0:
-			draw_rect(Rect2(fill.position, Vector2(solid_width, 3)), _alpha(tint, opacity))
-	var font_size: int = 18 if index == 0 else 16
+			draw_rect(Rect2(fill.position, Vector2(solid_width, 4)), _alpha(tint, opacity))
+	var font_size: int = 25 if index == 0 else 22
 	var text_width: float = FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		font_size).x
 	if text_width + 9.0 <= dimensions.x:
 		var baseline := Vector2(bounds.get_center().x - text_width / 2.0,
 			bounds.get_center().y + (FONT.get_ascent(font_size) - FONT.get_descent(font_size)) / 2)
 		draw_string_outline(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
-			-1, font_size, 2, _alpha(INK, opacity))
+			-1, font_size, 3, _alpha(INK, opacity))
 		draw_string(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
 			-1, font_size, _alpha(TEXT, opacity))
 
-## Draw a pixel-mask icon in the status colour at the supplied screen-space origin.
+## Draw a smooth line-art icon in the status colour at the specified screen-space origin.
 func _draw_icon(index: int, origin: Vector2, tint: Color, opacity: float) -> void:
-	var rows: PackedStringArray = ICONS[index].split("/")
-	for y: int in rows.size():
-		for x: int in rows[y].length():
-			if rows[y][x] == "1":
-				draw_rect(Rect2(origin + Vector2(x, y) * ICON_PIXEL_SIZE,
-					Vector2.ONE * ICON_PIXEL_SIZE), _alpha(tint, opacity))
+	Glyphs.draw_icon(self, index, origin, ICON_SIZE, _alpha(tint, opacity))
 
 ## Return a copy of a color with its alpha multiplied by the supplied opacity.
 static func _alpha(color: Color, opacity: float) -> Color:

@@ -1,12 +1,13 @@
 # Compact player HUD
 
-- Fixed top-left compact pixel-style status display with dark metallic frames,
+- Fixed top-left compact line-art status display with dark metallic frames,
   green hull, blue shield, and amber heat. Icons replace normal word labels.
-- Health is 244 px wide; shield is 204 px and heat 176 px (approximately 40% larger).
-  Icons use 3 px blocks, and numeric values have a high-contrast dark outline. Values display current /
+- Health is 342 px wide; shield is 286 px and heat 246 px (another approximately 40% larger).
+  30 px antialiased line-art icons and larger outlined numeric values replace the coarse masks.
+  Values display current /
   maximum hull and shield, and percentage heat. An unconfigured shield reads zero.
 - The heat bar appears for weapon 3 or while residual heat is positive.
-  Over 0.30 seconds, the energy, money and score counters slide down 30 pixels,
+  Over 0.30 seconds, the energy, money and score counters slide down 42 pixels,
   the thermometer fades in, and the heat gauge expands horizontally. The reverse
   animation starts only outside weapon 3 once heat reaches zero, including
   halfway through an interrupted animation. Health and shield do not move.
@@ -20,7 +21,14 @@
   These animations never alter healing, shield regeneration or damage mechanics.
 - HUD rows fade separately near the ship (120–240 px from their bounds; 36% minimum)
   and regain opacity smoothly. Wave messages retain their own timed fade; existing
-  control tabs remain clickable. Crosshair visuals are untouched.
+  control tabs retain their independent proximity fades. Crosshair visuals are untouched.
+- Shop, play/pause and autoplay have 70 px dark metallic buttons with matching
+  smooth line-art icons, hover accents and their existing press animations.
+  Play and autoplay retain the bottom-left dock. Shop is below the counters and
+  synchronizes its vertical position with their animated movement while its
+  original horizontal hover/retraction animates independently. Any wave start
+  disables and retracts shop; completion of a manual wave restores it to the
+  current counter row. Autoplay keeps its pause control while the shop stays hidden.
 - Existing energy, money, score, wave and low-energy warning updates stay connected.
   Old world-space player bars are hidden, not removed, so the underlying player
   state, shield logic and heat behavior remain unchanged.
@@ -29,6 +37,7 @@
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`
 to check the real scene, size, counter positions, cooling, animation reversal,
-real damage and regeneration callbacks, broken shield glyph, opacity, and preserved signals.
+real damage and regeneration callbacks, broken shield glyph, opacity, themed button
+size/hover/input, shop opening, hidden heat layout and actual round-start retraction.
 Manually verify full-size visual readability, style, heat expansion/retraction,
 proximity fade, pause/shop buttons and HUD at different window sizes.
