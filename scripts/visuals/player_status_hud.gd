@@ -3,12 +3,26 @@ extends Node2D
 const PlayerShip = preload("res://scripts/player.gd")
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const TRANSITION_SECONDS: float = 0.30
-const COUNTER_SHIFT: float = 21.0
+const COUNTER_SHIFT: float = 30.0
+const COUNTER_ORIGIN_Y: float = 69.0
+const COUNTER_SPACING: float = 29.0
+const COUNTER_FONT_SIZE: int = 22
+const ICON_ORIGIN_X: float = 14.0
+const BAR_ORIGIN_X: float = 42.0
+const ICON_PIXEL_SIZE: float = 3.0
+const ICON_HEIGHT: float = 6.0 * ICON_PIXEL_SIZE
+const REGEN_SECONDS: float = 0.40
+const DAMAGE_HOLD_SECONDS: float = 0.25
+const DAMAGE_DRAIN_SECONDS: float = 0.40
+const DAMAGE_FLASH_SECONDS: float = 0.18
+const BROKEN_SHIELD_ICON: int = 6
 const MIN_OPACITY: float = 0.36
 const NEAR_DISTANCE: float = 120.0
 const FAR_DISTANCE: float = 240.0
 const GREEN := Color("#57c77b")
 const BLUE := Color("#499bff")
+const HEALTH_LOSS := Color("#e86b65")
+const SHIELD_LOSS := Color("#a1d9ff")
 const HEAT := Color("#f0ac62")
 const INK := Color("#101318")
 const FRAME := Color("#747b86")
@@ -20,17 +34,78 @@ const ICONS: Array[String] = [
 	"0011000/0011000/0011000/0011000/0111100/0111100",
 	"0001100/0011000/0111100/0011000/0110000/0100000",
 	"0011100/0100010/1011101/1010101/0100010/0011100",
-	"0111110/1111111/1101011/0011100/0001000/0011100"
+	"0111110/1111111/1101011/0011100/0001000/0011100",
+	"1110111/1101111/1100111/0111010/0010100/0000000"
 ]
 const COUNTER_COLORS: Array[Color] = [BLUE, Color("#e2bc67"), TEXT]
-const BAR_POSITIONS: Array[Vector2] = [Vector2(30, 10), Vector2(30, 32), Vector2(30, 51)]
-const BAR_SIZES: Array[Vector2] = [Vector2(174, 19), Vector2(146, 15), Vector2(126, 15)]
+const BAR_POSITIONS: Array[Vector2] = [
+	Vector2(BAR_ORIGIN_X, 14), Vector2(BAR_ORIGIN_X, 45), Vector2(BAR_ORIGIN_X, 71)
+]
+const BAR_SIZES: Array[Vector2] = [Vector2(244, 27), Vector2(204, 21), Vector2(176, 21)]
+
+
+# Display-only state shared by hull and shield. Actual game values never change here.
+class VitalDisplay:
+	var points: int = 0
+	var capacity: int = 1
+	var fill_fraction: float = 0.0
+	var trail_fraction: float = 0.0
+	var recovery_start: float = 0.0
+	var recovery_elapsed: float = REGEN_SECONDS
+	var damage_start: float = 0.0
+	var damage_elapsed: float = DAMAGE_HOLD_SECONDS + DAMAGE_DRAIN_SECONDS
+
+	## Initialize to the supplied capacity and live points, clearing any stale animations.
+	func reset(current_points: int, maximum_points: int) -> void:
+		capacity = maxi(maximum_points, 1)
+		points = clampi(current_points, 0, capacity)
+		fill_fraction = float(points) / capacity
+		trail_fraction = fill_fraction
+		recovery_start = fill_fraction
+		recovery_elapsed = REGEN_SECONDS
+		damage_start = fill_fraction
+		damage_elapsed = DAMAGE_HOLD_SECONDS + DAMAGE_DRAIN_SECONDS
+
+	## Sample live points and progress visual animations in elapsed seconds.
+	## Damage snaps the solid fill to the true value and preserves the lost segment;
+	## healing eases from the displayed fill. A capacity change resets the fraction.
+	func advance(current_points: int, maximum_points: int, delta: float) -> void:
+		if capacity != maxi(maximum_points, 1):
+			reset(current_points, maximum_points)
+			return
+		var next_points: int = clampi(current_points, 0, capacity)
+		var target: float = float(next_points) / capacity
+		if next_points < points:
+			damage_start = maxf(trail_fraction, float(points) / capacity)
+			damage_elapsed = 0.0
+			fill_fraction = target
+			recovery_start = target
+			recovery_elapsed = REGEN_SECONDS
+		elif next_points > points:
+			recovery_start = fill_fraction
+			recovery_elapsed = 0.0
+		points = next_points
+		recovery_elapsed = minf(REGEN_SECONDS, recovery_elapsed + delta)
+		fill_fraction = lerpf(recovery_start, target,
+			smoothstep(0.0, REGEN_SECONDS, recovery_elapsed))
+		damage_elapsed = minf(DAMAGE_HOLD_SECONDS + DAMAGE_DRAIN_SECONDS,
+			damage_elapsed + delta)
+		var trail_progress: float = smoothstep(DAMAGE_HOLD_SECONDS,
+			DAMAGE_HOLD_SECONDS + DAMAGE_DRAIN_SECONDS, damage_elapsed)
+		trail_fraction = maxf(fill_fraction, lerpf(damage_start, fill_fraction, trail_progress))
+
+	## Return the remaining normalized damage-icon flash, with no gameplay side effects.
+	func flash_strength() -> float:
+		return 1.0 - clampf(damage_elapsed / DAMAGE_FLASH_SECONDS, 0.0, 1.0)
+
 
 var player: PlayerShip
 var counters: Array[Label] = []
 var wave_label: Label
 var tabs: Array[Control] = []
 var transition: float = 0.0
+var health_display := VitalDisplay.new()
+var shield_display := VitalDisplay.new()
 var row_opacity: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 ## Set HUD data sources, preserving label nodes and click-through behavior.
@@ -42,29 +117,40 @@ func configure(
 	counters = labels
 	wave_label = wave
 	tabs = controls
-	transition = 1.0 if Modecontrol.mode == Modecontrol.MODE2 else 0.0
+	transition = 1.0 if _should_show_heat() else 0.0
+	health_display.reset(player.health, player.max_health)
+	shield_display.reset(_shield_points(), player.max_shield)
 	for label: Label in counters:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		label.add_theme_font_size_override("font_size", 16)
+		label.add_theme_font_size_override("font_size", COUNTER_FONT_SIZE)
+		label.add_theme_color_override("font_color", TEXT)
+		label.add_theme_color_override("font_outline_color", INK)
+		label.add_theme_constant_override("outline_size", 3)
 	wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layout_counters()
 
-## Advance or reverse the same timeline on mode changes, then update each row's opacity.
+## Advance or reverse the heat timeline only when the weapon and remaining heat permit it.
+## Update visual health/shield animation and each row's proximity opacity.
 ## Coordinates are viewport-local so player movement near the corner does not obscure combat.
 func _process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
-	var target: float = 1.0 if Modecontrol.mode == Modecontrol.MODE2 else 0.0
+	var target: float = 1.0 if _should_show_heat() else 0.0
+	health_display.advance(player.health, player.max_health, delta)
+	shield_display.advance(_shield_points(), player.max_shield, delta)
 	transition = move_toward(transition, target, delta / TRANSITION_SECONDS)
 	_layout_counters()
 	var ship_position: Vector2 = player.get_global_transform_with_canvas().origin
 	for index: int in 3:
-		var area := Rect2(Vector2(8, BAR_POSITIONS[index].y), Vector2(22 + BAR_SIZES[index].x, 19))
+		var area := Rect2(Vector2(ICON_ORIGIN_X, BAR_POSITIONS[index].y),
+			Vector2(BAR_ORIGIN_X - ICON_ORIGIN_X + BAR_SIZES[index].x,
+				BAR_SIZES[index].y))
 		row_opacity[index] = _ease_opacity(row_opacity[index], area, ship_position, delta)
 	for index: int in counters.size():
 		var label: Label = counters[index]
-		var area := Rect2(Vector2(8, label.position.y), Vector2(label.size.x + 22, label.size.y))
+		var area := Rect2(Vector2(ICON_ORIGIN_X, label.position.y),
+			Vector2(label.size.x + BAR_ORIGIN_X - ICON_ORIGIN_X, label.size.y))
 		row_opacity[index + 3] = _ease_opacity(
 			row_opacity[index + 3], area, ship_position, delta
 		)
@@ -82,8 +168,21 @@ func _layout_counters() -> void:
 	var offset: float = COUNTER_SHIFT * smoothstep(0.0, 0.60, transition)
 	for index: int in counters.size():
 		var label: Label = counters[index]
-		label.position = Vector2(30, 49 + index * 21 + offset)
+		label.position = Vector2(BAR_ORIGIN_X,
+			COUNTER_ORIGIN_Y + index * COUNTER_SPACING + offset)
 		label.size = label.get_combined_minimum_size()
+
+## Keep heat visible for Mode 3 or any positive residual heat in another mode.
+func _should_show_heat() -> bool:
+	return Modecontrol.mode == Modecontrol.MODE2 or player.laser_heat > 0.0
+
+## Return displayable shield HP; an unconfigured shield has no available protection.
+func _shield_points() -> int:
+	return player.shield if player.shield_conf else 0
+
+## Return the broken glyph only for an acquired shield at zero HP.
+func _shield_icon_index() -> int:
+	return BROKEN_SHIELD_ICON if player.shield_conf and _shield_points() == 0 else 1
 
 ## Return eased opacity based on distance from the closest edge of the HUD element.
 ## A floor retains readability when the player overlaps it.
@@ -99,69 +198,84 @@ static func _ease_opacity(
 	) -> float:
 	return lerpf(current, proximity_opacity(area, ship_position), 1.0 - exp(-12.0 * delta))
 
-## Draw the live health, shield and heat bars with compact pixel glyphs and numeric values.
-## Heat icon appears after counters start moving; its frame grows horizontally from the left.
+## Draw live numeric values alongside animated fills and the existing heat transition.
 func _draw() -> void:
 	if not is_instance_valid(player):
 		return
-	_draw_bar(0, float(player.health) / maxf(player.max_health, 1),
-		"%d / %d" % [player.health, player.max_health], GREEN, 1.0, row_opacity[0])
-	var shield_points: int = player.shield if player.shield_conf else 0
-	_draw_bar(1, float(shield_points) / maxf(player.max_shield, 1),
-		"%d / %d" % [shield_points, player.max_shield], BLUE, 1.0, row_opacity[1])
+	_draw_vital(0, 0, health_display, "%d / %d" % [player.health, player.max_health],
+		GREEN, HEALTH_LOSS)
+	_draw_vital(1, _shield_icon_index(), shield_display,
+		"%d / %d" % [_shield_points(), player.max_shield], BLUE, SHIELD_LOSS)
 	if transition > 0.0:
 		var icon_alpha: float = smoothstep(0.22, 0.65, transition) * row_opacity[2]
 		var width_fraction: float = smoothstep(0.36, 1.0, transition)
-		var heat_fraction: float = player.laser_heat / maxf(player.maxoverheat, 0.001)
-		_draw_icon(2, Vector2(10, BAR_POSITIONS[2].y + 1), HEAT, icon_alpha)
-		_draw_gauge(2, heat_fraction, "%d%%" % roundi(100 * heat_fraction),
+		var heat_fraction: float = clampf(player.laser_heat / maxf(player.maxoverheat, 0.001),
+			0.0, 1.0)
+		_draw_icon(2, _bar_icon_origin(2), HEAT, icon_alpha)
+		_draw_gauge(2, heat_fraction, "%d%%" % ceili(100 * heat_fraction),
 			HEAT, width_fraction, row_opacity[2])
 	for index: int in counters.size():
-		_draw_icon(index + 3, Vector2(10, counters[index].position.y + 4),
-			COUNTER_COLORS[index], row_opacity[index + 3])
+		var origin := Vector2(ICON_ORIGIN_X,
+			counters[index].position.y + (counters[index].size.y - ICON_HEIGHT) * 0.5)
+		_draw_icon(index + 3, origin, COUNTER_COLORS[index], row_opacity[index + 3])
 
-## Draw one always-visible status row: its icon plus the framed gauge.
-func _draw_bar(index: int, fraction: float, value: String, tint: Color,
-		width_fraction: float, opacity: float) -> void:
-	_draw_icon(index, Vector2(10, BAR_POSITIONS[index].y + 2), tint, opacity)
-	_draw_gauge(index, fraction, value, tint, width_fraction, opacity)
+## Return the icon's screen-space origin centered vertically on the specified status bar.
+func _bar_icon_origin(index: int) -> Vector2:
+	return Vector2(ICON_ORIGIN_X,
+		BAR_POSITIONS[index].y + (BAR_SIZES[index].y - ICON_HEIGHT) * 0.5)
 
-## Draw a gauge whose width animates independently of actual fill; hide text until it fits.
-## All geometry is screen-space and has no mouse input surface.
+## Draw a vital row and its damage flash, using live numbers and display-only fill fractions.
+func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: String,
+		tint: Color, loss_tint: Color) -> void:
+	var opacity: float = row_opacity[index]
+	var icon_tint: Color = tint.lerp(Color.WHITE, display.flash_strength())
+	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, opacity)
+	_draw_gauge(index, display.fill_fraction, value, tint, 1.0, opacity,
+		display.trail_fraction, loss_tint)
+
+## Draw a gauge with independent width, solid fill and optional trailing damage segment.
+## Draw the live numeric value over the fills using a dark outline for contrast.
 func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
-		width_fraction: float, opacity: float) -> void:
+		width_fraction: float, opacity: float, trail_fraction: float = 0.0,
+		loss_tint: Color = Color.TRANSPARENT) -> void:
 	var dimensions := Vector2(BAR_SIZES[index].x * width_fraction, BAR_SIZES[index].y)
-	if dimensions.x < 5.0:
+	if dimensions.x < 7.0:
 		return
 	var bounds := Rect2(BAR_POSITIONS[index], dimensions)
 	draw_rect(bounds, _alpha(INK, opacity))
 	draw_rect(bounds.grow(-1.0), _alpha(FRAME, opacity))
-	var track: Rect2 = bounds.grow(-2.0)
+	var track: Rect2 = bounds.grow(-3.0)
 	draw_rect(track, _alpha(TRACK, opacity))
-	var fill := Rect2(track.position, Vector2(track.size.x * clampf(fraction, 0.0, 1.0),
-		track.size.y))
-	draw_rect(fill, _alpha(tint.darkened(0.28), opacity))
-	if fill.size.x > 2.0:
-		draw_rect(Rect2(fill.position, Vector2(fill.size.x, 2)), _alpha(tint, opacity))
-	var font_size: int = 13 if index == 0 else 11
+	var solid_width: float = track.size.x * clampf(fraction, 0.0, 1.0)
+	var trail_width: float = track.size.x * clampf(trail_fraction, 0.0, 1.0)
+	if trail_width > solid_width:
+		var loss := Rect2(track.position + Vector2(solid_width, 0),
+			Vector2(trail_width - solid_width, track.size.y))
+		draw_rect(loss, _alpha(loss_tint, opacity))
+	if solid_width > 0.0:
+		var fill := Rect2(track.position, Vector2(solid_width, track.size.y))
+		draw_rect(fill, _alpha(tint.darkened(0.28), opacity))
+		if solid_width > 2.0:
+			draw_rect(Rect2(fill.position, Vector2(solid_width, 3)), _alpha(tint, opacity))
+	var font_size: int = 18 if index == 0 else 16
 	var text_width: float = FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		font_size).x
-	if text_width + 7.0 <= dimensions.x:
+	if text_width + 9.0 <= dimensions.x:
 		var baseline := Vector2(bounds.get_center().x - text_width / 2.0,
-			bounds.get_center().y + FONT.get_ascent(font_size) / 2.0 - 1.0)
-		draw_string(FONT, baseline + Vector2(1, 1), value, HORIZONTAL_ALIGNMENT_LEFT,
-			-1, font_size, _alpha(INK, opacity))
+			bounds.get_center().y + (FONT.get_ascent(font_size) - FONT.get_descent(font_size)) / 2)
+		draw_string_outline(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
+			-1, font_size, 2, _alpha(INK, opacity))
 		draw_string(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
 			-1, font_size, _alpha(TEXT, opacity))
 
-## Draw a tiny icon from a pixel mask using the status colour and local opacity.
+## Draw a pixel-mask icon in the status colour at the supplied screen-space origin.
 func _draw_icon(index: int, origin: Vector2, tint: Color, opacity: float) -> void:
 	var rows: PackedStringArray = ICONS[index].split("/")
 	for y: int in rows.size():
 		for x: int in rows[y].length():
 			if rows[y][x] == "1":
-				draw_rect(Rect2(origin + Vector2(x * 2, y * 2), Vector2(2, 2)),
-					_alpha(tint, opacity))
+				draw_rect(Rect2(origin + Vector2(x, y) * ICON_PIXEL_SIZE,
+					Vector2.ONE * ICON_PIXEL_SIZE), _alpha(tint, opacity))
 
 ## Return a copy of a color with its alpha multiplied by the supplied opacity.
 static func _alpha(color: Color, opacity: float) -> Color:
