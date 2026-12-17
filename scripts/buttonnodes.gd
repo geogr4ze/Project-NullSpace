@@ -6,6 +6,10 @@ var shop_available: bool = true
 var ended: bool = false
 var click_scale: Vector2 = Vector2(0.005, 0.005)
 const SHOP_SCENE: PackedScene = preload("res://scenes/shop.tscn")
+const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
+const HUD_MARGIN: float = 20.0
+const BUTTON_ICON_SIZE: float = 34.0
+const BUTTON_GAP: float = 10.0
 const HOVER_DISTANCE: float = 10.0
 const HOVER_DURATION: float = 0.1
 var tab_bases: Dictionary = {}
@@ -14,12 +18,12 @@ var tab_hovered: Dictionary = {}
 var tab_tweens: Dictionary = {}
 var click_tweens: Dictionary = {}
 var click_bases: Dictionary = {}
-var play: Texture2D = preload("res://assets/ui/buttons/Play + autoplay Skins-1.png.png")
-var pause: Texture2D = preload("res://assets/ui/buttons/Play + autoplay Skins-3.png.png")
+var button_glyphs: Dictionary = {}
 
-## Connect wave/test/game-over signals and initialize tab/button animation state.
+## Connect wave lifecycle signals and initialize themed, independently moving tabs.
 func _ready() -> void:
 	Signalbus.wave_complete.connect(on_wave_complete)
+	Signalbus.next_wave.connect(_on_wave_started)
 	Signalbus.test_mode.connect(on_test)
 	Signalbus.game_over.connect(_on_game_over)
 	for tab: Control in [$Play_PauseTab, $AutoPlayTab, $ShopTab]:
@@ -28,6 +32,13 @@ func _ready() -> void:
 		tab_hovered[tab] = false
 	for button: Button in [$%Button1, $%Button2, $%Button3]:
 		click_bases[button] = button.scale
+		var glyph := Node2D.new()
+		glyph.name = "Glyph"
+		button.add_child(glyph)
+		glyph.draw.connect(_draw_button_glyph.bind(button, glyph))
+		button_glyphs[button] = glyph
+	_reposition_wave_tabs()
+	get_viewport().size_changed.connect(_reposition_wave_tabs)
 
 ## Handle keyboard commands for wave, autoplay and shop controls while the run is active and shop closed.
 func _process(_delta: float) -> void:
@@ -52,14 +63,12 @@ func play_pause_control() -> void:
 		clicked($%Button1)
 		auto_start = false
 		autoplay_generation += 1
-		$%Button1.icon = play
 		if Wavecontrol.wave_active:
 			_set_controls(false, false, false)
 		else:
 			_set_controls(true, true, true)
 	elif _can_start():
 		clicked($%Button1)
-		_set_controls(false, false, false)
 		Wavecontrol.spawn_enemy()
 
 ## Enable autoplay and start an eligible wave; ignores repeated or unavailable requests.
@@ -68,8 +77,6 @@ func autoplay_control() -> void:
 		return
 	clicked($%Button2)
 	auto_start = true
-	$%Button1.icon = pause
-	_set_controls(true, false, false)
 	Wavecontrol.spawn_enemy()
 
 ## Open the upgrade shop only between eligible waves; instantiate the shop scene and update shared state.
@@ -85,44 +92,106 @@ func shop_control() -> void:
 	get_parent().add_child(shop)
 	get_tree().paused = true
 
-## Update visibility, shop availability and disabled states of the three controls.
+## Update shop availability and the visible/input-enabled state of all three controls.
 func _set_controls(show_play: bool, show_auto: bool, show_shop: bool) -> void:
 	shop_available = show_shop
 	_set_shown($Play_PauseTab, show_play)
 	_set_shown($AutoPlayTab, show_auto)
 	_set_shown($ShopTab, show_shop)
-	$%Button1.disabled = not show_play
-	$%Button2.disabled = not show_auto
-	$%Button3.disabled = not show_shop
+	_set_button_enabled($%Button1, show_play)
+	_set_button_enabled($%Button2, show_auto)
+	_set_button_enabled($%Button3, show_shop)
 
-## Set the tab's intended visibility and animate toward its corresponding position.
+## Lock a retracting button immediately so offscreen/hidden controls cannot intercept input.
+func _set_button_enabled(button: Button, enabled: bool) -> void:
+	button.disabled = not enabled
+	button.mouse_filter = Control.MOUSE_FILTER_STOP if enabled else Control.MOUSE_FILTER_IGNORE
+	_refresh_button_glyph(button)
+
+## Draw the shared fine pixel-art glyph above the button's metallic stylebox.
+## The child Node2D is visual only and does not alter the Button's input or signals.
+func _draw_button_glyph(button: Button, glyph: Node2D) -> void:
+	var kind: int = Glyphs.Kind.SHOP
+	if button == $%Button1:
+		kind = Glyphs.Kind.PAUSE if auto_start else Glyphs.Kind.PLAY
+	elif button == $%Button2:
+		kind = Glyphs.Kind.AUTOPLAY
+	var tint := Color("#e9edf3") if not button.disabled else Color("#747b86")
+	Glyphs.draw_icon(glyph, kind, (button.size - Vector2.ONE * BUTTON_ICON_SIZE) * 0.5,
+		BUTTON_ICON_SIZE, tint)
+
+## Request a refresh of a button icon after toggling autoplay or its enabled state.
+func _refresh_button_glyph(button: Button) -> void:
+	var glyph: Node2D = button_glyphs.get(button) as Node2D
+	if is_instance_valid(glyph):
+		glyph.queue_redraw()
+
+## Align the shop to the live HUD row without interrupting its horizontal animation.
+## Its vertical position remains synchronized even while the shop is offscreen.
+func set_shop_row_y(row_y: float) -> void:
+	var tab: Control = $ShopTab
+	var base: Vector2 = tab_bases[tab]
+	base.y = row_y
+	tab_bases[tab] = base
+	tab.position.y = row_y
+
+## Keep wave controls docked to the bottom-left when the viewport changes size.
+## They animate only vertically, independent of the counter/shop layout.
+func _reposition_wave_tabs() -> void:
+	var height: float = get_viewport_rect().size.y
+	var play_tab: Control = $Play_PauseTab
+	var auto_tab: Control = $AutoPlayTab
+	tab_bases[play_tab] = Vector2(HUD_MARGIN, height - play_tab.size.y - HUD_MARGIN)
+	tab_bases[auto_tab] = Vector2(HUD_MARGIN + play_tab.size.x + BUTTON_GAP,
+		height - auto_tab.size.y - HUD_MARGIN)
+	for tab: Control in [play_tab, auto_tab]:
+		var base: Vector2 = tab_bases[tab]
+		tab.position.x = base.x
+		_move_tab(tab, 0.0)
+
+## Set intended visibility and slide the tab only when its state actually changes.
 func _set_shown(tab: Control, shown: bool) -> void:
+	if bool(tab_shown[tab]) == shown:
+		return
 	tab_shown[tab] = shown
 	if not shown:
 		tab_hovered[tab] = false
 	_move_tab(tab, 0.5 if tab == $Play_PauseTab else 1.0)
 
-## Update hover state for a shown tab and animate its position.
+## Update hover state for a shown tab and animate its position without revealing hidden tabs.
 func _set_hovered(tab: Control, hovered: bool) -> void:
-	tab_hovered[tab] = hovered and bool(tab_shown.get(tab, false))
+	if not bool(tab_shown.get(tab, false)):
+		return
+	tab_hovered[tab] = hovered
 	_move_tab(tab, HOVER_DURATION)
 
-## Animate an initialized tab toward its hidden, base or hovered position using the given duration.
+## Animate only the retreat axis: horizontal for shop, vertical for the wave controls.
+## The shop's orthogonal row is controlled by the live heat/counter layout.
 func _move_tab(tab: Control, duration: float) -> void:
-	var direction: Vector2 = Vector2.RIGHT if tab == $ShopTab else Vector2.UP
-	var distance: float = 50.0 if tab == $Play_PauseTab else 100.0
-	var target: Vector2 = tab_bases[tab]
+	var horizontal: bool = tab == $ShopTab
+	var base: Vector2 = tab_bases[tab]
+	var target: float = base.x if horizontal else base.y
 	if not bool(tab_shown[tab]):
-		target -= direction * distance
+		target = -tab.size.x - 4.0 if horizontal else get_viewport_rect().size.y + 4.0
 	elif bool(tab_hovered[tab]):
-		target += direction * HOVER_DISTANCE
+		target += HOVER_DISTANCE if horizontal else -HOVER_DISTANCE
 	if tab_tweens.has(tab):
 		var previous: Tween = tab_tweens[tab]
 		if previous.is_valid():
 			previous.kill()
+	var property: String = "position:x" if horizontal else "position:y"
+	if duration <= 0.0:
+		tab.set_indexed(property, target)
+		return
 	var tween: Tween = create_tween()
-	tween.tween_property(tab, "position", target, duration)
+	tween.tween_property(tab, property, target, duration)
 	tab_tweens[tab] = tween
+
+## Apply control visibility once on any actual wave start, including external starts.
+## Autoplay keeps only the pause control; normal waves retract all three controls.
+func _on_wave_started(_wave: int) -> void:
+	if not ended:
+		_set_controls(auto_start, false, false)
 
 ## Animate button scale on click, replacing any existing click tween.
 func clicked(button: Control) -> void:
