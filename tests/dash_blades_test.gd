@@ -113,7 +113,7 @@ func _run() -> void:
 	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
 		"Dash can begin before death cleanup")
 	player.health = 0
-	player._update_health_bar()
+	player._check_hull_death()
 	_check(not player.dash_ship_form.visible and not player.dash_blades.visible
 		and player.player_skin.visible, "Death restores the normal sprite and hides the blades")
 	main.free()

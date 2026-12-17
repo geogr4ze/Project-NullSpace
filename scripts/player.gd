@@ -33,8 +33,6 @@ const MODE1_CHARGE_TIME: float = 1.3
 # Live health and shield values
 var shield: int = 25
 var health: int = 50
-var health_vis_time: float = 5.0
-var shield_vis_time: float = 5.0
 
 # HP Variables
 var healdelay: float = 1.5
@@ -59,10 +57,6 @@ var shield_conf: bool = false
 @onready var muzzle: Marker2D = $Muzzle
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
-@onready var overheat_bar: ProgressBar = $%Overheatbar
-@onready var health_bar: ProgressBar = $%Healthbar
-@onready var shield_bar: ProgressBar = $%Shieldbar
-@onready var ui_anchor: Node2D = $Node2D
 @onready var healing_timer: Timer = $HealingTimer
 @onready var shield_regen_timer: Timer = $ShieldRegen
 var wave_last_frame: int = 0
@@ -95,7 +89,7 @@ var crosshair: ImageTexture
 var alternate_crosshair: ImageTexture
 var mode_requests: Array[StringName] = []
 
-## Connect damage, pickup, upgrade and weapon-mode signals; initialize the current mode and UI state.
+## Connect damage, pickup, upgrade and weapon-mode signals; initialize the current mode and effects.
 func _ready():
 	Signalbus.hit.connect(_on_hit)
 	Signalbus.energy.connect(_on_energy)
@@ -105,15 +99,9 @@ func _ready():
 	Signalbus.enemy_bullet_hit.connect(_on_enemy_bullet_hit)
 	Modecontrol.mode_changed.connect(_change_mode)
 	_change_mode(Modecontrol.mode)
-	health_bar.max_value = health
-	health_bar.value = health
-	shield_bar.max_value = shield
-	shield_bar.value = shield
 	_update_screen_size()
 	get_viewport().size_changed.connect(_update_screen_size)
 	healing_timer.wait_time = healdelay
-	overheat_bar.max_value = maxoverheat
-	overheat_bar.value = laser_heat
 	wave_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"mode1") - 1)
 	laser_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"mode2") - 1)
 	_on_shield()
@@ -184,7 +172,6 @@ func _change_mode(mode: int) -> void:
 	player_skin.animation = Modecontrol.modes[mode]["skin"]
 	shield_skin.animation = Modecontrol.modes[mode]["skin"]
 	$Default.set_deferred("polygon", Modecontrol.modes[mode]["collision"])
-	overheat_bar.visible = mode == Modecontrol.MODE2
 	ship_glow.match_sprite(player_skin)
 	if shield <= 0 or m2_kill or !shield_conf:
 		shield_skin.frame = 7
@@ -257,7 +244,6 @@ func _physics_process(delta: float) -> void:
 	dash_control(delta)
 	secondary_control(delta)
 	handle_movement(delta)
-	ui_anchor.global_rotation = 0
 	shot_timer.advance(delta)
 	handle_fire_modes()
 	laser_fired_this_tick = false
@@ -276,21 +262,11 @@ func _physics_process(delta: float) -> void:
 	laser_beam.visible = (Modecontrol.mode == Modecontrol.MODE2
 		and firing_m2 and laser_fired_this_tick and !m2_kill)
 
-## Fade health/shield bars and update the contextual cursor and charge animation.
+## Update the contextual cursor and charge animation for a living player.
 func _process(delta: float) -> void:
 	if death:
 		return
-	health_vis_time = _fade_bar(health_bar, health_vis_time, delta)
-	shield_vis_time = _fade_bar(shield_bar, shield_vis_time, delta)
 	_update_aim_preview(delta)
-
-## Decrease a bar's display timer by delta, then fade opacity when expired; returns the updated timer.
-func _fade_bar(progress: ProgressBar, remaining: float, delta: float) -> float:
-	if remaining > 0.0:
-		return maxf(0.0, remaining - delta)
-	if progress.modulate.a > 0.0:
-		progress.modulate.a = maxf(0.0, progress.modulate.a - delta)
-	return 0.0
 
 var dash_cooldown: bool = false
 var dashing: bool = false
@@ -510,19 +486,17 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 	gravity_cooldown = Secondary.ANCHOR_COOLDOWN
 	return true
 
-## Apply the named ship upgrade to player stats and associated displays.
+## Apply the named ship upgrade to live stats, maintaining death and shield state.
 func _on_ship_upgraded(id: String) -> void:
 	match id:
 		"hull":
 			max_health += 10
 			health += 10
-			health_bar.max_value = max_health
-			_update_health_bar()
+			_check_hull_death()
 		"shield":
 			max_shield += 5
 			shield += 5
-			shield_bar.max_value = max_shield
-			_update_shield_bar()
+			_shield_act()
 
 ## Activate the purchased shield configuration once when available.
 func _on_shield() -> void:
@@ -570,18 +544,14 @@ func damage_taken(type: int) -> void:
 		if shield == 0:
 			shield_act = false
 			shield_skin.play()
-		_update_shield_bar()
 	else:
 		health = maxi(0, health - damage)
 		hit_timer = maxf(hit_timer, float(rdtype[type]["recov"]))
 		healing_timer.start()
-		_update_health_bar()
+		_check_hull_death()
 
-## Show the updated hull health and emit player death once when health reaches zero.
-func _update_health_bar() -> void:
-	health_bar.modulate.a = 1.0
-	health_vis_time = 5.0
-	health_bar.value = health
+## If hull health is depleted, stop active effects and emit player death exactly once.
+func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
 		_cancel_secondary_charge()
@@ -592,33 +562,26 @@ func _update_health_bar() -> void:
 		laser_beam.visible = false
 		Signalbus.player_death.emit()
 
-## Show updated shield points and attempt to activate the shield when nonempty.
-func _update_shield_bar() -> void:
-	shield_bar.modulate.a = 1.0
-	shield_vis_time = 5.0
-	shield_bar.value = shield
-	if shield > 0:
-		_shield_act()
-
-## Advance the damage-delay timer or heal hull toward maximum; stop healing timer at full health and update the bar.
+## Advance the damage-delay timer or heal hull toward max_health.
+## Stop the healing timer at capacity and check the live hull for death.
 func _on_healing_timer_timeout() -> void:
 	if hit_timer > 0:
 		hit_timer -= 1
 	elif health < max_health:
 		health += healing_amount
-	if health >= health_bar.max_value:
-		health = int(health_bar.max_value)
+	if health >= max_health:
+		health = max_health
 		healing_timer.stop()
-	_update_health_bar()
+	_check_hull_death()
 
-## Regenerate shield points toward the maximum, stop timer at full charge and update the display.
+## Regenerate shield toward max_shield, stop the timer at capacity and attempt activation.
 func _on_shield_regen_timeout() -> void:
-	if shield < shield_bar.max_value:
+	if shield < max_shield:
 		shield += 5
-	if shield >= shield_bar.max_value:
-		shield = int(shield_bar.max_value)
+	if shield >= max_shield:
+		shield = max_shield
 		shield_regen_timer.stop()
-	_update_shield_bar()
+	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
 ## Aim toward the mouse, with mode-specific laser turn caps and recovery after release. delta is elapsed seconds.
@@ -728,7 +691,8 @@ func _reset_laser_charge() -> void:
 	frameindex_m2 = 0
 
 # Heat and cooling run independently of the currently equipped weapon.
-## Accumulate heat during laser firing and cool otherwise; enter overheat lockout at the limit and update cooldown visuals.
+## Accumulate heat during laser firing and cool otherwise; enter lockout at the limit.
+## Update the ship cooldown animation and restore the shield when the lockout ends.
 func _update_laser_heat(delta: float) -> void:
 	if laser_fired_this_tick:
 		laser_heat = minf(maxoverheat, laser_heat + LASER_HEAT_PER_SECOND * delta)
@@ -747,7 +711,6 @@ func _update_laser_heat(delta: float) -> void:
 			player_skin.frame = 0
 		if shield_conf:
 			_shield_act()
-	overheat_bar.value = laser_heat
 
 ## Manage laser charging, firing and shield interactions, respecting overheat lockout. delta is elapsed seconds.
 func mode2_control(delta: float) -> void:
