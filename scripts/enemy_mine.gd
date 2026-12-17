@@ -79,11 +79,16 @@ func _on_area_2d_body_entered(body: Node2D) -> void:
 			return
 		hitflag = false
 		Signalbus.mine_hit.emit()
-	elif primed and body is PlayerProjectileScript:
-		var projectile: PlayerProjectileScript = body as PlayerProjectileScript
-		if projectile.register_hit(self):
-			health = maxi(0, health - projectile.damage)
-			_show_health_bar()
-			hpbar.value = health
-			if health == 0:
-				explosion()
+	elif body is PlayerProjectileScript:
+		intercept_projectile(body)
+
+
+## Damage a primed mine once per projectile; detonate when health reaches zero.
+## Shared by ordinary projectile overlaps and the wave's swept strip collision queries.
+func intercept_projectile(projectile: PlayerProjectileScript) -> void:
+	if primed and projectile.register_hit(self):
+		health = maxi(0, health - projectile.damage)
+		_show_health_bar()
+		hpbar.value = health
+		if health == 0:
+			explosion()

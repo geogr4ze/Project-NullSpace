@@ -1,5 +1,6 @@
 extends Node
 # Run: godot --headless --path . res://tests/test_runner.tscn -- res://tests/projectile_effects_test.gd
+const Projectile = preload("res://scripts/bullet.gd")
 const WavePixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
 var failures: int = 0
 
@@ -81,10 +82,17 @@ func _run() -> void:
 			_check(trail.position.y > glow.position.y,
 				"Wave particles originate behind the wave in local +Y")
 			_check_pixel_motion_and_fade(trail)
-		_check(hitbox.shape == authored.shape and
-			hitbox.transform.is_equal_approx(authored.transform),
-			"Every mode keeps its original collision geometry")
+		if mode == Modecontrol.MODE1:
+			_check(hitbox.disabled and bullet.collision_layer == 0
+				and bullet.get("wave_sections").size() == Projectile.WAVE_STRIP_COUNT,
+				"Wave uses only its shared visual and collision strips")
+		else:
+			_check(hitbox.shape == authored.shape and
+				hitbox.transform.is_equal_approx(authored.transform),
+				"Default and laser keep original collision geometry")
 		bullet.free()
+
+	await _test_wave_absorption(scene)
 
 	var enemy_scene: PackedScene = load("res://scenes/enemy_bullet.tscn") as PackedScene
 	var enemy_bullet: RigidBody2D = enemy_scene.instantiate() as RigidBody2D
@@ -95,6 +103,68 @@ func _run() -> void:
 	if failures > 0:
 		push_error(str(failures) + " projectile effects tests failed")
 	get_tree().quit(1 if failures > 0 else 0)
+
+## Sweep a real wave through an offset tank shield, then through two enemies behind it.
+## Check that missing strips cannot deal damage while remaining strips retain unique hits.
+func _test_wave_absorption(scene: PackedScene) -> void:
+	var player: CharacterBody2D = (
+		load("res://scenes/player.tscn") as PackedScene
+	).instantiate()
+	player.position = Vector2(100, 100)
+	add_child(player)
+	player.set_physics_process(false)
+	var enemy_scene: PackedScene = load("res://scenes/enemy.tscn") as PackedScene
+	var tank: EnemyShip = enemy_scene.instantiate() as EnemyShip
+	tank.configure_enemy(Wavecontrol.TANK)
+	tank.position = Vector2(630, 450)
+	add_child(tank)
+	tank.set_physics_process(false)
+	var gap_target: EnemyShip = enemy_scene.instantiate() as EnemyShip
+	gap_target.configure_enemy(Wavecontrol.BASIC)
+	gap_target.position = Vector2(565, 225)
+	add_child(gap_target)
+	gap_target.set_physics_process(false)
+	var wing_target: EnemyShip = enemy_scene.instantiate() as EnemyShip
+	wing_target.configure_enemy(Wavecontrol.BASIC)
+	wing_target.position = Vector2(435, 225)
+	add_child(wing_target)
+	wing_target.set_physics_process(false)
+	var bullet: Projectile = scene.instantiate() as Projectile
+	bullet.configure_mode(Modecontrol.MODE1)
+	bullet.position = Vector2(500, 650)
+	add_child(bullet)
+	bullet.set_physics_process(false)
+	bullet.rotation = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var shield_before: int = tank.tank_shield_hp
+	var tank_before: int = tank.health
+	var gap_before: int = gap_target.health
+	var wing_before: int = wing_target.health
+	bullet.global_position = Vector2(500, 335)
+	bullet._sweep_wave(bullet.global_position)
+	_check(bullet.wave_cut and bullet.wave_live.has(true) and bullet.wave_live.has(false),
+		"Offset shield absorbs only the overlapping wave strips")
+	_check(tank.tank_shield_hp == shield_before and tank.health == tank_before,
+		"Active tank shield remains undamaged and protects hull")
+	_check(bullet.pierce == Modecontrol.modes[Modecontrol.MODE1]["pierce"] - 1,
+		"Multiple strips against one shield consume only one pierce")
+	_check(not bullet.get_node("Skin").visible and not bullet.projectile_glow.visible,
+		"No intact wave artwork or glow remains over the absorbed gap")
+	bullet.global_position = Vector2(500, 135)
+	bullet._sweep_wave(bullet.global_position)
+	_check(gap_target.health == gap_before, "Absorbed gap cannot damage hull behind shield")
+	_check(wing_target.health == wing_before - bullet.damage,
+		"Surviving wave wing damages target once despite overlapping strips")
+	bullet._sweep_wave(bullet.global_position)
+	_check(wing_target.health == wing_before - bullet.damage,
+		"Repeated collision queries never duplicate damage")
+	bullet.free()
+	tank.free()
+	gap_target.free()
+	wing_target.free()
+	player.free()
+
 
 ## Record and print a failed projectile assertion.
 func _check(ok: bool, description: String) -> void:

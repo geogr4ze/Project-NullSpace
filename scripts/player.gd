@@ -26,6 +26,9 @@ const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
 const LASER_MOVE_MULTIPLIER: float = 0.3
 const LASER_RECOIL_SPEED: float = 270.0
+const ANCHOR_RECOIL_SPEED: float = 135.0
+const WAVE_RECOIL_SPEED: float = 54.0
+const OVERHEAT_SHIELD_RECOVERY: float = 1.5
 const MODE1_CHARGE_TIME: float = 1.3
 
 # Mobility Variables
@@ -52,6 +55,7 @@ var rdtype: Dictionary = {
 # Shield Variables
 var shield_act: bool = false
 var shield_conf: bool = false
+var shield_recovery_remaining: float = 0.0
 
 @onready var player_skin: AnimatedSprite2D = $PlayerSkin
 @onready var ship_glow: ShipGlowScript = $GlowHalo
@@ -88,12 +92,17 @@ var charge_ball: EnergyBall
 var dash_blades: DashBlades
 var dash_ship_form: DashShipForm
 var charge_animation_elapsed: float = 0.0
+var skin_rest_position: Vector2
+var glow_rest_position: Vector2
+var anchor_heat_added: bool = false
 var crosshair: ImageTexture
 var alternate_crosshair: ImageTexture
 var mode_requests: Array[StringName] = []
 
 ## Connect damage, pickup, upgrade and weapon-mode signals; initialize the current mode and effects.
 func _ready():
+	skin_rest_position = player_skin.position
+	glow_rest_position = ship_glow.position
 	Signalbus.hit.connect(_on_hit)
 	Signalbus.energy.connect(_on_energy)
 	Signalbus.mine_hit.connect(_on_mine)
@@ -176,7 +185,7 @@ func _change_mode(mode: int) -> void:
 	shield_skin.animation = Modecontrol.modes[mode]["skin"]
 	$Default.set_deferred("polygon", Modecontrol.modes[mode]["collision"])
 	ship_glow.match_sprite(player_skin)
-	if shield <= 0 or m2_kill or !shield_conf:
+	if shield <= 0 or m2_kill or shield_recovery_remaining > 0.0 or !shield_conf:
 		shield_skin.frame = 7
 
 ## Record combat-button releases even over the HUD. Releasing right-click leaves mode unchanged.
@@ -243,6 +252,7 @@ func _notification(what: int) -> void:
 func _physics_process(delta: float) -> void:
 	if death:
 		return
+	_advance_shield_recovery(delta)
 	handle_rotation(delta)
 	dash_control(delta)
 	secondary_control(delta)
@@ -284,38 +294,50 @@ func dash_control(delta: float) -> void:
 	gravity_cooldown = maxf(0.0, gravity_cooldown - delta)
 	pulse_cooldown = maxf(0.0, pulse_cooldown - delta)
 
-## Consume accepted alternate left-click presses/releases; taps use minimum charge.
-## Dash and anchor execute on release and return to primary only on success.
-## Restore the shield when eligible (after dash travel for the default ship).
+## Advance charge while held; the anchor may remain fully charged for five seconds.
+## Release or timeout attempts the selected ability exactly once.
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
 		_begin_secondary()
 	secondary_requested = false
 	if secondary_charging:
-		if secondary_released:
-			var fraction: float = Secondary.charge_fraction(secondary_elapsed)
-			var selected_mode: int = secondary_mode
-			var cursor: Vector2 = get_global_mouse_position()
-			secondary_charging = false
-			secondary_mode = -1
-			var activated: bool = false
-			if selected_mode == Modecontrol.DEFAULT:
-				activated = _try_start_dash(cursor, fraction)
-				if not activated and shield_conf:
-					_shield_act()
-			elif selected_mode == Modecontrol.MODE2:
-				activated = _try_launch_anchor(cursor, fraction)
-				_shield_act()
-			if activated:
-				secondary_alt_active = false
-				_set_crosshair(true)
-			secondary_elapsed = 0.0
-			charge_animation_elapsed = 0.0
-			charge_ball.hide()
-			_update_aim_preview()
-		elif secondary_held:
-			secondary_elapsed = minf(secondary_elapsed + delta, Secondary.CHARGE_SECONDS)
+		var limit: float = Secondary.CHARGE_SECONDS
+		if secondary_mode == Modecontrol.MODE2:
+			limit += Secondary.ANCHOR_MAX_HOLD_SECONDS
+		if secondary_held and not secondary_released:
+			secondary_elapsed = minf(secondary_elapsed + delta, limit)
+		var timed_out: bool = secondary_mode == Modecontrol.MODE2 and secondary_elapsed >= limit
+		if secondary_released or timed_out:
+			_finish_secondary()
 	secondary_released = false
+
+
+## Attempt the charged ability, restoring the shield when eligible and clearing held input.
+## Successful abilities return to primary; unsuccessful attempts retain the alternate selection.
+func _finish_secondary() -> void:
+	var fraction: float = Secondary.charge_fraction(secondary_elapsed)
+	var selected_mode: int = secondary_mode
+	var cursor: Vector2 = get_global_mouse_position()
+	secondary_charging = false
+	secondary_held = false
+	secondary_mode = -1
+	var activated: bool = false
+	if selected_mode == Modecontrol.DEFAULT:
+		activated = _try_start_dash(cursor, fraction)
+		if not activated:
+			_shield_act()
+	elif selected_mode == Modecontrol.MODE2:
+		activated = _try_launch_anchor(cursor, fraction)
+		_shield_act()
+	if activated:
+		secondary_alt_active = false
+		_set_crosshair(true)
+	secondary_elapsed = 0.0
+	charge_animation_elapsed = 0.0
+	_reset_anchor_shake()
+	charge_ball.hide()
+	_update_aim_preview()
+
 
 ## Begin an eligible mode-specific secondary; ignore requests during primary fire or cooldown.
 ## Dash and anchor suppress the shield; the dash also shows its compact visual configuration.
@@ -334,7 +356,7 @@ func _begin_secondary() -> void:
 			if Shopcontrol.bought_blades:
 				dash_blades.show_charge(0.0)
 		Modecontrol.MODE2:
-			if gravity_cooldown > 0.0 or is_instance_valid(gravity_anchor):
+			if m2_kill or gravity_cooldown > 0.0 or is_instance_valid(gravity_anchor):
 				return
 			secondary_mode = Modecontrol.MODE2
 			secondary_charging = true
@@ -365,6 +387,7 @@ func _cancel_secondary_charge() -> void:
 	secondary_elapsed = 0.0
 	charge_animation_elapsed = 0.0
 	if is_instance_valid(charge_ball):
+		_reset_anchor_shake()
 		charge_ball.hide()
 	if not dashing:
 		if is_instance_valid(dash_blades):
@@ -419,6 +442,7 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 	if secondary_mode == Modecontrol.MODE2:
 		charge_animation_elapsed += delta
 		charge_ball.global_rotation = 0.0
+		_update_anchor_shake(fraction)
 		charge_ball.show_charge(fraction, charge_animation_elapsed)
 		preview_origin = charge_ball.global_position
 	else:
@@ -428,6 +452,29 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 		else:
 			dash_blades.end_dash()
 	aim_indicator.update_preview(preview_origin, cursor, target, fraction, radius)
+
+## Offset only the ship art and ball drawing, increasing intensity during the full-charge hold.
+## The muzzle, ship collision, aiming preview and physical position remain unchanged.
+func _update_anchor_shake(fraction: float) -> void:
+	var held: float = clampf(
+		(secondary_elapsed - Secondary.CHARGE_SECONDS) / Secondary.ANCHOR_MAX_HOLD_SECONDS,
+		0.0, 1.0
+	)
+	var amplitude: float = fraction * (2.0 + held * 3.0)
+	var jitter: Vector2 = Vector2(
+		sin(charge_animation_elapsed * 78.0), cos(charge_animation_elapsed * 93.0)
+	) * amplitude
+	player_skin.position = skin_rest_position + jitter
+	ship_glow.position = glow_rest_position + jitter
+	charge_ball.charge_shake = jitter.rotated(global_rotation)
+
+
+## Restore the original visual positions after release or cancellation; no physical nodes move.
+func _reset_anchor_shake() -> void:
+	player_skin.position = skin_rest_position
+	ship_glow.position = glow_rest_position
+	charge_ball.charge_shake = Vector2.ZERO
+
 
 ## Start a cursor-directed dash with the tucked ship form, charged range and optional blade damage.
 ## Returns false without consuming energy if unavailable; blades do not gate mobility.
@@ -476,13 +523,20 @@ func _move_dash(delta: float) -> void:
 			_shield_act()
 
 ## Launch one non-damaging gravity anchor toward the charged destination; reject unavailable launches.
-## The persistent field does not interact with laser heat or reset weapon cooldowns.
+## Reject insufficient heat capacity or lockout without costs; successful throws add heat and recoil.
 func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
-	if death or Modecontrol.mode != Modecontrol.MODE2 or gravity_cooldown > 0.0:
+	if death or Modecontrol.mode != Modecontrol.MODE2 or gravity_cooldown > 0.0 or m2_kill:
 		return false
 	if is_instance_valid(gravity_anchor):
 		return false
+	var heat_cost: float = maxoverheat * Secondary.ANCHOR_HEAT_FRACTION
+	var new_heat: float = laser_heat + heat_cost
+	if new_heat > maxoverheat and not is_equal_approx(new_heat, maxoverheat):
+		return false
 	var target: Vector2 = secondary_destination(cursor_position, fraction, Modecontrol.MODE2)
+	var launch_direction: Vector2 = charge_ball.global_position.direction_to(target)
+	if launch_direction.is_zero_approx():
+		launch_direction = Secondary.aim_direction(global_position, cursor_position, global_rotation)
 	gravity_anchor = GravityAnchor.new()
 	# Start at the visibly charged ball, but preserve the original center-based range and timing.
 	gravity_anchor.configure(
@@ -492,6 +546,12 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 	charge_ball.hide()
 	add_child(gravity_anchor)
 	gravity_cooldown = Secondary.ANCHOR_COOLDOWN
+	velocity -= launch_direction * ANCHOR_RECOIL_SPEED
+	laser_heat = minf(maxoverheat, new_heat)
+	anchor_heat_added = true
+	if is_equal_approx(laser_heat, maxoverheat):
+		laser_heat = maxoverheat
+		_enter_overheat()
 	return true
 
 ## Apply the named ship upgrade to live stats, maintaining death and shield state.
@@ -521,7 +581,10 @@ func _shield_deact() -> void:
 ## Restore a configured, nonempty shield unless dashing, charging a secondary or overheated.
 ## This also guards automatic recharge and the primary laser's idle shield recovery.
 func _shield_act() -> void:
-	if shield_conf and !shield_act and shield > 0 and !m2_kill and !dashing and !secondary_charging:
+	if Modecontrol.mode == Modecontrol.MODE2 and fire_held:
+		return
+	if (shield_conf and not shield_act and shield > 0 and not m2_kill
+		and shield_recovery_remaining <= 0.0 and not dashing and not secondary_charging):
 		shield_act = true
 		shield_skin.play_backwards()
 
@@ -630,7 +693,7 @@ func handle_rotation(delta: float) -> void:
 	else:
 		global_rotation = cursor_heading
 
-## Apply relative WASD motion, committed dash travel or a stationary secondary charge.
+## Apply screen-axis WASD motion, committed dash travel or a stationary secondary charge.
 ## Laser primary charge/fire reduces target speed; glide preserves momentum and recoil.
 func handle_movement(delta: float) -> void:
 	if dashing:
@@ -638,13 +701,11 @@ func handle_movement(delta: float) -> void:
 	elif secondary_charging:
 		velocity = Vector2.ZERO
 	else:
-		# W/S move forward/back relative to the cursor-facing ship; A/D strafe.
+		# Movement follows the arena axes independently of cursor-facing rotation.
 		var input_vector: Vector2 = Input.get_vector(
 			"strafe_left", "strafe_right", "move_forward", "move_backward"
 		)
-		var movement_direction: Vector2 = PlayerControlsScript.relative_move_direction(
-			input_vector, global_rotation
-		)
+		var movement_direction: Vector2 = PlayerControlsScript.screen_move_direction(input_vector)
 		var movement_speed: float = max_speed
 		if Modecontrol.mode == Modecontrol.MODE2 and fire_held and not m2_kill:
 			movement_speed *= LASER_MOVE_MULTIPLIER
@@ -702,27 +763,42 @@ func _reset_laser_charge() -> void:
 	charge_time_m2 = 0.0
 	frameindex_m2 = 0
 
-# Heat and cooling run independently of the currently equipped weapon.
-## Accumulate heat during laser firing and cool otherwise; enter lockout at the limit.
-## Update the ship cooldown animation and restore the shield when the lockout ends.
+## Enter thermal lockout for any source of heat; suppress the shield until recovery completes.
+func _enter_overheat() -> void:
+	m2_kill = true
+	shield_recovery_remaining = 0.0
+	_shield_deact()
+	_reset_laser_charge()
+	if Modecontrol.mode == Modecontrol.MODE2:
+		player_skin.play("CD_mode2")
+
+
+## Advance the shield-only post-overheat delay; restore the shield when otherwise eligible.
+func _advance_shield_recovery(delta: float) -> void:
+	if shield_recovery_remaining <= 0.0:
+		return
+	shield_recovery_remaining = maxf(0.0, shield_recovery_remaining - delta)
+	if shield_recovery_remaining <= 0.0:
+		_shield_act()
+
+
+## Accumulate laser heat and cool otherwise, independent of equipped mode.
+## Ending lockout immediately unlocks weapons, but shield recovery takes another 1.5 seconds.
 func _update_laser_heat(delta: float) -> void:
 	if laser_fired_this_tick:
 		laser_heat = minf(maxoverheat, laser_heat + LASER_HEAT_PER_SECOND * delta)
 		if laser_heat >= maxoverheat:
-			m2_kill = true
-			_reset_laser_charge()
-			if Modecontrol.mode == Modecontrol.MODE2:
-				player_skin.play("CD_mode2")
-	else:
+			_enter_overheat()
+	elif not anchor_heat_added:
 		laser_heat = maxf(0.0, laser_heat - LASER_COOL_PER_SECOND * delta)
+	anchor_heat_added = false
 	if m2_kill and laser_heat <= 0.0:
 		m2_kill = false
+		shield_recovery_remaining = OVERHEAT_SHIELD_RECOVERY
 		_reset_laser_charge()
 		if Modecontrol.mode == Modecontrol.MODE2:
 			player_skin.animation = "mode2"
 			player_skin.frame = 0
-		if shield_conf:
-			_shield_act()
 
 ## Advance laser charge/fire and shield state, respecting overheat lockout.
 ## Apply one backward impulse on the first successful shot of each firing cycle.
@@ -766,6 +842,7 @@ func mode1_control(delta: float) -> void:
 		player_skin.frame = frameindex_m1
 		# Fire based on elapsed time, never on an animation frame index.
 		if charge_time_m1 >= MODE1_CHARGE_TIME and fire():
+			velocity += Vector2.DOWN.rotated(global_rotation) * WAVE_RECOIL_SPEED
 			charge_time_m1 = 0.0
 			frameindex_m1 = 0
 			player_skin.frame = 0

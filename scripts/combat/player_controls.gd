@@ -15,15 +15,10 @@ static func aim_rotation(
 		return current_rotation
 	return to_cursor.angle() + PI * 0.5
 
-# Input vector: W = (0,-1), S = (0,1), A = (-1,0), D = (1,0).
-# Rotate that vector into ship-facing world space. Normalize first so
-# pressing two movement keys never exceeds the normal maximum speed.
-## Limit local movement input to unit length and rotate it into world space using ship heading.
-static func relative_move_direction(
-		input_vector: Vector2,
-		ship_rotation: float
-	) -> Vector2:
-	return input_vector.limit_length(1.0).rotated(ship_rotation)
+## Return normalized screen-axis movement input; diagonal movement never exceeds unit speed.
+static func screen_move_direction(input_vector: Vector2) -> Vector2:
+	return input_vector.limit_length(1.0)
+
 
 # The laser should not sweep freely across the playfield. Turning is
 # progressively constrained during charge and tightly capped while firing.

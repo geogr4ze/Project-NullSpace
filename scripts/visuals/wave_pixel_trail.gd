@@ -15,6 +15,7 @@ const PIXEL_BLUE: Color = Color8(0, 115, 255)
 const START_ALPHA: float = 0.94
 
 var emitting: bool = false
+var blocked_ranges: Array[Vector2] = []
 var pixels: Array[Pixel] = []
 var _previous_origin: Vector2
 var _emission_clock: float = 0.0
@@ -26,6 +27,7 @@ func _ready() -> void:
 ## Reset existing particles and timing, seed the wake at the current position and enable updates and redraws.
 func start_emitting() -> void:
 	pixels.clear()
+	blocked_ranges.clear()
 	_emission_clock = 0.0
 	_previous_origin = global_position
 	emitting = true
@@ -73,9 +75,12 @@ func advance(delta: float) -> void:
 ## Create a particle with randomized offset across the emission region, velocity and supplied age; store position in world space.
 func _spawn_pixel(origin: Vector2, age: float) -> void:
 	var pixel: Pixel = Pixel.new()
+	var source_x: float = randf_range(-emission_rect_extents.x, emission_rect_extents.x)
+	for blocked: Vector2 in blocked_ranges:
+		if source_x >= blocked.x and source_x <= blocked.y:
+			return
 	var offset: Vector2 = Vector2(
-		randf_range(-emission_rect_extents.x, emission_rect_extents.x),
-		randf_range(-emission_rect_extents.y, emission_rect_extents.y)
+		source_x, randf_range(-emission_rect_extents.y, emission_rect_extents.y)
 	).rotated(global_rotation)
 	pixel.velocity = Vector2.DOWN.rotated(
 		global_rotation + deg_to_rad(randf_range(-25.0, 25.0))
@@ -84,6 +89,17 @@ func _spawn_pixel(origin: Vector2, age: float) -> void:
 	pixel.age = age
 	pixel.size = 3.0 * randf_range(0.95, 1.45)
 	pixels.append(pixel)
+
+## Emit a small burst of the existing pixel palette at an absorbed wave section's world position.
+func burst(impact: Vector2) -> void:
+	for index: int in 5:
+		var pixel: Pixel = Pixel.new()
+		pixel.world_position = impact + Vector2(randf_range(-3, 3), randf_range(-3, 3))
+		pixel.velocity = Vector2.from_angle(randf() * TAU) * randf_range(24.0, 70.0)
+		pixel.size = randf_range(2.5, 4.0)
+		pixels.append(pixel)
+	queue_redraw()
+
 
 ## Draw all active pixels in local coordinates using size and age-dependent opacity.
 func _draw() -> void:

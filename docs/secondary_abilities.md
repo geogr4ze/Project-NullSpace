@@ -23,7 +23,7 @@ resetting progress. No additional permanent health-style bar is introduced.
 |---|---|---|---|---|
 | 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full | 3 s |
 | 2 — Wave | Repulsion/stun pulse | Right-click | Immediate | 8 s |
-| 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full | 12 s |
+| 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full; 5 s hold | 12 s |
 
 Primary firing and charged alternate mode are mutually exclusive. Toggling
 interrupts an unfinished charge and requires a fresh left-click to attack again.
@@ -32,7 +32,8 @@ mode returns to primary selection. The wave pulse can be used while left-click
 is held, without interrupting the primary shot. Weapon switching
 is blocked while charging, dashing or undergoing the existing primary-fire and
 shield-animation restrictions. A tap before the next physics tick still uses
-the minimum range. Full charge caps the distance without auto-releasing.
+the minimum range. Full charge caps the distance. Dash can remain held; gravity anchor auto-launches after
+five seconds at full charge (5.8 seconds total), if sufficient heat capacity remains.
 While charging dash or gravity anchor, movement and residual drift stop
 immediately; aiming remains available. Moving resumes after cancellation or
 anchor launch, or follows the committed dash on dash release. The instant wave
@@ -133,21 +134,28 @@ automatically on return.
 - Attraction radius: 200 px; field duration: 4 s after landing.
 - Pull speed: up to 340 px/s, reduced near the center.
 - Cooldown: 12 s from launch; at most one active or travelling anchor.
-- No additional energy cost or direct damage.
+- No additional energy cost or direct damage. Each launch adds 35% of maximum
+  laser heat and a 135 px/s recoil opposite actual flight direction. Insufficient
+  remaining capacity or active thermal lockout denies the throw, without any
+  energy, cooldown or recoil cost. Reaching capacity exactly triggers lockout.
 - Tank, railgun and mine ships receive 45% of the normal displacement;
   railguns entering the arena are unaffected until they arrive.
 - The field is independent of weapon selection once deployed.
 - Charge affects placement, not attraction strength, radius or duration.
 - Shield retracts during gravity charge and cannot reactivate through idle
   laser logic or regeneration. Launch/cancellation restores it when configured,
-  nonempty and not blocked by existing laser overheat lockout.
-- The laser's charge time, heat, lockout and cooling rate
-  remain unchanged.
+  nonempty and not blocked by thermal lockout or shield recovery.
+- Cooling and primary laser heat rates are unchanged. Reaching maximum heat
+  from either attack disables the shield. When heat reaches zero, weapons become
+  available immediately, while the shield remains offline for 1.5 more seconds.
+  Normal movement is unaffected by lockout; mode switches and regeneration
+  cannot bypass the shield delay.
 
 ### Gravity visuals
 
 - Charging animates a small pixelated energy ball just ahead of the muzzle.
-  The ball grows with charge and keeps animating even at full charge.
+  The ball grows with charge; ship art and ball shake increasingly during charge
+  and the five-second maximum hold. Shake never displaces the muzzle, hitbox or aim.
 - On release the same-looking ball and its animation phase carry into flight,
   leaving a square blue particle trail in world space until landing.
 - The deployed ball has an unstable pixel shell around a dark core. Three

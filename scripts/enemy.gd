@@ -688,9 +688,8 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript) -> void:
 	if bullet.weapon_mode == Modecontrol.MODE2:
 		# Only the large laser reduces shield HP.
 		tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
-	else:
-		# Default and wave shots are fully consumed rather than retaining
-		# pierce and appearing to pass through the shield.
+	elif bullet.weapon_mode != Modecontrol.MODE1:
+		# Regular shots are consumed; a wave handles absorption per visible strip.
 		bullet.queue_free()
 	if shield_flash != null and shield_flash.is_valid():
 		shield_flash.kill()

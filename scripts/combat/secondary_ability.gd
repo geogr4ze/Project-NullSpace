@@ -3,6 +3,8 @@ extends RefCounted
 const CHARGE_SECONDS: float = 0.8
 const DASH_MIN_DISTANCE: float = 120.0
 const DASH_MAX_DISTANCE: float = 400.0
+const ANCHOR_MAX_HOLD_SECONDS: float = 5.0
+const ANCHOR_HEAT_FRACTION: float = 0.35
 const ANCHOR_MIN_DISTANCE: float = 80.0
 const ANCHOR_MAX_DISTANCE: float = 500.0
 const ANCHOR_RADIUS: float = 200.0

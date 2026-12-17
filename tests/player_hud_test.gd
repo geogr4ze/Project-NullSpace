@@ -250,6 +250,7 @@ func _test_steam_style(status: StatusHUD) -> void:
 ## Verify real damage/regeneration callbacks update numbers immediately but animate fill only.
 ## This fixture keeps the player alive and uses the real health and shield caps.
 func _test_vitals(player: Player, status: StatusHUD) -> void:
+	player._advance_shield_recovery(player.OVERHEAT_SHIELD_RECOVERY)
 	player.shield_conf = true
 	player.shield_act = true
 	player.shield = player.max_shield

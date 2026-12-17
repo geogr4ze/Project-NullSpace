@@ -31,21 +31,15 @@ func _run() -> void:
 	), "Mouse left of ship aims left")
 	_check(is_equal_approx(Controls.aim_rotation(center, center, 1.2), 1.2),
 		"Coincident cursor does not trigger erratic rotation")
-	_check(Controls.relative_move_direction(Vector2.UP, 0.0).is_equal_approx(
-		Vector2.UP), "W goes forward with ship facing up")
-	_check(Controls.relative_move_direction(Vector2.DOWN, 0.0).is_equal_approx(
-		Vector2.DOWN), "S goes backward with ship facing up")
-	_check(Controls.relative_move_direction(Vector2.LEFT, 0.0).is_equal_approx(
-		Vector2.LEFT), "A strafes left with ship facing up")
-	_check(Controls.relative_move_direction(Vector2.RIGHT, 0.0).is_equal_approx(
-		Vector2.RIGHT), "D strafes right with ship facing up")
-	_check(Controls.relative_move_direction(Vector2.UP, PI / 2.0).is_equal_approx(
-		Vector2.RIGHT), "W follows the mouse when aiming right")
-	_check(Controls.relative_move_direction(Vector2.LEFT, PI / 2.0).is_equal_approx(
-		Vector2.UP), "A strafes left relative to the mouse-facing ship")
-	var diagonal: Vector2 = Controls.relative_move_direction(
-		Vector2(-1, -1), PI / 3.0
-	)
+	_check(Controls.screen_move_direction(Vector2.UP).is_equal_approx(Vector2.UP),
+		"W always moves upward")
+	_check(Controls.screen_move_direction(Vector2.DOWN).is_equal_approx(Vector2.DOWN),
+		"S always moves downward")
+	_check(Controls.screen_move_direction(Vector2.LEFT).is_equal_approx(Vector2.LEFT),
+		"A always moves left")
+	_check(Controls.screen_move_direction(Vector2.RIGHT).is_equal_approx(Vector2.RIGHT),
+		"D always moves right")
+	var diagonal: Vector2 = Controls.screen_move_direction(Vector2(-1, -1))
 	_check(is_equal_approx(diagonal.length(), 1.0),
 		"Diagonal WASD does not increase movement speed")
 	# Non-laser cursor aim remains immediate; holding the laser limits
@@ -117,7 +111,7 @@ func _run() -> void:
 		)
 	_check(is_equal_approx(sixty_steps, thirty_steps),
 		"Laser turn speed is independent of frame rate")
-	_check(Controls.relative_move_direction(Vector2.ZERO, PI).is_zero_approx(),
+	_check(Controls.screen_move_direction(Vector2.ZERO).is_zero_approx(),
 		"No keypress results in no commanded movement")
 	_check(_mapped_to_key("strafe_left", KEY_A), "A is mapped to strafe_left")
 	_check(_mapped_to_key("strafe_right", KEY_D), "D is mapped to strafe_right")
@@ -236,6 +230,8 @@ func _test_gameplay_inputs() -> void:
 	_test_charge_input(player, arena)
 	_test_dash(player, arena)
 	_test_anchor(player, main, arena)
+	_test_anchor_heat_and_timeout(player, arena)
+	_test_wave_recoil(player)
 	_test_pulse(player, main, arena)
 	main.free()
 	Shopcontrol.reset_run()
@@ -246,15 +242,18 @@ func _test_gameplay_inputs() -> void:
 func _test_laser_mobility(player: Player) -> void:
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	player.global_position = Vector2(800, 450)
-	player.global_rotation = 0.0
+	player.global_rotation = PI / 2.0
 	player.velocity = Vector2.ZERO
 	player.laser_heat = 0.0
 	player.fire_held = true
 	Input.action_press(&"move_forward")
 	player.handle_movement(1.0)
-	_check(is_equal_approx(player.velocity.length(), player.max_speed * 0.4),
-		"Charging laser reduces movement to 40 percent of normal speed")
+	_check(is_equal_approx(player.velocity.length(), player.max_speed * player.LASER_MOVE_MULTIPLIER),
+		"Charging laser reduces movement to 30 percent of normal speed")
+	_check(player.velocity.normalized().is_equal_approx(Vector2.UP),
+		"W moves up even while aiming right")
 	Input.action_release(&"move_forward")
+	player.global_rotation = 0.0
 	player.velocity = Vector2.ZERO
 	player.shot_timer.advance(10.0)
 	player.mode2_control(player.LASER_CHARGE_TIME)
@@ -483,7 +482,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	player.shield_skin.stop()
 	player.global_position = Vector2(300, 350)
-	player.laser_heat = 2.0
+	player.laser_heat = 1.5
 	player.shield_conf = true
 	player.shield_act = true
 	_check(not player._try_start_dash(arena), "Laser cannot use default dash")
@@ -517,8 +516,16 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	var expected_flight_time: float = (
 		player.global_position.distance_to(predicted) / Ability.ANCHOR_THROW_SPEED
 	)
+	_check(not player.charge_ball.charge_shake.is_zero_approx(),
+		"Fully charged ball shakes without moving its launch origin")
+	player.velocity = Vector2.ZERO
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
+	_check(player.velocity.is_equal_approx(
+		-launch_position.direction_to(predicted) * player.ANCHOR_RECOIL_SPEED
+	), "Gravity launch recoils opposite the actual throw direction")
+	_check(player.player_skin.position.is_equal_approx(player.skin_rest_position),
+		"Launching restores the ship artwork position")
 	_check(not player.secondary_alt_active and player._selected_crosshair() == player.crosshair,
 		"Anchor launch restores primary mode and cursor")
 	_check(player.shield_act, "Gravity launch restores the eligible shield immediately")
@@ -537,7 +544,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 		"Launch animation preserves previous travel timing")
 	_check(player.aim_indicator.cooling_down and is_zero_approx(player.aim_indicator.fraction),
 		"Laser secondary shows its independent cooldown immediately on release")
-	_check(is_equal_approx(player.laser_heat, 2.0), "Anchor does not change laser heat")
+	_check(is_equal_approx(player.laser_heat, 2.55), "Anchor adds 35 percent maximum heat")
 	_check(not player._try_launch_anchor(arena, 0.0), "Anchor cooldown blocks another throw")
 	_check_movement_available(player, "Gravity launch restores movement")
 
@@ -596,6 +603,9 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	_check(anchor.is_queued_for_deletion(), "Anchor is freed after visual collapse completes")
 	anchor.free()
 	player.dash_control(Ability.ANCHOR_COOLDOWN)
+	player.laser_fired_this_tick = false
+	player._update_laser_heat(0.0)
+	player._update_laser_heat(10.0)
 	_check(player._try_launch_anchor(player.global_position + Vector2.RIGHT * 100.0, 0.0),
 		"Anchor cooldown expires")
 	anchor = player.gravity_anchor
@@ -631,6 +641,81 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	player._shield_act()
 	basic.free()
 	tank.free()
+
+## Verify exact-capacity and insufficient-capacity throws, the five-second full-charge timeout,
+## and independent post-overheat shield recovery. Reset all changed player state afterward.
+func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	player.gravity_cooldown = 0.0
+	player.laser_heat = player.maxoverheat * 0.66
+	player.velocity = Vector2.ZERO
+	var energy_before: int = player.energy
+	_check(not player._try_launch_anchor(arena, 1.0),
+		"Insufficient heat capacity rejects a gravity throw")
+	_check(player.energy == energy_before and player.velocity.is_zero_approx()
+		and is_zero_approx(player.gravity_cooldown), "Rejected throw has no side effects")
+	player.laser_heat = player.maxoverheat * 0.65
+	player.secondary_alt_active = true
+	player.secondary_held = true
+	player.secondary_requested = true
+	player.secondary_control(Ability.CHARGE_SECONDS + 4.99)
+	_check(player.secondary_charging and not is_instance_valid(player.gravity_anchor),
+		"Full charge may be held for just under five seconds")
+	player.secondary_control(0.02)
+	_check(is_instance_valid(player.gravity_anchor) and not player.secondary_charging
+		and not player.secondary_held and not player.secondary_alt_active,
+		"Five seconds at full charge automatically launches and returns to primary")
+	_check(player.m2_kill and not player.shield_act
+		and is_equal_approx(player.laser_heat, player.maxoverheat),
+		"Exactly the remaining heat capacity triggers lockout")
+	if is_instance_valid(player.gravity_anchor):
+		player.gravity_anchor.free()
+	player.gravity_cooldown = 0.0
+	_check(not player._try_launch_anchor(arena, 0.0), "Lockout rejects another gravity throw")
+	player.laser_fired_this_tick = false
+	player._update_laser_heat(0.0)
+	player._update_laser_heat(10.0)
+	_check(not player.m2_kill and not player.shield_act,
+		"Weapon lockout ends before shield recovery")
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	player._shield_act()
+	player._on_shield_regen_timeout()
+	_check(not player.shield_act, "Switching mode and regenerating cannot bypass the delay")
+	player._advance_shield_recovery(player.OVERHEAT_SHIELD_RECOVERY - 0.01)
+	_check(not player.shield_act, "Shield remains offline until delay expires")
+	player._advance_shield_recovery(0.02)
+	_check(player.shield_act, "Eligible shield restores after the extra delay")
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	player.laser_heat = player.maxoverheat * 0.66
+	player.secondary_alt_active = true
+	player.secondary_held = true
+	player.secondary_requested = true
+	player.secondary_control(Ability.CHARGE_SECONDS + Ability.ANCHOR_MAX_HOLD_SECONDS)
+	_check(not player.secondary_charging and not player.secondary_held
+		and player.secondary_alt_active and not is_instance_valid(player.gravity_anchor),
+		"Insufficient capacity cancels timed-out charge without committing a shot")
+	player._cancel_secondary_charge()
+	player.secondary_alt_active = false
+	player.laser_heat = 0.0
+
+
+## Verify that charging and failed wave shots produce no impulse, while each successful shot does.
+func _test_wave_recoil(player: Player) -> void:
+	Modecontrol.set_mode(Modecontrol.MODE1)
+	player.global_rotation = 0.0
+	player.velocity = Vector2.ZERO
+	player.fire_held = true
+	player.charge_time_m1 = 0.0
+	player.shot_timer.advance(10.0)
+	player.mode1_control(player.MODE1_CHARGE_TIME * 0.5)
+	_check(player.velocity.is_zero_approx(), "Charging wave does not recoil")
+	player.mode1_control(player.MODE1_CHARGE_TIME * 0.5)
+	_check(player.velocity.is_equal_approx(Vector2.DOWN * player.WAVE_RECOIL_SPEED),
+		"Successful wave shot recoils backward")
+	player.fire_held = false
+	player.mode1_control(0.0)
+	player.velocity = Vector2.ZERO
+
 
 ## Verify an instant right-click pulse, enlarged radius, cooldown and concurrent primary input.
 func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
