@@ -24,8 +24,8 @@ const DASH_SPEED: float = 900.0
 const LASER_CHARGE_TIME: float = 1.25
 const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
-const LASER_MOVE_MULTIPLIER: float = 0.4
-const LASER_RECOIL_SPEED: float = 135.0
+const LASER_MOVE_MULTIPLIER: float = 0.3
+const LASER_RECOIL_SPEED: float = 270.0
 const MODE1_CHARGE_TIME: float = 1.3
 
 # Mobility Variables

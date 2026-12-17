@@ -162,4 +162,3 @@ func register_hit(target: Node2D) -> bool:
 	if pierce <= 0:
 		queue_free()
 	return true
-
