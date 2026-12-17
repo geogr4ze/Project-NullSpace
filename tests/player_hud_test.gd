@@ -84,7 +84,7 @@ func _run() -> void:
 	Shopcontrol.reset_run()
 	get_tree().quit(1 if failures else 0)
 
-## Verify distinct binary pixel masks and that the shared counter font fits the bar tracks.
+## Verify distinct binary pixel masks and that the bold bar font fits the existing tracks.
 ## The supplied HUD must already be configured.
 func _test_style(status: StatusHUD) -> void:
 	var seen: Dictionary = {}
@@ -97,18 +97,22 @@ func _test_style(status: StatusHUD) -> void:
 		_check(not seen.has(encoded), "Glyph %d has a distinct silhouette" % kind)
 		seen[encoded] = true
 		_check(mask == Glyphs.icon_mask(kind), "Glyph %d retains its cached mask" % kind)
+	var weight_tag: int = TextServerManager.get_primary_interface().name_to_tag("wght")
+	_check(status.bar_font.base_font == status.FONT
+		and status.bar_font.variation_opentype.get(weight_tag, 0) == 700,
+		"Bar values use the bold weight of the shared font family")
 	for counter: Label in status.counters:
 		_check(counter.get_theme_font("font") == status.FONT,
-			"Bar values and counters share the same font resource and weight")
+			"Counters keep the original font and weight")
 	_check(status.BAR_NUMBER_COLOR == Color.WHITE and status.BAR_NUMBER_OUTLINE == 3,
 		"Numbers retain white text and a subtle dark outline")
 	var examples: Array[String] = ["50 / 50", "25 / 25", "100%"]
 	for index: int in examples.size():
 		var font_size: int = 25 if index == 0 else 22
-		var width: float = status.FONT.get_string_size(
+		var width: float = status.bar_font.get_string_size(
 			examples[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		_check(width + 2.0 * status.BAR_NUMBER_OUTLINE <= status.BAR_SIZES[index].x - 8.0,
-			"Shared-font value fits the unchanged gauge dimensions")
+			"Bold value fits the unchanged gauge dimensions")
 
 ## Verify positive heat retains the expanded HUD in either other mode until cooling reaches zero.
 func _test_retained_heat(player: Player, status: StatusHUD, base: float, energy: Label) -> void:

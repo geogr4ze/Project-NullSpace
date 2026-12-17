@@ -4,7 +4,7 @@
   green hull, blue shield, and amber heat. Icons replace normal word labels.
 - Health is 342 px wide; shield is 286 px and heat 246 px (another approximately 40% larger).
   30 px icons retain the line-art silhouettes on a fine 18-by-18 binary pixel grid.
-  Live values use the same Space Grotesk font and weight as the counters, with
+  Live values use the counters’ Space Grotesk font family at bold weight 700, with
   white text and a subtle 3 px dark outline directly over the bar fill. Values
   display current / maximum hull and shield, and percentage heat. An unconfigured
   shield reads zero.
@@ -38,7 +38,7 @@
 ## Verification
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`
-to check the real scene, distinct binary glyph masks, shared counter and bar font,
+to check the real scene, distinct binary glyph masks, bold bar font and unchanged counter font,
 value fit, size, counter positions, cooling, animation reversal,
 real damage and regeneration callbacks, broken shield glyph, opacity, themed button
 size/hover/input, shop opening, hidden heat layout and actual round-start retraction.
