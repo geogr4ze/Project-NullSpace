@@ -2,11 +2,16 @@ extends CanvasLayer
 
 signal spawn_requested(enemy_type: int, count: int, viewport_location: Vector2)
 signal energy_requested(count: int, viewport_location: Vector2)
+signal wave_requested(wave_number: int)
+signal set_energy_requested(amount: int)
+signal set_money_requested(amount: int)
 signal clear_requested
 signal reset_requested
 signal exit_requested
 
 const MAX_QUANTITY: int = 100
+# Whole-number resource edits remain exact when represented by SpinBox's float value.
+const MAX_BALANCE: int = 1000000000000
 const HUD_FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 
 enum Placement {NONE, ENEMY, ENERGY}
@@ -19,6 +24,10 @@ var panel: PanelContainer
 var body: VBoxContainer
 var notice: Label
 var spawn_button: Button
+var wave_selector: SpinBox
+var wave_button: Button
+var energy_value: SpinBox
+var money_value: SpinBox
 var toggle_button: Button
 var placement_kind: Placement = Placement.NONE
 var pending_enemy: int
@@ -36,7 +45,9 @@ static func enemy_label(enemy_type: int) -> String:
 
 ## Build the sandbox controls above the existing HUD; only the panel captures normal clicks.
 func _ready() -> void:
-	layer = 20
+	layer = 10
+	# Observe shop pause/resume even while gameplay is paused; hide all sandbox input then.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var root: Control = Control.new()
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -52,7 +63,7 @@ func _ready() -> void:
 	panel = PanelContainer.new()
 	root.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -320.0
+	panel.offset_left = -380.0
 	panel.offset_right = -20.0
 	panel.offset_top = 20.0
 	panel.offset_bottom = 20.0
@@ -72,35 +83,84 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 8)
 	content.add_child(body)
 
-	_add_label(body, "Enemy")
+	# Put the three manual spawn settings on compact rows.
+	var enemy_row: HBoxContainer = _labeled_row("Enemy")
 	enemy_selector = OptionButton.new()
 	enemy_selector.focus_mode = Control.FOCUS_NONE
+	enemy_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for enemy_type: int in Wavecontrol.enemies:
 		enemy_selector.add_item(enemy_label(enemy_type), enemy_type)
-	body.add_child(enemy_selector)
-	_add_label(body, "Quantity")
-	quantity = SpinBox.new()
-	quantity.min_value = 1
-	quantity.max_value = MAX_QUANTITY
-	quantity.step = 1
-	quantity.value = 1
-	body.add_child(quantity)
-	_add_label(body, "Location")
+	enemy_row.add_child(enemy_selector)
+	quantity = _add_number(_labeled_row("Quantity"), 1, MAX_QUANTITY, 1)
+	var location_row: HBoxContainer = _labeled_row("Location")
 	location_selector = OptionButton.new()
-	location_selector.add_item("Arena edges")
+	location_selector.add_item("Random / arena edges")
 	location_selector.add_item("Pick location")
 	location_selector.focus_mode = Control.FOCUS_NONE
-	body.add_child(location_selector)
+	location_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	location_row.add_child(location_selector)
 
 	spawn_button = _add_button(body, "Spawn enemies", _on_spawn_pressed)
-	_add_button(body, "Spawn energy", _on_energy_pressed)
+	_add_button(body, "Spawn energy portals", _on_energy_pressed)
 	body.add_child(HSeparator.new())
-	_add_button(body, "Clear enemies / shots", _on_clear_pressed)
+	var wave_row: HBoxContainer = HBoxContainer.new()
+	body.add_child(wave_row)
+	wave_selector = _add_number(wave_row, 1, Wavecontrol.max_wave, 1)
+	wave_button = _add_button(wave_row, "Spawn wave", _on_wave_pressed)
+
+	var energy_row: HBoxContainer = HBoxContainer.new()
+	body.add_child(energy_row)
+	energy_value = _add_number(energy_row, 0, MAX_BALANCE, 0)
+	_add_button(energy_row, "Set energy", _on_set_energy_pressed)
+	var money_row: HBoxContainer = HBoxContainer.new()
+	body.add_child(money_row)
+	money_value = _add_number(money_row, 0, MAX_BALANCE, 0)
+	_add_button(money_row, "Set money", _on_set_money_pressed)
+
+	body.add_child(HSeparator.new())
+	_add_button(body, "Clear arena", _on_clear_pressed)
 	_add_button(body, "Reset ship", _on_reset_pressed)
 	_add_button(body, "Main menu", _on_exit_pressed)
-	notice = _add_label(body, "Select an enemy to begin.")
+	notice = _add_label(body, "Select a wave or spawn enemies.")
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.custom_minimum_size = Vector2(0.0, 50.0)
+
+
+## Seed the resource edit fields with the starting live balances; no edits are emitted.
+func configure(energy: int, money: int) -> void:
+	energy_value.value = energy
+	money_value.value = money
+
+
+## Hide the panel during the real shop's pause; ordinary combat remains fully interactive.
+func _process(_delta: float) -> void:
+	visible = not Shopcontrol.shop_open
+
+
+## Prevent overlapping wave requests while a selected wave is active.
+func set_wave_active(active: bool) -> void:
+	wave_button.disabled = active
+
+
+## Add a horizontally aligned setting row with a consistent label width.
+func _labeled_row(value: String) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	body.add_child(row)
+	var label: Label = _add_label(row, value)
+	label.custom_minimum_size.x = 76.0
+	return row
+
+
+## Add a bounded, integer-only editable field; return it for explicit apply actions.
+func _add_number(parent: Container, minimum: int, maximum: int, initial: int) -> SpinBox:
+	var field: SpinBox = SpinBox.new()
+	field.min_value = minimum
+	field.max_value = maximum
+	field.step = 1
+	field.value = initial
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(field)
+	return field
 
 
 ## Return a dark, square-edged HUD-style surface with readable padding.
@@ -167,6 +227,7 @@ func _toggle_panel() -> void:
 
 ## Spawn immediately at the edges or arm a manual placement using the selected type and count.
 func _on_spawn_pressed() -> void:
+	quantity.apply()
 	_cancel_placement()
 	var enemy_type: int = enemy_selector.get_selected_id()
 	var count: int = int(quantity.value)
@@ -177,10 +238,35 @@ func _on_spawn_pressed() -> void:
 		_arm_placement(Placement.ENEMY, count)
 
 
-## Arm manual placement of the selected number of ordinary energy pickups.
+## Open the selected number of ordinary portals randomly or at the clicked placement.
 func _on_energy_pressed() -> void:
+	quantity.apply()
 	_cancel_placement()
-	_arm_placement(Placement.ENERGY, int(quantity.value))
+	if location_selector.selected == 0:
+		energy_requested.emit(int(quantity.value), Vector2.INF)
+	else:
+		_arm_placement(Placement.ENERGY, int(quantity.value))
+
+
+## Request the selected full campaign wave after releasing any focused edit field.
+func _on_wave_pressed() -> void:
+	wave_selector.apply()
+	_cancel_placement()
+	wave_requested.emit(int(wave_selector.value))
+
+
+## Apply the explicitly edited energy balance; do not change energy while typing.
+func _on_set_energy_pressed() -> void:
+	energy_value.apply()
+	_cancel_placement()
+	set_energy_requested.emit(int(energy_value.value))
+
+
+## Apply the explicitly edited cash balance; do not change cash while typing.
+func _on_set_money_pressed() -> void:
+	money_value.apply()
+	_cancel_placement()
+	set_money_requested.emit(int(money_value.value))
 
 
 ## Capture arena mouse presses until a click completes or cancels the requested placement.

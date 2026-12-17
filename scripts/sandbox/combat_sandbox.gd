@@ -1,7 +1,6 @@
 extends "res://scripts/main.gd"
 
 const SandboxPanel = preload("res://scripts/sandbox/sandbox_panel.gd")
-const EnergyPickup = preload("res://scenes/energy.tscn")
 const EnemyBullet = preload("res://scripts/enemy_bullet.gd")
 const EnemyMine = preload("res://scripts/enemy_mine.gd")
 const RailgunFlash = preload("res://scripts/visuals/railgun_muzzle_flash.gd")
@@ -18,25 +17,29 @@ var leaving: bool = false
 
 
 ## Establish fresh sandbox-only global state before the inherited arena/player enters the tree.
-## Cancel campaign spawning and prevent any wave from starting during the sandbox session.
+## Cancel campaign spawning; only manually selected sandbox encounters can start.
 func _enter_tree() -> void:
-	Wavecontrol.reset_run()
-	Wavecontrol.stop_run()
+	Wavecontrol.enter_sandbox()
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
 
 
-## Reuse the real arena and HUD; hide wave/shop controls and attach the sandbox controls.
+## Reuse the real arena, HUD and upgrade shop; attach sandbox-only controls and signals.
 func _ready() -> void:
 	super._ready()
-	Signalbus.test_mode.emit()
-	hud.wave_label.hide()
 	ship.reset_for_sandbox(STARTING_ENERGY)
 	hud.update_energy(ship.energy)
 	sandbox_panel = SandboxPanel.new()
 	add_child(sandbox_panel)
+	sandbox_panel.configure(STARTING_ENERGY, int(Shopcontrol.shopmoney))
+	# Include the sandbox panel in the exact same proximity fade loop as HUD buttons.
+	hud.status_hud.tabs.append(sandbox_panel.panel)
 	sandbox_panel.spawn_requested.connect(_spawn_selected)
-	sandbox_panel.energy_requested.connect(_spawn_pickups)
+	sandbox_panel.energy_requested.connect(_spawn_portals)
+	sandbox_panel.wave_requested.connect(_start_selected_wave)
+	sandbox_panel.set_energy_requested.connect(_set_energy)
+	sandbox_panel.set_money_requested.connect(_set_money)
+	Signalbus.wave_complete.connect(_on_sandbox_wave_complete)
 	sandbox_panel.clear_requested.connect(clear_combatants)
 	sandbox_panel.reset_requested.connect(reset_ship)
 	sandbox_panel.exit_requested.connect(_leave)
@@ -64,9 +67,36 @@ func _on_game_over(_won: bool) -> void:
 	pass
 
 
-## Do not spawn automatic wave energy or announce wave numbers in this environment.
-func _on_next_wave(_wave_number: int) -> void:
-	pass
+## Start the selected roster through the ordinary wave scheduler without automatic advancement.
+## A second wave is rejected until the active one finishes or the arena is cleared.
+func _start_selected_wave(wave_number: int) -> void:
+	if leaving or Shopcontrol.shop_open:
+		return
+	if not Wavecontrol.start_sandbox_wave(wave_number):
+		sandbox_panel.set_notice("Finish or clear the active wave first.")
+		return
+	sandbox_panel.set_wave_active(true)
+	sandbox_panel.set_notice("Wave %d started." % wave_number)
+
+
+## Report completion without starting another wave, and re-enable the wave selector.
+func _on_sandbox_wave_complete(wave_number: int) -> void:
+	sandbox_panel.set_wave_active(false)
+	sandbox_panel.set_notice("Wave %d complete. Choose another wave." % wave_number)
+
+
+## Set the live ship's nonnegative energy and immediately synchronize the real HUD.
+func _set_energy(amount: int) -> void:
+	ship.energy = clampi(amount, 0, SandboxPanel.MAX_BALANCE)
+	hud.update_energy(ship.energy)
+	sandbox_panel.set_notice("Energy set to %d." % ship.energy)
+
+
+## Set the actual shop balance, notify listeners and immediately synchronize the real HUD.
+func _set_money(amount: int) -> void:
+	Shopcontrol.shopmoney = float(clampi(amount, 0, SandboxPanel.MAX_BALANCE))
+	Signalbus.shop_money_changed.emit()
+	sandbox_panel.set_notice("Credits set to $%d." % int(Shopcontrol.shopmoney))
 
 
 ## Return the viewport's bounds in world coordinates so spawns follow the current arena size.
@@ -137,22 +167,35 @@ func _spawn_selected(enemy_type: int, count: int, viewport_location: Vector2) ->
 	])
 
 
-## Spawn collectible energy directly through the ordinary pickup scene at chosen world positions.
-func _spawn_pickups(count: int, viewport_location: Vector2) -> void:
-	if leaving or not viewport_location.is_finite() or count <= 0:
+## Spawn ordinary animated portals. A finite click chooses a spaced formation;
+## an infinite location uses random in-arena positions like campaign portals.
+func _spawn_portals(count: int, viewport_location: Vector2) -> void:
+	if leaving or count <= 0:
 		return
 	count = mini(count, SandboxPanel.MAX_QUANTITY)
-	var world: Vector2 = get_canvas_transform().affine_inverse() * viewport_location
-	for location: Vector2 in _formation_positions(world, count):
-		var pickup: RigidBody2D = EnergyPickup.instantiate() as RigidBody2D
-		pickup.position = to_local(location)
-		add_child(pickup)
-	sandbox_panel.set_notice("Spawned %d energy pickups." % count)
+	var positions: Array[Vector2] = []
+	if viewport_location.is_finite():
+		var world: Vector2 = get_canvas_transform().affine_inverse() * viewport_location
+		positions = _formation_positions(world, count)
+	else:
+		var bounds: Rect2 = _arena_bounds()
+		var margin: float = minf(100.0, minf(bounds.size.x, bounds.size.y) * 0.2)
+		bounds = bounds.grow(-margin)
+		for index: int in count:
+			positions.append(Vector2(randf_range(bounds.position.x, bounds.end.x),
+				randf_range(bounds.position.y, bounds.end.y)))
+	for location: Vector2 in positions:
+		var portal: Node2D = portal_scene.instantiate() as Node2D
+		portal.position = to_local(location)
+		add_child(portal)
+	sandbox_panel.set_notice("Opened %d energy portals." % count)
 
 
-## Remove enemies, shots, mines and active combat effects without awarding kills or advancing waves.
-## Energy pickups remain for resource-related testing.
+## Cancel queued wave and portal spawns, remove enemies and active combat effects without rewards.
+## Already spawned energy pickups remain for resource-related testing.
 func clear_combatants() -> void:
+	Wavecontrol.stop_run()
+	energy_generation += 1
 	ship.clear_active_secondary_effects()
 	for child: Node in get_children():
 		if child is EnemyShipScript:
@@ -162,12 +205,14 @@ func clear_combatants() -> void:
 			continue
 		child.process_mode = Node.PROCESS_MODE_DISABLED
 		child.queue_free()
-	sandbox_panel.set_notice("Enemies and shots cleared.")
+	hud.get_node("Buttons").configure_sandbox()
+	sandbox_panel.set_wave_active(false)
+	sandbox_panel.set_notice("Arena cleared; pending spawns cancelled.")
 
 
-## Reset the live player in place, preserving all surviving enemies and the selected weapon mode.
+## Reset the live player in place, preserving enemies, selected weapon and edited energy.
 func reset_ship() -> void:
-	ship.reset_for_sandbox(STARTING_ENERGY)
+	ship.reset_for_sandbox(ship.energy)
 	hud.update_energy(ship.energy)
 	sandbox_panel.set_notice("Ship reset.")
 

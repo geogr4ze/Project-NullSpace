@@ -76,6 +76,8 @@ var selection: int
 var spawn_in_progress: bool = false
 var wave_active: bool = false
 var finished: bool = false
+# In the sandbox, each explicitly selected wave is a standalone encounter.
+var sandbox_mode: bool = false
 var spawn_generation: int = 0
 var prepared_wave: int = 0
 # IDs exist only for outstanding enemies spawned by the active wave.
@@ -84,6 +86,7 @@ var outstanding_spawns: Dictionary[int, bool] = {}
 ## Invalidate old spawn sequences and reset campaign state to wave one, including current enemy totals.
 func reset_run() -> void:
 	spawn_generation += 1
+	sandbox_mode = false
 	wave = 1
 	enemy = BASIC
 	selection = BASIC
@@ -99,6 +102,29 @@ func stop_run() -> void:
 	spawn_in_progress = false
 	finished = true
 	outstanding_spawns.clear()
+
+## Initialize an isolated sandbox run with no automatically starting wave.
+func enter_sandbox() -> void:
+	reset_run()
+	sandbox_mode = true
+	stop_run()
+
+
+## Start one selected campaign roster using the normal capacity, cadence and spawn tracking.
+## Return false for an invalid number, an already active wave or a non-sandbox caller.
+func start_sandbox_wave(wave_number: int) -> bool:
+	if not sandbox_mode or wave_active or spawn_in_progress:
+		return false
+	if wave_number < 1 or wave_number > campaign.size():
+		return false
+	wave = wave_number
+	new_enemy_totals()
+	if total_enemy_count <= 0:
+		return false
+	finished = false
+	spawn_enemy()
+	return true
+
 
 ## Initialize RNG, load campaign definitions, calculate totals and connect the kill-count signal.
 func _ready():
@@ -136,9 +162,10 @@ func new_enemy_totals() -> void:
 	max_alive = definition["max_alive"]
 
 ## Record a death once, only for a spawn belonging to the active campaign generation.
-## Advance after every configured enemy has spawned and been defeated; emit victory at wave 50.
+## Complete a selected sandbox wave in place; otherwise advance the campaign or emit victory.
 func kill_count(generation: int, spawn_id: int) -> void:
-	if test_enable or finished or not wave_active or generation != spawn_generation:
+	if ((test_enable and not sandbox_mode) or finished or not wave_active
+			or generation != spawn_generation):
 		return
 	if not outstanding_spawns.erase(spawn_id):
 		return
@@ -146,6 +173,10 @@ func kill_count(generation: int, spawn_id: int) -> void:
 	if spawned_enemy_count != total_enemy_count or enemy_kc != total_enemy_count:
 		return
 	var completed_wave: int = wave
+	if sandbox_mode:
+		stop_run()
+		Signalbus.wave_complete.emit(completed_wave)
+		return
 	spawn_generation += 1
 	spawn_in_progress = false
 	wave_active = false
@@ -171,11 +202,12 @@ func get_next_wave_enemy() -> int:
 func has_spawn_capacity() -> bool:
 	return WaveSpawner.has_capacity(spawned_enemy_count, enemy_kc, max_alive)
 
-## Return whether a non-test, unfinished, inactive wave has a valid index and positive enemy count.
+## Return whether an unfinished, inactive wave has a valid index and positive enemy count.
+## Legacy test mode disables normal waves, but not explicitly selected sandbox encounters.
 func can_start_wave() -> bool:
 	return (
 		not finished
-		and not test_enable
+		and (not test_enable or sandbox_mode)
 		and not wave_active
 		and not spawn_in_progress
 		and wave >= 1
