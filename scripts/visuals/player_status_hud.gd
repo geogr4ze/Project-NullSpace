@@ -11,10 +11,8 @@ const COUNTER_ORIGIN_Y: float = 97.0
 const COUNTER_SPACING: float = 41.0
 const SHOP_GAP: float = 12.0
 const COUNTER_FONT_SIZE: int = 31
-const BAR_NUMBER_WEIGHT: int = 700
-const BAR_NUMBER_OUTLINE: int = 4
+const BAR_NUMBER_OUTLINE: int = 3
 const BAR_NUMBER_COLOR := Color.WHITE
-const BAR_NUMBER_BACKDROP := Color(0.03, 0.035, 0.045, 0.58)
 const ICON_ORIGIN_X: float = 20.0
 const BAR_ORIGIN_X: float = 59.0
 const ICON_SIZE: float = 30.0
@@ -102,21 +100,16 @@ var counters: Array[Label] = []
 var wave_label: Label
 var tabs: Array[Control] = []
 var transition: float = 0.0
-var bar_font := FontVariation.new()
 var health_display := VitalDisplay.new()
 var shield_display := VitalDisplay.new()
 var row_opacity: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
-## Set HUD data sources, preserving label nodes and click-through behavior.
+## Set HUD data sources and shared HUD font, preserving label nodes and click-through behavior.
 ## Must be called with the live player, energy/money/score labels, wave message and action tabs.
 func configure(
 		ship: PlayerShip, labels: Array[Label], wave: Label, controls: Array[Control]
 	) -> void:
 	player = ship
-	bar_font.base_font = FONT
-	bar_font.variation_opentype = {
-		TextServerManager.get_primary_interface().name_to_tag("wght"): BAR_NUMBER_WEIGHT
-	}
 	counters = labels
 	wave_label = wave
 	tabs = controls
@@ -126,6 +119,7 @@ func configure(
 	for label: Label in counters:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.add_theme_font_override("font", FONT)
 		label.add_theme_font_size_override("font_size", COUNTER_FONT_SIZE)
 		label.add_theme_color_override("font_color", TEXT)
 		label.add_theme_color_override("font_outline_color", INK)
@@ -241,7 +235,7 @@ func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: Stri
 		display.trail_fraction, loss_tint)
 
 ## Draw a gauge with independent width, solid fill and optional trailing damage segment.
-## Draw bold live values over a small darkened backing for contrast on any fill.
+## Draw live values directly over the fill using the counter font and a subtle dark outline.
 func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		width_fraction: float, opacity: float, trail_fraction: float = 0.0,
 		loss_tint: Color = Color.TRANSPARENT) -> void:
@@ -265,20 +259,15 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		if solid_width > 2.0:
 			draw_rect(Rect2(fill.position, Vector2(solid_width, 4)), _alpha(tint, opacity))
 	var font_size: int = 25 if index == 0 else 22
-	var text_width: float = bar_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
+	var text_width: float = FONT.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		font_size).x
-	if text_width + 14.0 <= track.size.x:
-		# Preserve the coloured fill at the edges and top highlight, darkening only
-		# underneath the numbers so damage and regeneration remain readable.
-		var backing := Rect2(Vector2(bounds.get_center().x - text_width / 2.0 - 7.0,
-			track.position.y + 4.0), Vector2(text_width + 14.0, track.size.y - 4.0))
-		draw_rect(backing, _alpha(BAR_NUMBER_BACKDROP, opacity))
+	if text_width + 2.0 * BAR_NUMBER_OUTLINE <= track.size.x:
 		var baseline := Vector2(bounds.get_center().x - text_width / 2.0,
-			bounds.get_center().y + (bar_font.get_ascent(font_size)
-				- bar_font.get_descent(font_size)) / 2.0)
-		draw_string_outline(bar_font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
+			bounds.get_center().y + (FONT.get_ascent(font_size)
+				- FONT.get_descent(font_size)) / 2.0)
+		draw_string_outline(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
 			-1, font_size, BAR_NUMBER_OUTLINE, _alpha(INK, opacity))
-		draw_string(bar_font, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
+		draw_string(FONT, baseline, value, HORIZONTAL_ALIGNMENT_LEFT,
 			-1, font_size, _alpha(BAR_NUMBER_COLOR, opacity))
 
 ## Draw a fine pixel-art icon in the status colour at the specified screen-space origin.
