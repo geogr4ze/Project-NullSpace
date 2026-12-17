@@ -71,10 +71,13 @@ func _run() -> void:
 			authored = projectile.get_node("WaveCollision") as CollisionShape2D
 		else:
 			authored = projectile.get_node("LaserCollision") as CollisionShape2D
-		_check(collision.shape == authored.shape,
-			"Original projectile collision shape is unchanged")
-		_check(collision.transform.is_equal_approx(authored.transform),
-			"Original collision transform is unchanged")
+		if mode == Modecontrol.MODE1:
+			_check(collision.disabled, "Wave uses segmented collision instead of its old capsule")
+		else:
+			_check(collision.shape == authored.shape,
+				"Original projectile collision shape is unchanged")
+			_check(collision.transform.is_equal_approx(authored.transform),
+				"Original collision transform is unchanged")
 		projectile.free()
 	if failures > 0:
 		push_error(str(failures) + " laser visual tests failed")

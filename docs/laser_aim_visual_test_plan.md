@@ -10,11 +10,14 @@ The fast invisible laser projectiles still handle the same damage, collision,
 pierce, movement, energy cost, cooldown, heat, enemy shields and enemy dodges.
 The long visible beam is a visual effect, not instantaneous hitscan damage.
 Default and wave projectile artwork and combat are unchanged.
+During primary laser charge/fire, the movement target is 40% of normal.
+The first successful laser shot applies a single 135 px/s backward impulse;
+the existing glide naturally absorbs it.
 
-Laser aiming while holding Fire is now capped from **72 degrees/second** at
-the start of charging down to **18 degrees/second** at full charge and during
+Laser aiming while holding Fire is now capped from **45 degrees/second** at
+the start of charging down to **5 degrees/second** at full charge and during
 firing. Normal and wave aiming remain immediate. Releasing Fire or
-overheating now smoothly accelerates laser aim from 18°/s to 540°/s
+overheating now smoothly accelerates laser aim from 5°/s to 540°/s
 over 0.42 seconds, with no sudden large-angle snap. Weapon switching still
 restores immediate cursor aiming. The continuous beam hides
 when firing stops, on overheat, mode changes or player death.
@@ -33,7 +36,7 @@ godot --headless --path . --script res://tests/projectile_effects_test.gd
 1. Equip weapon 3 without firing: no beam appears and mouse aim is immediate.
 2. Hold Fire through charge: one stable continuous beam appears at the muzzle
    and reaches across the arena, with no visible moving bullet segments.
-3. Sweep the mouse across the player: active firing turns at only 18°/s.
+3. Sweep the mouse across the player: active firing turns at only 5°/s.
 4. Release Fire: the ship eases back to the mouse without an instant snap,
    even if the cursor is behind it. Switching modes, overheating and dying
    still hide the beam.

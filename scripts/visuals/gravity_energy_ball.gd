@@ -16,6 +16,7 @@ var progress: float = 0.0
 var elapsed: float = 0.0
 var charge: float = 0.0
 var field_radius: float = 0.0
+var charge_shake: Vector2 = Vector2.ZERO
 
 ## Show a growing, animated energy ball; charge is cosmetic and clamped to [0, 1].
 ## animation_time continues increasing even when charge is held at maximum.
@@ -140,6 +141,7 @@ func _draw_core(radius: float, alpha: float, singularity: bool) -> void:
 func _draw() -> void:
 	match phase:
 		Phase.CHARGING:
+			draw_set_transform(charge_shake)
 			var radius: float = lerpf(2.4, 5.0, charge)
 			_draw_inward_pixels(radius * PIXEL_SIZE + 12.0, 4.0, 0.7, 12)
 			_draw_core(radius, 0.82 + charge * 0.18, false)

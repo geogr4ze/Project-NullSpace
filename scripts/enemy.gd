@@ -41,6 +41,7 @@ const SUPPORT_RETRACTION_DELAY: float = 3.0
 const SUPPORT_HEAL_RATE: float = 1.0
 const SUPPORT_FIELD_TRANSITION: float = 0.25
 const STUN_RECOVERY_SECONDS: float = 0.55
+const SHIELD_STUN_RECOVERY_SECONDS: float = 2.0
 const AVOIDANCE_WEIGHT: float = 0.75
 const PROJECTILE_DODGE_WEIGHT: float = 2.3
 const TURN_RESPONSE_NEAR: float = 8.0
@@ -71,6 +72,7 @@ var incoming_dodge: Vector2 = Vector2.ZERO
 var gravity_velocity: Vector2 = Vector2.ZERO
 var repulsion_velocity: Vector2 = Vector2.ZERO
 var stun_remaining: float = 0.0
+var shield_stun_recovery_remaining: float = 0.0
 var stun_recovery_elapsed: float = STUN_RECOVERY_SECONDS
 var stun_sparks: StunSparks
 var support_field_active: bool = false
@@ -182,6 +184,11 @@ func _physics_process(delta: float) -> void:
 		delta -= stun_step
 		if delta <= 0.0:
 			return
+	if shield_stun_recovery_remaining > 0.0:
+		shield_stun_recovery_remaining = maxf(0.0, shield_stun_recovery_remaining - delta)
+		if is_zero_approx(shield_stun_recovery_remaining):
+			shield_stun_recovery_remaining = 0.0
+			_sync_tank_shield()
 	_update_support_field(delta)
 	ai_elapsed += delta
 	decision_timer -= delta
@@ -256,6 +263,18 @@ func _apply_external_motion(delta: float) -> void:
 func is_stunned() -> bool:
 	return alive and stun_remaining > 0.0
 
+## Return the pulse duration multiplier for the authored hull size class.
+## Basic is small, Speed and Support are medium, Mine is large, Tank/Railgun are extra large.
+func pulse_stun_multiplier() -> float:
+	match type:
+		Wavecontrol.BASIC:
+			return 0.75
+		Wavecontrol.MINESHIP:
+			return 1.5
+		Wavecontrol.TANK, Wavecontrol.RAILGUN:
+			return 2.0
+	return 1.0
+
 ## Begin or extend a non-damaging stun for positive seconds; never shortens an existing stun.
 ## Preserve momentum and knockback; freeze AI/attacks, retract defenses and cancel mine windup.
 func apply_stun(duration: float) -> void:
@@ -284,9 +303,11 @@ func apply_stun(duration: float) -> void:
 	stun_sparks.emitting = true
 
 ## Resume normal attacks and AI after the stun expires, but start with zero turn response.
-## Defenses restore only when their original eligibility conditions are met.
+## Tank shields remain suppressed for two additional seconds; other attacks resume normally.
 func _finish_stun() -> void:
 	stun_recovery_elapsed = 0.0
+	if type == Wavecontrol.TANK:
+		shield_stun_recovery_remaining = SHIELD_STUN_RECOVERY_SECONDS
 	decision_timer = 0.0
 	$RGShootTimer.paused = false
 	$MineTimer.paused = false
@@ -296,7 +317,10 @@ func _finish_stun() -> void:
 
 ## Return the logical shield state; a suppressed tank retains its stored shield HP.
 func is_tank_shield_active() -> bool:
-	return type == Wavecontrol.TANK and alive and tank_shield_hp > 0 and not is_stunned()
+	return (
+		type == Wavecontrol.TANK and alive and tank_shield_hp > 0
+		and not is_stunned() and shield_stun_recovery_remaining <= 0.0
+	)
 
 ## Update shield collision and play the existing retract/deploy animation on state changes.
 ## Logical state changes immediately even when physics-server collision changes are deferred.
@@ -641,12 +665,15 @@ func _on_body_entered(body: Node2D) -> void:
 # Both the tank hull and shield area report here. One shared entry point
 # prevents callback ordering from changing the result of a projectile hit.
 # Player bullets also use this for high-speed swept collision checks.
-## Route a valid incoming projectile to the tank shield or hull; register each hit only once.
-func intercept_projectile(projectile: PlayerProjectileScript) -> void:
+## Route a valid projectile to shield or hull; optional world impact comes from a swept ray.
+## A body overlap without a swept contact uses the projectile's current world position.
+func intercept_projectile(
+		projectile: PlayerProjectileScript, impact: Vector2 = Vector2.INF
+	) -> void:
 	if !alive or !is_instance_valid(projectile) or projectile.is_queued_for_deletion():
 		return
 	if is_tank_shield_active():
-		_absorb_shield_hit(projectile)
+		_absorb_shield_hit(projectile, impact)
 	elif projectile.register_hit(self):
 		_take_damage(projectile.damage)
 
@@ -657,16 +684,18 @@ func receive_dash_blade_hit(amount: int) -> void:
 		return
 	_take_damage(amount)
 
-## Consume the registered projectile hit; only the large laser decreases shield HP, while other modes are absorbed.
-func _absorb_shield_hit(bullet: PlayerProjectileScript) -> void:
+## Consume a unique shield hit; laser damages shield HP, regular bullets emit impact pixels,
+## and each intersecting wave strip is removed by the wave's own collision routine.
+func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void:
 	if not is_tank_shield_active() or not bullet.register_hit(self):
 		return
 	if bullet.weapon_mode == Modecontrol.MODE2:
 		# Only the large laser reduces shield HP.
 		tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
-	else:
-		# Default and wave shots are fully consumed rather than retaining
-		# pierce and appearing to pass through the shield.
+	elif bullet.weapon_mode == Modecontrol.DEFAULT:
+		# The registered hit may already have queued the regular shot for deletion.
+		# Spawn independently so the impact fades after the bullet disappears.
+		bullet.spawn_shield_impact(bullet.global_position if impact == Vector2.INF else impact)
 		bullet.queue_free()
 	if shield_flash != null and shield_flash.is_valid():
 		shield_flash.kill()
@@ -769,7 +798,7 @@ func _on_tank_shield_body_entered(body: Node2D) -> void:
 	if is_tank_shield_active() and body is PlayerProjectileScript:
 		intercept_projectile(body as PlayerProjectileScript)
 
-## Restore tank shield HP after its original cooldown; a stunned tank remains unshielded.
+## Restore tank shield HP after its original cooldown, respecting stun and recovery suppression.
 func _on_shield_regen_timeout() -> void:
 	tank_shield_hp = max_tank_shield_hp
 	_sync_tank_shield()
