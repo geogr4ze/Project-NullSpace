@@ -10,7 +10,7 @@ This feature branch starts from current `main`; it does not depend on older refa
 | Speed | Steers toward predicted interception normally; when at least five are visible, divides into two balanced flanks, stages at opposite vertical screen edges, then converges toward the player for a synchronized pincer; tank cover and projectile-based dodge rules still apply |
 | Support | Prioritizes damaged allies (including other supports) inside 420 px search radius, follows them from a safer side; otherwise orbits at 290–425 px |
 | Tank | Keeps advancing on the player, while biasing its route to defend an assigned nearby support (one-to-one protection) |
-| Railgun | Tries to stay 340–535 px away, strafes within that band, leads shots using estimated flight time |
+| Railgun | Enters the arena, maintains a 650 px minimum range, retreats within bounds, leads shots using estimated flight time |
 | Mine ship | Tries to stay 275–435 px away, strafes, and deploys mines toward the player's predicted path with small random spread |
 
 All enemy ships now use the player's velocity interpolation (response 1.5/s):
@@ -39,6 +39,30 @@ immediately cancels self-propelled movement; external forces remain separate.
 - Ships use one of five stable formation lanes, 135 px behind their tank. A 0.5-second commitment prevents switching between valid tanks too rapidly, and a 0.5-second reacquisition delay prevents oscillation after cover is lost. **Neither delay overrides the closer-to-player rule**.
 - Small repulsion keeps enemies from occupying exactly the same position. Enemy spacing is sampled only when their AI decision updates.
 - If no valid tank is in front, each enemy immediately uses its own role's movement logic.
+
+## Railgunner firing polish
+
+- Entry/ordinary movement cap: 88 px/s (previously 110); retreat and dodge cap: 152 px/s
+  (previously 190). Target selection, warning timing and firing cadence are unchanged.
+- The ship smoothly turns toward the existing predicted firing target, including while strafing.
+  Shots always leave along the current visible barrel; there is no instantaneous aiming snap.
+  Rapid player direction changes may evade the shot before the hull finishes turning.
+- Each successful shot applies a 150 px/s backwards velocity impulse opposite its actual direction.
+  Normal gliding absorbs the impulse and existing arena bounds still apply. Aim never snaps.
+- A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.
+  The flash originates at the muzzle and matches the projectile's actual firing direction.
+- The original projectile sprite and collision capsule remain unchanged; a restrained purple glow
+  pulses behind it and a 0.14-second pixel wake fades in world space. When the projectile hits,
+  the remaining wake fades independently. Speed and damage are unchanged.
+- Stunned, dead and not-yet-entered Railgunners produce neither shots, flash nor recoil.
+
+Run the dedicated integration coverage:
+
+```sh
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/railgunner_effects_test.gd
+```
+
+Manually check the effect during actual shots and at different display frame rates.
 
 ## Automated geometry tests
 
@@ -82,7 +106,9 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
    only its contribution stops, and stun retracts its field immediately.
    Recovery must evaluate demand again.
 7. Move in a straight line across a speed enemy's view: it should lead your movement, physically face its new travel direction, and curve around smoothly. Compare turning at close and far distances and at 30/60/120 FPS.
-8. Approach a railgun ship and then retreat. It should try to back away when close, advance when far, and lead its projectile shots.
+8. Approach a railgun ship and then retreat. It should back away when close and advance when far.
+   Strafe across its view to verify the hull turns toward the predicted target, and observe the
+   projectile, muzzle flash and recoil all following its visible barrel without a firing snap.
 9. Approach a mine ship: it should retreat and deploy mines roughly toward your projected path.
 10. Test tank defense: the tank must keep progressing toward the player while biasing toward its assigned support. Test with high enemy counts and at 30/60/120 FPS. Verify no stuttering or new crashes and that damage, waves, projectiles, tank shields, and support auras still work.
 

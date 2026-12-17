@@ -39,6 +39,11 @@ func _ready() -> void:
 		button_glyphs[button] = glyph
 	_reposition_wave_tabs()
 	get_viewport().size_changed.connect(_reposition_wave_tabs)
+	if Wavecontrol.sandbox_mode:
+		configure_sandbox()
+		# Sandbox never displays the campaign wave/autoplay buttons, even on entry.
+		for tab: Control in [$Play_PauseTab, $AutoPlayTab]:
+			_move_tab(tab, 0.0)
 
 ## Handle keyboard commands for wave, autoplay and shop controls while the run is active and shop closed.
 func _process(_delta: float) -> void:
@@ -53,7 +58,16 @@ func _process(_delta: float) -> void:
 
 ## Return whether controls may start the next wave.
 func _can_start() -> bool:
-	return not ended and not Shopcontrol.shop_open and Wavecontrol.can_start_wave()
+	return (not ended and not Wavecontrol.sandbox_mode
+		and not Shopcontrol.shop_open and Wavecontrol.can_start_wave())
+
+
+## Enable only the ordinary shop tab in the sandbox, when no selected wave is running.
+## Disable campaign autoplay and invalidate its pending callbacks.
+func configure_sandbox() -> void:
+	auto_start = false
+	autoplay_generation += 1
+	_set_controls(false, false, not Wavecontrol.wave_active)
 
 ## Toggle manual play/autoplay state and start a wave when permitted; updates controls and cancellation generation.
 func play_pause_control() -> void:
@@ -233,9 +247,15 @@ func _on_button_3_mouse_entered() -> void:
 func _on_button_3_mouse_exited() -> void:
 	_set_hovered($ShopTab, false)
 
-## Handle completion of a nonfinal wave; in autoplay, wait two seconds and start only if the generation and state remain valid.
+## Restore only the shop after a sandbox wave. Campaign autoplay waits two seconds
+## and starts the next nonfinal wave only if the generation and state remain valid.
 func on_wave_complete(completed_wave: int) -> void:
-	if ended or completed_wave >= Wavecontrol.max_wave:
+	if ended:
+		return
+	if Wavecontrol.sandbox_mode:
+		configure_sandbox()
+		return
+	if completed_wave >= Wavecontrol.max_wave:
 		return
 	if auto_start:
 		var generation: int = autoplay_generation

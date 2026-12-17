@@ -19,11 +19,11 @@ ability is ready. Wave repulsion uses the same recovery ring on activation.
 Switching modes selects that mode's actual independent cooldown rather than
 resetting progress. No additional permanent health-style bar is introduced.
 
-| Mode | Secondary | Input | Charge | Independent cooldown |
-|---|---|---|---|---|
-| 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full; 3 s hold | 3 s |
-| 2 — Wave | Repulsion/stun pulse | Right-click | Immediate | 8 s |
-| 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full; 5 s hold | 12 s |
+| Mode | Secondary | Input | Charge | Activation cost | Independent cooldown |
+|---|---|---|---|---|---|
+| 1 — Default | Dash | Toggle, then hold/release left-click or tap | 0.8 s to full; 3 s hold | 2 | 3 s |
+| 2 — Wave | Repulsion/stun pulse | Right-click | Immediate | 10 | 8 s |
+| 3 — Laser | Gravity anchor | Toggle, then hold/release left-click or tap | 0.8 s to full; 5 s hold | 15 + 35% heat | 12 s |
 
 Primary firing and charged alternate mode are mutually exclusive. Toggling
 interrupts an unfinished charge and requires a fresh left-click to attack again.
@@ -34,7 +34,9 @@ is blocked while charging, dashing or undergoing the existing primary-fire and
 shield-animation restrictions. A tap before the next physics tick still uses
 the minimum range. Full charge caps the distance. Dash auto-launches after three seconds at full charge
 (3.8 seconds total); gravity anchor auto-launches after five seconds (5.8 seconds total).
-Both require the usual activation resources.
+Both require the usual activation resources. Pulse and anchor show the existing
+low-energy warning when unaffordable. Energy is deducted only on successful
+activation; cancelled charges and rejected attacks consume nothing.
 While charging dash or gravity anchor, movement and residual drift stop
 immediately; aiming remains available. Moving resumes after cancellation or
 anchor launch, or follows the committed dash on dash release. The instant wave
@@ -85,7 +87,7 @@ automatically on return.
 
 - Radius: 325 px around the player at activation.
 - Outward impulse: 550 px/s, decaying at 1400 px/s².
-- Independent cooldown: 8 s; no additional energy cost or damage.
+- Independent cooldown: 8 s; 10 energy per successful activation, no direct damage.
 - A single right-click applies the pulse; the expanding blue ring reaches
   325 px before fading. Living enemies within range are stunned for
   `1 + 2 * (1 - distance / 325)^2` seconds, measuring distance before knockback.
@@ -137,10 +139,11 @@ automatically on return.
 - Attraction radius: 200 px; field duration: 4 s after landing.
 - Pull speed: up to 340 px/s, reduced near the center.
 - Cooldown: 12 s from launch; at most one active or travelling anchor.
-- No additional energy cost or direct damage. Each launch adds 35% of maximum
-  laser heat and a 135 px/s recoil opposite actual flight direction. Insufficient
-  remaining capacity or active thermal lockout denies the throw, without any
-  energy, cooldown or recoil cost. Reaching capacity exactly triggers lockout.
+- Cost: 15 energy per successful launch, without direct damage. Each launch adds
+  35% of maximum laser heat and a 135 px/s recoil opposite actual flight direction.
+  Insufficient energy denies charging and is checked again on release. Insufficient
+  heat capacity or active thermal lockout denies the throw without any energy,
+  cooldown or recoil cost. Reaching capacity exactly triggers lockout.
 - Tank, railgun and mine ships receive 45% of the normal displacement;
   railguns entering the arena are unaffected until they arrive.
 - The field is independent of weapon selection once deployed.
@@ -148,8 +151,8 @@ automatically on return.
 - Shield retracts during gravity charge and cannot reactivate through idle
   laser logic or regeneration. Launch/cancellation restores it when configured,
   nonempty and not blocked by thermal lockout or shield recovery.
-- Cooling and primary laser heat rates are unchanged. Reaching maximum heat
-  from either attack disables the shield. When heat reaches zero, weapons become
+- Passive cooling is free, even at zero energy; cooling and primary laser heat
+  rates are unchanged. Reaching maximum heat from either attack disables the shield. When heat reaches zero, weapons become
   available immediately, while the shield remains offline for 1.5 more seconds.
   Normal movement is unaffected by lockout; mode switches and regeneration
   cannot bypass the shield delay.
@@ -187,8 +190,9 @@ and recovery during charged abilities, shield suppression and recovery,
 alternate cursor markers, cooldown refill, cancellation, matching muzzle/flight
 visual state, eased flight timing, inward and fading pulse math, attraction
 expiration before the visual collapse, enemy pull/repulsion resistance and
-unchanged heat. Blade tests also verify tucked-sprite pixel alignment and
-restoration, compact arrowhead area and gradient, resized swept hits, one hit
+activation costs, zero-cost cooling, and thermal lockout. Blade tests also verify
+tucked-sprite pixel alignment and restoration, compact arrowhead area and gradient,
+resized swept hits, one hit
 per enemy per dash, shield blocking, lethal damage and mobility with blades
 locked. Stun tests cover all enemy types, preserved knockback and range,
 suppressed shield and stale collider handling, attack cancellation and

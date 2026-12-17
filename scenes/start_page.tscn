@@ -22,16 +22,16 @@ texture = ExtResource("2_td4dn")
 
 [node name="Button3" type="Button" parent="." unique_id=592955730]
 offset_left = 794.0
-offset_top = 677.0
+offset_top = 773.0
 offset_right = 886.0
-offset_bottom = 742.0
+offset_bottom = 838.0
 text = "Saves"
 
 [node name="Button2" type="Button" parent="." unique_id=210647590]
 offset_left = 794.0
-offset_top = 581.0
+offset_top = 677.0
 offset_right = 886.0
-offset_bottom = 646.0
+offset_bottom = 742.0
 text = "Settings"
 
 [node name="Button" type="Button" parent="." unique_id=1514830458]
@@ -40,6 +40,13 @@ offset_top = 488.0
 offset_right = 886.0
 offset_bottom = 553.0
 text = "Start"
+
+[node name="SandboxButton" type="Button" parent="."]
+offset_left = 738.0
+offset_top = 581.0
+offset_right = 942.0
+offset_bottom = 646.0
+text = "Combat Sandbox"
 
 [node name="Loading Bar" type="ProgressBar" parent="." unique_id=1028531953]
 visible = false
@@ -76,3 +83,4 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [connection signal="pressed" from="Button" to="." method="_on_button_pressed"]
+[connection signal="pressed" from="SandboxButton" to="." method="_on_sandbox_pressed"]

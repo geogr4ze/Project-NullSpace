@@ -8,6 +8,8 @@ signal hit
 @warning_ignore("unused_signal")
 signal energy
 @warning_ignore("unused_signal")
+signal secondary_energy_spent
+@warning_ignore("unused_signal")
 signal enemy_bullet_hit
 @warning_ignore("unused_signal")
 signal player_shield

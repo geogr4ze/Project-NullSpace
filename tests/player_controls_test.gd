@@ -234,6 +234,7 @@ func _test_gameplay_inputs() -> void:
 	_test_anchor_heat_and_timeout(player, arena)
 	_test_wave_recoil(player)
 	_test_pulse(player, main, arena)
+	_test_secondary_energy(player, main, arena)
 	main.free()
 	Shopcontrol.reset_run()
 	Modecontrol.reset_run()
@@ -740,6 +741,8 @@ func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
 	_check(player.m2_kill and not player.shield_act
 		and is_equal_approx(player.laser_heat, player.maxoverheat),
 		"Exactly the remaining heat capacity triggers lockout")
+	_check(player.energy == energy_before - Ability.ANCHOR_ENERGY_COST,
+		"Timed-out gravity launch deducts the energy cost exactly once")
 	if is_instance_valid(player.gravity_anchor):
 		player.gravity_anchor.free()
 	player.gravity_cooldown = 0.0
@@ -749,6 +752,8 @@ func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
 	player._update_laser_heat(10.0)
 	_check(not player.m2_kill and not player.shield_act,
 		"Weapon lockout ends before shield recovery")
+	_check(player.energy == energy_before - Ability.ANCHOR_ENERGY_COST,
+		"Lockout rejection and passive cooling do not consume more energy")
 	Modecontrol.set_mode(Modecontrol.DEFAULT)
 	player._shield_act()
 	player._on_shield_regen_timeout()
@@ -847,6 +852,74 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 		"Pulse is usable again after cooldown")
 	inner.free()
 	outer.free()
+
+## Verify exact alternate costs, HUD feedback, insufficient energy guards, charge cancellation,
+## exact-capacity thermal lockout and cost-free cooling with zero or positive energy.
+func _test_secondary_energy(player: Player, main: Node2D, arena: Vector2) -> void:
+	var energy_label: Label = main.get_node("UI/EnergyCount")
+	Shopcontrol.bought_shield = true
+	Modecontrol.set_mode(Modecontrol.MODE1)
+	player.reset_for_sandbox(9)
+	var before: int = player.get_child_count()
+	_check(not player._try_repulsion_pulse() and player.energy == 9
+		and is_zero_approx(player.pulse_cooldown) and player.get_child_count() == before,
+		"Unaffordable pulse spends nothing, creates no effect and starts no cooldown")
+	_check(energy_label.text == "9 — Not enough energy",
+		"Unaffordable pulse displays original low-energy warning")
+	player.energy = 10
+	_check(player._try_repulsion_pulse() and player.energy == 0
+		and player.pulse_cooldown == Ability.PULSE_COOLDOWN,
+		"Pulse spends exactly 10 energy when activated at the required balance")
+	_check(energy_label.text == "0 — Out of energy", "Pulse immediately updates live HUD")
+	player.energy = 25
+	_check(not player._try_repulsion_pulse() and player.energy == 25,
+		"Repeated pulse during cooldown charges nothing")
+
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	player.reset_for_sandbox(14)
+	player.secondary_alt_active = true
+	player._begin_secondary()
+	_check(not player.secondary_charging and player.shield_act and player.energy == 14
+		and energy_label.text == "14 — Not enough energy",
+		"Unaffordable anchor cannot begin charging or suppress the shield")
+	player.energy = 15
+	player._begin_secondary()
+	_check(player.secondary_charging and not player.shield_act and player.energy == 15,
+		"Gravity charge retracts shield but consumes no energy")
+
+	# The sandbox can edit balances during a charged hold; release must recheck affordability.
+	player.energy = 14
+	player.secondary_elapsed = Ability.CHARGE_SECONDS
+	player._finish_secondary()
+	_check(player.energy == 14 and not player.secondary_charging and player.shield_act
+		and not is_instance_valid(player.gravity_anchor) and player.velocity.is_zero_approx()
+		and is_zero_approx(player.gravity_cooldown) and is_zero_approx(player.laser_heat),
+		"Insufficient energy at release cancels without heat, recoil, cooldown or energy cost")
+	_check(energy_label.text == "14 — Not enough energy",
+		"Rejected anchor release displays original low-energy warning")
+
+	player.energy = 15
+	player.laser_heat = player.maxoverheat * 0.66
+	_check(not player._try_launch_anchor(arena, 1.0) and player.energy == 15
+		and is_zero_approx(player.gravity_cooldown),
+		"Insufficient heat capacity never consumes the affordable energy cost")
+	player.laser_heat = player.maxoverheat * 0.65
+	_check(player._try_launch_anchor(arena, 1.0) and player.energy == 0
+		and player.gravity_cooldown == Ability.ANCHOR_COOLDOWN
+		and player.m2_kill and is_equal_approx(player.laser_heat, player.maxoverheat),
+		"Successful anchor deducts exactly 15 energy and still triggers exact-capacity lockout")
+	_check(energy_label.text == "0 — Out of energy", "Anchor immediately updates live HUD")
+	player._update_laser_heat(0.0)
+	player._update_laser_heat(10.0)
+	_check(player.energy == 0 and is_zero_approx(player.laser_heat)
+		and not player.m2_kill and player.shield_recovery_remaining > 0.0,
+		"Free cooling exits thermal lockout even with no energy")
+	player.energy = 30
+	player.laser_heat = 1.5
+	player._update_laser_heat(1.0)
+	_check(player.energy == 30 and player.laser_heat < 1.5,
+		"Passive cooling does not deduct energy even when energy is available")
+
 
 ## Assert that a charge stops both existing velocity and new WASD input at the same position.
 ## Releases the synthetic movement inputs before returning.

@@ -1,10 +1,12 @@
 extends RefCounted
 
 const CHARGE_SECONDS: float = 0.8
+const DASH_ENERGY_COST: int = 2
 const DASH_MIN_DISTANCE: float = 150.0
 const DASH_MAX_DISTANCE: float = 500.0
 const DASH_MAX_HOLD_SECONDS: float = 3.0
 const ANCHOR_MAX_HOLD_SECONDS: float = 5.0
+const ANCHOR_ENERGY_COST: int = 15
 const ANCHOR_HEAT_FRACTION: float = 0.35
 const ANCHOR_MIN_DISTANCE: float = 80.0
 const ANCHOR_MAX_DISTANCE: float = 500.0
@@ -13,6 +15,7 @@ const ANCHOR_DURATION: float = 4.0
 const ANCHOR_COOLDOWN: float = 12.0
 const ANCHOR_THROW_SPEED: float = 850.0
 const ANCHOR_PULL_SPEED: float = 340.0
+const PULSE_ENERGY_COST: int = 10
 const PULSE_RADIUS: float = 325.0
 const PULSE_COOLDOWN: float = 8.0
 const PULSE_SPEED: float = 550.0

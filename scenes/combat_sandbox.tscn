@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1_arena"]
+[ext_resource type="Script" path="res://scripts/sandbox/combat_sandbox.gd" id="2_sandbox"]
+
+[node name="CombatSandbox" instance=ExtResource("1_arena")]
+script = ExtResource("2_sandbox")
