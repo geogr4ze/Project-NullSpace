@@ -7,6 +7,8 @@ const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const ENEMY_LAYER: int = 1 << 1
 const TANK_SHIELD_LAYER: int = 1 << 9
 const TANK_SWEEP_MASK: int = ENEMY_LAYER | TANK_SHIELD_LAYER
+const MINE_LAYER: int = 1 << 4
+const WAVE_STRIP_COUNT: int = 16
 const WavePixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
 const ProjectileBounds = preload("res://scripts/combat/projectile_bounds.gd")
 
@@ -16,6 +18,14 @@ var pierce: int = 1
 var hit_targets: Dictionary = {}
 var previous_position: Vector2 = Vector2.ZERO
 var cleanup_radius: float = 32.0
+# All wave instances share the same immutable artwork geometry.
+static var cached_wave_sources: Array[Rect2] = []
+var wave_sources: Array[Rect2] = []
+var wave_sections: Array[Rect2] = []
+var wave_live: Array[bool] = []
+var wave_texture: Texture2D
+var wave_cut: bool = false
+var wave_query_shape: RectangleShape2D = RectangleShape2D.new()
 @onready var projectile_glow: ShipGlowScript = $ProjectileGlow
 @onready var wave_trail: WavePixelTrail = $WaveTrail
 
@@ -69,6 +79,8 @@ func _ready() -> void:
 	# Copy the full local transform, not just the Shape2D resource.
 	$CollisionShape2D.shape = authored_shape.shape
 	$CollisionShape2D.transform = authored_shape.transform
+	if weapon_mode == Modecontrol.MODE1:
+		_initialize_wave()
 	previous_position = global_position
 	add_to_group("player_projectiles")
 	# Include the full hull hitbox and visible sprite/glow, not just its center.
@@ -97,6 +109,167 @@ func _ready() -> void:
 		wake_radius += (speed + 26.0) * wave_trail.lifetime + 5.0
 		cleanup_radius = maxf(cleanup_radius, wake_radius)
 
+## Divide the original crest into narrow pixel-aligned strips, using opaque bounds per strip.
+## Wave collision queries and rendering share these rectangles; other weapons keep authored shapes.
+func _initialize_wave() -> void:
+	var skin: AnimatedSprite2D = $Skin
+	wave_texture = skin.sprite_frames.get_frame_texture(skin.animation, skin.frame)
+	var texture_size: Vector2 = wave_texture.get_size()
+	if cached_wave_sources.is_empty():
+		var image: Image = wave_texture.get_image()
+		var bounds: Rect2i = image.get_used_rect()
+		for index: int in WAVE_STRIP_COUNT:
+			var left: int = bounds.position.x + floori(bounds.size.x * index / float(WAVE_STRIP_COUNT))
+			var right: int = bounds.position.x + floori(
+				bounds.size.x * (index + 1) / float(WAVE_STRIP_COUNT)
+			)
+			var region: Rect2i = Rect2i(left, bounds.position.y, right - left, bounds.size.y)
+			var visible: Rect2i = image.get_region(region).get_used_rect()
+			if visible.has_area():
+				visible.position += region.position
+				cached_wave_sources.append(Rect2(visible))
+	wave_sources = cached_wave_sources
+	var origin: Vector2 = skin.offset - texture_size * 0.5 if skin.centered else skin.offset
+	for source: Rect2 in wave_sources:
+		wave_sections.append(Rect2(
+			skin.transform * (origin + source.position), source.size * skin.scale
+		))
+		wave_live.append(true)
+	# No whole-wave body overlap callbacks: only still-visible strips may deal damage.
+	$CollisionShape2D.disabled = true
+	collision_layer = 0
+
+
+## Render surviving strips after the first shield impact; the original intact sprite is used before it.
+func _draw() -> void:
+	if not wave_cut:
+		return
+	for index: int in wave_sections.size():
+		if wave_live[index]:
+			draw_texture_rect_region(wave_texture, wave_sections[index], wave_sources[index])
+
+
+## Remove the struck strip from both the rendered crest and future collision queries.
+## Previously emitted wake pixels remain in world space and the impact produces a brief blue burst.
+func _absorb_wave_section(index: int, impact: Vector2) -> void:
+	wave_live[index] = false
+	wave_cut = true
+	$Skin.hide()
+	projectile_glow.hide()
+	var section: Rect2 = wave_sections[index]
+	wave_trail.blocked_ranges.append(Vector2(section.position.x, section.end.x))
+	wave_trail.burst(impact)
+	queue_redraw()
+	if not wave_live.has(true):
+		wave_trail.emitting = false
+		linear_velocity = Vector2.ZERO
+
+
+## Match physics contacts to damageable targets, ignoring a suppressed tank shield sensor.
+## Return null for unrelated colliders or stale shield areas.
+func _wave_target(collider: Object) -> Node2D:
+	var target: Node2D = collider as Node2D
+	if target == null:
+		return null
+	if target.name == "TankShield":
+		target = target.get_parent() as Node2D
+		if target == null or not target.call("is_tank_shield_active"):
+			return null
+	return target if target.has_method("intercept_projectile") else null
+
+
+## Query the swept strip through the given travel fraction and return unique damageable targets.
+## Updating the reusable rectangle keeps visual strip dimensions and collision geometry identical.
+func _wave_contacts(
+		space: PhysicsDirectSpaceState2D, query: PhysicsShapeQueryParameters2D,
+		section: Rect2, local_motion: Vector2, fraction: float
+	) -> Array[Node2D]:
+	var swept: Rect2 = section.merge(Rect2(
+		section.position + local_motion * fraction, section.size
+	))
+	wave_query_shape.size = swept.size
+	query.transform = Transform2D(
+		global_rotation, previous_position + swept.get_center().rotated(global_rotation)
+	)
+	var targets: Array[Node2D] = []
+	for contact: Dictionary in space.intersect_shape(query, 64):
+		var target: Node2D = _wave_target(contact["collider"])
+		if target != null and not targets.has(target):
+			targets.append(target)
+	return targets
+
+
+## Estimate the first intersecting point by bisecting the swept distance.
+## Used only where multiple contacts need ordering, or to place shield-impact particles.
+func _wave_contact_fraction(
+		space: PhysicsDirectSpaceState2D, query: PhysicsShapeQueryParameters2D,
+		section: Rect2, local_motion: Vector2, target: Node2D
+	) -> float:
+	var low: float = 0.0
+	var high: float = 1.0
+	for step: int in 8:
+		var middle: float = (low + high) * 0.5
+		if _wave_contacts(space, query, section, local_motion, middle).has(target):
+			high = middle
+		else:
+			low = middle
+	return high
+
+
+## Return whether a damageable target currently has an active tank shield.
+func _wave_shielded(target: Node2D) -> bool:
+	return target.has_method("is_tank_shield_active") and target.call("is_tank_shield_active")
+
+
+## Sweep each surviving strip over the previous-to-current physics displacement.
+## Process contacts front-to-back along its travel; tank shields remove only intersecting strips.
+func _sweep_wave(current_position: Vector2) -> void:
+	if not wave_live.has(true):
+		if wave_trail.pixels.is_empty():
+			queue_free()
+		return
+	var displacement: Vector2 = current_position - previous_position
+	var local_motion: Vector2 = displacement.rotated(-global_rotation)
+	var space: PhysicsDirectSpaceState2D = get_world_2d().direct_space_state
+	var query: PhysicsShapeQueryParameters2D = PhysicsShapeQueryParameters2D.new()
+	query.shape = wave_query_shape
+	query.collision_mask = TANK_SWEEP_MASK | MINE_LAYER
+	query.collide_with_areas = true
+	query.collide_with_bodies = true
+	for index: int in wave_sections.size():
+		if not wave_live[index] or is_queued_for_deletion():
+			continue
+		var section: Rect2 = wave_sections[index]
+		var targets: Array[Node2D] = _wave_contacts(space, query, section, local_motion, 1.0)
+		var contact_times: Dictionary = {}
+		for target: Node2D in targets:
+			if targets.size() > 1 or _wave_shielded(target):
+				contact_times[target] = _wave_contact_fraction(
+					space, query, section, local_motion, target
+				)
+		# Compare actual swept intersection distances, not centers: a large shield
+		# can intercept the wave well before the tank's center is reached.
+		if targets.size() > 1:
+			targets.sort_custom(func(first: Node2D, second: Node2D) -> bool:
+				if is_equal_approx(contact_times[first], contact_times[second]):
+					return _wave_shielded(first) and not _wave_shielded(second)
+				return contact_times[first] < contact_times[second]
+			)
+		for target: Node2D in targets:
+			if target.is_queued_for_deletion() or is_queued_for_deletion():
+				continue
+			var shielded: bool = _wave_shielded(target)
+			target.call("intercept_projectile", self)
+			if shielded:
+				var section_center: Vector2 = previous_position + section.get_center().rotated(
+					global_rotation
+				)
+				var impact: Vector2 = section_center + displacement * float(contact_times[target])
+				_absorb_wave_section(index, impact)
+				break
+	previous_position = current_position
+
+
 ## Return whether the entire projectile is beyond the viewport cleanup margin.
 func is_outside_playfield() -> bool:
 	return ProjectileBounds.is_outside(self, cleanup_radius)
@@ -112,6 +285,9 @@ func _physics_process(_delta: float) -> void:
 		queue_free()
 		return
 	var current_position: Vector2 = global_position
+	if weapon_mode == Modecontrol.MODE1:
+		_sweep_wave(current_position)
+		return
 	if (previous_position.distance_squared_to(current_position) < 0.01
 		or get_tree().get_node_count_in_group("enemy_tanks") == 0):
 		previous_position = current_position
@@ -144,11 +320,22 @@ func _physics_process(_delta: float) -> void:
 		if target != null and target.has_method("intercept_projectile") and (
 			target.is_in_group("enemy_tanks")
 		):
-			target.call("intercept_projectile", self)
+			target.call("intercept_projectile", self, contact["position"])
 			if is_queued_for_deletion():
 				break
 		excluded.append(hit_area.get_rid())
 	previous_position = current_position
+
+## Spawn the same world-space pixel burst as wave absorption for a regular shield impact.
+## The detached effect is parented to the gameplay scene so it outlives the consumed projectile.
+func spawn_shield_impact(impact: Vector2) -> void:
+	if weapon_mode != Modecontrol.DEFAULT or not is_inside_tree():
+		return
+	var effect: WavePixelTrail = WavePixelTrail.new()
+	effect.free_after_burst = true
+	get_parent().add_child(effect)
+	effect.burst(impact)
+
 
 ## Record a unique target hit and consume one pierce; return false for repeated targets, exhausted pierce or a queued projectile.
 func register_hit(target: Node2D) -> bool:
@@ -162,4 +349,3 @@ func register_hit(target: Node2D) -> bool:
 	if pierce <= 0:
 		queue_free()
 	return true
-

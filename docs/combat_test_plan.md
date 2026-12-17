@@ -4,7 +4,7 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 
 ## Movement (run at 30, 60, and 120+ rendered FPS)
 - Hold W/S to move forward/backward and A/D to strafe relative to the cursor. The player should have the same travel speed at different frame rates.
-- Click right-click to toggle alternate mode, then hold/release left-click in default mode: a 120–400 px cursor-directed dash, costing 2 energy, with a 3-second cooldown.
+- Click right-click to toggle alternate mode, then hold/release left-click in default mode: a 150–500 px cursor-directed dash, costing 2 energy, with a 3-second cooldown. After 0.8 seconds of charge, hold for three more seconds to auto-dash.
 - Verify the player traverses the projected distance, retracts the shield while charging/dashing, and remains within the viewport.
 - Verify wave repulsion/stun and laser gravity anchor are mode-specific, non-damaging secondaries (see [secondary abilities](secondary_abilities.md)).
 
@@ -17,9 +17,9 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 
 ## Damage and collisions
 - A default projectile affects a given enemy at most once and can pierce up to two *distinct* enemies; a wave projectile can pierce up to ten.
-- The tank shield must **fully absorb** default and wave shots: the projectile despawns on first shield contact, does not continue piercing, and neither tank health nor shield HP decreases. Only mode 3 laser shots reduce shield HP; hull damage resumes after the shield breaks. Test hits from left, right, angled positions, multiple projectiles in one tick, and during regen.
+- The tank shield must **fully absorb** default shots (with one fading blue impact burst) and remove only wave strips overlapping the shield. Surviving wave strips continue piercing, removed strips cannot deal damage, and neither tank health nor shield HP decreases. Only mode 3 laser shots reduce shield HP; hull damage resumes after the shield breaks. Test hits from left, right, angled positions, multiple projectiles in one tick, and during regen.
 - Wave/laser projectile collision shapes must use their authored offsets/rotation/scale. Check that the visible effects and collision shapes overlap.
-- The tank also checks the swept centerline of fast projectiles between physics ticks, including the outer shield sensor (layer 16) and the hull (layer 2), in addition to body-entered events. Test high laser speed and default/wave hits while the tank is moving.
+- The tank also checks the swept centerline of fast projectiles between physics ticks, including the outer shield sensor (layer 10) and the hull (layer 2), in addition to body-entered events. Test high laser speed and default hits while the tank is moving. Wave uses swept strip collision derived from its visible crest; test partial and full absorption, angles, and enemies behind the gap.
 - Multiple bullets hitting an enemy on the same physics tick must not award money/score/kill count more than once.
 - Enemies stop at zero HP. Player shield and HP do not become negative. Player death pauses the scene exactly once.
 - Enemy railgun bullets disappear after hitting the player once.

@@ -1,7 +1,6 @@
 [gd_scene format=3 uid="uid://btufqd8r4aj6d"]
 
 [ext_resource type="Script" uid="uid://tclyrb4y7ton" path="res://scripts/player.gd" id="1_d5hlx"]
-[ext_resource type="Script" path="res://scripts/visuals/ship_glow.gd" id="50_glow"]
 [ext_resource type="Texture2D" uid="uid://c4ymbhre3xcxx" path="res://assets/player/Player_mode0.png" id="2_hv3sw"]
 [ext_resource type="Texture2D" uid="uid://bg8lvx3jolokd" path="res://assets/player/mode2/Player Mode2 Animation-17.png.png" id="2_u4dl4"]
 [ext_resource type="Texture2D" uid="uid://cntjcawwrkrfj" path="res://assets/player/mode2/Player Mode2 Animation-16.png.png" id="3_ynwet"]
@@ -48,10 +47,26 @@
 [ext_resource type="Texture2D" uid="uid://coerlf4pke07m" path="res://assets/player/shield_animations/mode2/Player Shield Skins-1.png.png" id="47_obp5p"]
 [ext_resource type="Texture2D" uid="uid://cclbl52v2qtny" path="res://assets/player/shield_animations/mode2/Player Shield Skins-2.png.png" id="48_mpbnr"]
 [ext_resource type="Texture2D" uid="uid://bmqidm7glv0fe" path="res://assets/player/shield_animations/mode2/Player Shield Skins-3.png.png" id="49_0b78j"]
+[ext_resource type="Script" uid="uid://b6fdjof8sah80" path="res://scripts/visuals/ship_glow.gd" id="50_glow"]
 [ext_resource type="Texture2D" uid="uid://cbhrt24mk0mcl" path="res://assets/player/shield_animations/mode2/Player Shield Skins-4.png.png" id="50_mic6c"]
 [ext_resource type="Texture2D" uid="uid://cs1qdnei3lxon" path="res://assets/player/shield_animations/mode2/Player Shield Skins-5.png.png" id="51_l024v"]
 [ext_resource type="Texture2D" uid="uid://3q5b32r0pvit" path="res://assets/player/shield_animations/mode2/Player Shield Skins-6.png.png" id="52_rrmto"]
 [ext_resource type="Texture2D" uid="uid://c5l48nmn0pfad" path="res://assets/player/shield_animations/mode2/Player Shield Skins-7.png.png" id="53_56fq7"]
+
+[sub_resource type="Gradient" id="Gradient_ship_halo"]
+offsets = PackedFloat32Array(0, 0.42, 1)
+colors = PackedColorArray(1, 1, 1, 0.32, 1, 1, 1, 0.1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_ship_halo"]
+gradient = SubResource("Gradient_ship_halo")
+width = 128
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="Gradient_dash_trail"]
+colors = PackedColorArray(0, 0.45098, 1, 0.65, 0, 0.45098, 1, 0)
 
 [sub_resource type="SpriteFrames" id="SpriteFrames_imlnl"]
 animations = [{
@@ -62,7 +77,7 @@ animations = [{
 "duration": 1.0,
 "texture": ExtResource("3_ynwet")
 }],
-"loop": true,
+"loop": 1,
 "name": &"CD_mode2",
 "speed": 1.0
 }, {
@@ -79,7 +94,7 @@ animations = [{
 "duration": 1.0,
 "texture": ExtResource("17_u84n6")
 }],
-"loop": false,
+"loop": 0,
 "name": &"Stage2_mode2",
 "speed": 15.0
 }, {
@@ -87,7 +102,7 @@ animations = [{
 "duration": 1.0,
 "texture": ExtResource("2_hv3sw")
 }],
-"loop": true,
+"loop": 1,
 "name": &"default",
 "speed": 5.0
 }, {
@@ -125,7 +140,7 @@ animations = [{
 "duration": 1.0,
 "texture": ExtResource("19_32n4f")
 }],
-"loop": true,
+"loop": 1,
 "name": &"mode1",
 "speed": 5.0
 }, {
@@ -208,10 +223,13 @@ animations = [{
 "duration": 1.0,
 "texture": ExtResource("13_srole")
 }],
-"loop": false,
+"loop": 0,
 "name": &"mode2",
 "speed": 10.0
 }]
+
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_continuous_laser"]
+blend_mode = 1
 
 [sub_resource type="SpriteFrames" id="SpriteFrames_mxytg"]
 animations = [{
@@ -240,7 +258,7 @@ animations = [{
 "duration": 1.0,
 "texture": null
 }],
-"loop": false,
+"loop": 0,
 "name": &"default",
 "speed": 16.0
 }, {
@@ -269,7 +287,7 @@ animations = [{
 "duration": 1.0,
 "texture": null
 }],
-"loop": false,
+"loop": 0,
 "name": &"mode1",
 "speed": 16.0
 }, {
@@ -298,35 +316,17 @@ animations = [{
 "duration": 1.0,
 "texture": null
 }],
-"loop": false,
+"loop": 0,
 "name": &"mode2",
 "speed": 16.0
 }]
-
-[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_continuous_laser"]
-blend_mode = 1
-
-[sub_resource type="Gradient" id="Gradient_ship_halo"]
-offsets = PackedFloat32Array(0, 0.42, 1)
-colors = PackedColorArray(1, 1, 1, 0.32, 1, 1, 1, 0.1, 1, 1, 1, 0)
-
-[sub_resource type="GradientTexture2D" id="GradientTexture2D_ship_halo"]
-gradient = SubResource("Gradient_ship_halo")
-width = 128
-height = 128
-fill = 1
-fill_from = Vector2(0.5, 0.5)
-fill_to = Vector2(0.5, 0)
-
-[sub_resource type="Gradient" id="Gradient_dash_trail"]
-colors = PackedColorArray(0, 0.45098, 1, 0.65, 0, 0.45098, 1, 0)
 
 [node name="Player" type="CharacterBody2D" unique_id=1498829141]
 process_mode = 1
 collision_mask = 0
 script = ExtResource("1_d5hlx")
 
-[node name="GlowHalo" type="Sprite2D" parent="."]
+[node name="GlowHalo" type="Sprite2D" parent="." unique_id=1832125084]
 visible = false
 z_index = -1
 scale = Vector2(1.1, 0.92)
@@ -334,12 +334,10 @@ texture = SubResource("GradientTexture2D_ship_halo")
 script = ExtResource("50_glow")
 intensity = 0.32
 
-[node name="DashTrail" type="CPUParticles2D" parent="."]
-z_index = 0
+[node name="DashTrail" type="CPUParticles2D" parent="." unique_id=620705555]
 emitting = false
 amount = 32
 lifetime = 0.35
-local_coords = false
 emission_shape = 3
 emission_rect_extents = Vector2(11, 8)
 direction = Vector2(0, 1)
@@ -358,28 +356,27 @@ sprite_frames = SubResource("SpriteFrames_imlnl")
 [node name="Muzzle" type="Marker2D" parent="." unique_id=924380720]
 position = Vector2(0, -31)
 
-[node name="LaserBeam" type="Node2D" parent="."]
+[node name="LaserBeam" type="Node2D" parent="." unique_id=1084159952]
 visible = false
-position = Vector2(0, -31)
 z_index = 1
+position = Vector2(0, -31)
 
-[node name="OuterGlow" type="Line2D" parent="LaserBeam"]
+[node name="OuterGlow" type="Line2D" parent="LaserBeam" unique_id=949250327]
 material = SubResource("CanvasItemMaterial_continuous_laser")
 points = PackedVector2Array(0, 0, 0, -2200)
 width = 46.0
 default_color = Color(0.055, 0.26, 0.56, 0.12)
 antialiased = true
 
-[node name="BlueBand" type="Line2D" parent="LaserBeam"]
+[node name="BlueBand" type="Line2D" parent="LaserBeam" unique_id=1612883841]
 material = SubResource("CanvasItemMaterial_continuous_laser")
 points = PackedVector2Array(0, 0, 0, -2200)
 width = 24.0
 default_color = Color(0.075, 0.47, 0.83, 0.54)
 antialiased = true
 
-[node name="Core" type="Line2D" parent="LaserBeam"]
+[node name="Core" type="Line2D" parent="LaserBeam" unique_id=1105775774]
 points = PackedVector2Array(0, 0, 0, -2200)
-width = 10.0
 default_color = Color(0.68, 0.86, 1, 1)
 antialiased = true
 

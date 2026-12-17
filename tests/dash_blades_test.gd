@@ -47,11 +47,11 @@ func _run() -> void:
 	var initial_outside_hp: int = outside.health
 
 	player.dash_blades.show_charge(1.0)
-	player.dash_blades.sweep(start, start + Vector2.UP * 400.0, 0.0)
+	player.dash_blades.sweep(start, start + Vector2.UP * Ability.DASH_MAX_DISTANCE, 0.0)
 	_check(support.health == initial_support_hp and not player.dash_blades.striking,
 		"Charging blades cannot damage enemies")
 	player.dash_blades.end_dash()
-	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
+	_check(player._try_start_dash(start + Vector2.UP * Ability.DASH_MAX_DISTANCE, 1.0),
 		"Purchased blades allow an offensive dash")
 	_check(player.dash_ship_form.visible and not player.player_skin.visible,
 		"Committed dash uses the tucked sprite")
@@ -84,12 +84,12 @@ func _run() -> void:
 	player.dash_control(player.DASH_COOLDOWN)
 	Shopcontrol.bought_blades = false
 	Shopcontrol.bought_dash = false
-	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
+	_check(player._try_start_dash(start + Vector2.UP * Ability.DASH_MAX_DISTANCE, 1.0),
 		"Unpurchased blades and legacy dash flag cannot prevent ordinary dash mobility")
 	_check(player.dash_ship_form.visible and not player.player_skin.visible,
 		"Base dash uses the tucked ship even without purchased blades")
 	player.handle_movement(1.0)
-	_check(player.global_position.is_equal_approx(start + Vector2.UP * 400.0),
+	_check(player.global_position.is_equal_approx(start + Vector2.UP * Ability.DASH_MAX_DISTANCE),
 		"Blade-free dash travels its full tuned range")
 	_check(support.health == initial_support_hp - Blades.DAMAGE and not player.dash_blades.visible,
 		"Blade-free dash cannot damage or display blades")
@@ -101,7 +101,7 @@ func _run() -> void:
 	tank.get_node("TankShield/ShieldCollision").set_deferred("disabled", true)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
+	_check(player._try_start_dash(start + Vector2.UP * Ability.DASH_MAX_DISTANCE, 1.0),
 		"Next charged dash starts a new hit registry")
 	player.handle_movement(1.0)
 	_check(support.health == initial_support_hp - Blades.DAMAGE * 2,
@@ -110,7 +110,7 @@ func _run() -> void:
 		"Blades damage an unshielded tank through the standard hull path")
 	player.global_position = start
 	player.dash_control(player.DASH_COOLDOWN)
-	_check(player._try_start_dash(start + Vector2.UP * 400.0, 1.0),
+	_check(player._try_start_dash(start + Vector2.UP * Ability.DASH_MAX_DISTANCE, 1.0),
 		"Dash can begin before death cleanup")
 	player.health = 0
 	player._check_hull_death()
