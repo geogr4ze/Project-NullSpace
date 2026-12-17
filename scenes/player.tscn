@@ -387,6 +387,7 @@ default_color = Color(0.68, 0.86, 1, 1)
 antialiased = true
 
 [node name="Node2D" type="Node2D" parent="." unique_id=1664092000]
+visible = false
 
 [node name="Shieldbar" type="ProgressBar" parent="Node2D" unique_id=855765110]
 mouse_filter = 2
@@ -414,6 +415,7 @@ max_value = 0.0
 show_percentage = false
 
 [node name="Mode2_overheat" type="Node2D" parent="." unique_id=685289070]
+visible = false
 
 [node name="Overheatbar" type="ProgressBar" parent="Mode2_overheat" unique_id=975910111]
 mouse_filter = 2
