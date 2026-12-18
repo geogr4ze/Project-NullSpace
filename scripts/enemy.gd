@@ -1043,17 +1043,16 @@ func has_enhanced_shield_geometry() -> bool:
 
 
 ## Return whether an active shield occupies this world impact point. For the enhanced
-## arc, convert to its unscaled local polygon so its hollow interior and rear stay exposed.
+## arc, query only the currently revealed local polygon, leaving the interior/rear exposed.
 func shield_blocks_at(world_point: Vector2) -> bool:
 	if not is_tank_shield_active():
 		return false
 	if not has_enhanced_shield_geometry():
 		return true
-	var scale: float = EnhancedTankShield.deployment_scale(enhanced_shield_progress)
-	if scale <= 0.0:
-		return false
-	return Geometry2D.is_point_in_polygon(to_local(world_point) / scale,
-		enhanced_shield_collision.polygon)
+	var polygon: PackedVector2Array = EnhancedTankShield.points_for_rows(
+		enhanced_shield_visual.revealed_half_rows
+	)
+	return Geometry2D.is_point_in_polygon(to_local(world_point), polygon)
 
 
 ## Return whether a swept segment crossed the active expanded shield, even if the hull
@@ -1063,10 +1062,11 @@ func _segment_crosses_enhanced_shield(start: Vector2, finish: Vector2) -> bool:
 		return false
 	if shield_blocks_at(start) or shield_blocks_at(finish):
 		return true
-	var scale: float = EnhancedTankShield.deployment_scale(enhanced_shield_progress)
-	var local_start: Vector2 = to_local(start) / scale
-	var local_finish: Vector2 = to_local(finish) / scale
-	var polygon: PackedVector2Array = enhanced_shield_collision.polygon
+	var local_start: Vector2 = to_local(start)
+	var local_finish: Vector2 = to_local(finish)
+	var polygon: PackedVector2Array = EnhancedTankShield.points_for_rows(
+		enhanced_shield_visual.revealed_half_rows
+	)
 	for index: int in polygon.size():
 		if Geometry2D.segment_intersects_segment(local_start, local_finish,
 			polygon[index], polygon[(index + 1) % polygon.size()]) != null:
@@ -1167,7 +1167,8 @@ func _end_enhancement() -> void:
 		enhancement_particles.emitting = false
 
 
-## Create the static enhanced arc collider and visual, then begin a sequential shield swap.
+## Create the enhanced arc collider and visual, then begin a sequential shield swap.
+## Its polygon updates only when the number of revealed pixel rows changes.
 ## Preserve current progress if re-enhanced while the prior shield is retracting.
 func _begin_tank_shield_transition() -> void:
 	if not is_instance_valid(enhanced_shield_collision):
@@ -1176,6 +1177,7 @@ func _begin_tank_shield_transition() -> void:
 		enhanced_shield_collision.disabled = true
 		$TankShield.add_child(enhanced_shield_collision)
 		enhanced_shield_visual = EnhancedTankShield.new()
+		enhanced_shield_visual.hide()
 		$TankShield.add_child(enhanced_shield_visual)
 	if not tank_shield_transition_managed:
 		normal_shield_progress = 1.0 if tank_shield_deployed else 0.0
@@ -1210,8 +1212,8 @@ func _advance_tank_shield_transition(delta: float) -> void:
 				tank_shield_transition_managed = false
 
 
-## Paint the ordinary shield's authored frames and the expanding hollow enhanced arc.
-## Use the same eased scale for the expanded polygon and art; no invisible collision
+## Paint the ordinary shield's authored frames and the outward-sweeping hollow enhanced arc.
+## Use the same revealed rows for the polygon and art; no invisible collision
 ## during suppression or the gap between shields. The original collider is deployed
 ## only after the ordinary sprite has finished its authored deployment.
 func _sync_transition_shield_geometry() -> void:
@@ -1225,11 +1227,12 @@ func _sync_transition_shield_geometry() -> void:
 	tank_shield_deployed = is_tank_shield_active()
 	var normal_active: bool = tank_shield_deployed and not has_enhanced_shield_geometry()
 	$%ShieldCollision.set_deferred("disabled", not normal_active)
-	var expanded_scale: float = EnhancedTankShield.deployment_scale(enhanced_shield_progress)
-	var applied_scale: Vector2 = Vector2.ONE * maxf(expanded_scale, 0.001)
-	enhanced_shield_visual.scale = applied_scale
-	enhanced_shield_visual.visible = enhanced_shield_progress > 0.0
-	enhanced_shield_collision.set_deferred("scale", applied_scale)
+	if enhanced_shield_visual.set_reveal_progress(enhanced_shield_progress):
+		if enhanced_shield_visual.revealed_half_rows > 0:
+			var polygon: PackedVector2Array = EnhancedTankShield.points_for_rows(
+				enhanced_shield_visual.revealed_half_rows
+			)
+			enhanced_shield_collision.set_deferred("polygon", polygon)
 	enhanced_shield_collision.set_deferred("disabled",
 		not (tank_shield_deployed and has_enhanced_shield_geometry()))
 

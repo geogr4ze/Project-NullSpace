@@ -57,10 +57,11 @@ marked by outward-drifting purple pixel particles that stop emitting at expiry.
   coverage following the visible field. Ordinary support remains 1 HP/s.
 - Tank: fifteen seconds, 1.5x shield capacity (restored on activation), and a
   hollow gradient pixel arc, 380 px across and 150 px forward. The ordinary
-  shield retracts over 0.75 s before the new arc grows outward from the center
-  over 0.75 s; expiry reverses the sequence. The enhanced collider follows the
-  arc throughout growth/retraction; the original shield is disabled during
-  its swap animation. The enhanced arc is indestructible during the boost;
+  shield retracts over 0.75 s before the new arc sweeps from its final-radius
+  forward midpoint toward both outer ends over 0.75 s; expiry reverses the
+  sequence. Pixel rows retain their final size and positions throughout, with
+  matching collision geometry and an original dark-purple/lavender inward fade.
+  The original shield is disabled during its swap animation. The enhanced arc is indestructible during the boost;
   stun still suppresses collision immediately, and attacks through the exposed
   opening can damage hull HP. On expiry the original shield is breakable again.
 - Railgunner: three consecutive shots at 1.5x projectile speed, with a 0.6 s
@@ -75,6 +76,16 @@ marked by outward-drifting purple pixel particles that stop emitting at expiry.
 The Harvester and player Mode 3 continuous laser reuse the same forward-streaming
 3 px particles with their respective purple and blue palettes. The player's
 original muzzle, beam layers, damage and projectile collision shapes are unchanged.
+
+## Projectile avoidance performance
+
+A per-physics-pass geometry snapshot and conservative spatial grid reject shots
+that cannot approach enemies within the original 0.70 s prediction horizon.
+Remaining candidates use the original projected widths and dodge response.
+No weapon hitboxes, collision rules, prediction horizon or enemy speed are changed.
+The crowd regression compares all selected dodges against an exhaustive reference,
+including a scene with 250 enemies and 45 default projectiles. Diagnostic timings
+are measured locally, not asserted as a fixed frame-rate requirement.
 
 ## Verification
 

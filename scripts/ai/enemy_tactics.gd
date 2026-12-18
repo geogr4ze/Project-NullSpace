@@ -161,12 +161,24 @@ static func projectile_evasion(
 	if closest_time < 0.0 or closest_time > time_horizon:
 		return Vector2.ZERO
 	var miss_vector: Vector2 = relative_position - relative_velocity * closest_time
+	var travel: Vector2 = relative_velocity / sqrt(speed_squared)
+	var sideways: Vector2 = Vector2(-travel.y, travel.x)
+	return evasion_from_approach(
+		closest_time, miss_vector, sideways, hit_radius, time_horizon, preferred_side
+	)
+
+
+## Compute original dodge direction/urgency from an already validated closest approach.
+## Requires closest_time in [0, time_horizon], a positive horizon and unit sideways axis.
+## Returns zero for a miss outside the effective collision radius.
+static func evasion_from_approach(
+		closest_time: float, miss_vector: Vector2, sideways: Vector2,
+		hit_radius: float, time_horizon: float, preferred_side: float
+	) -> Vector2:
 	var miss_distance: float = miss_vector.length()
 	var radius: float = maxf(hit_radius, 1.0)
 	if miss_distance > radius:
 		return Vector2.ZERO
-	var travel: Vector2 = relative_velocity / sqrt(speed_squared)
-	var sideways: Vector2 = Vector2(-travel.y, travel.x)
 	var cross_track: float = miss_vector.dot(sideways)
 	var sign_direction: float = preferred_side
 	if absf(cross_track) > 2.0:

@@ -372,6 +372,10 @@ func _verify_tank_enhancement(tank: EnemyShip) -> void:
 		and not Geometry2D.is_point_in_polygon(Vector2(155, 0), points)
 		and not Geometry2D.decompose_polygon_in_convex(points).is_empty(),
 		"Stepped half-oval has a valid hollow pixel arc")
+	for count: int in range(1, ShieldVisual.HALF_ROWS + 1):
+		var stage: PackedVector2Array = ShieldVisual.points_for_rows(count)
+		_check(not Geometry2D.decompose_polygon_in_convex(stage).is_empty(),
+			"Each symmetric shield reveal stage has valid collision geometry")
 	_check(tank.enhancement_particles.emitting, "Enhanced tank emits purple particles")
 	_check(not tank.is_tank_shield_active() and tank.normal_shield_progress == 1.0,
 		"Ordinary shield stops protecting as its retraction starts")
@@ -382,15 +386,26 @@ func _verify_tank_enhancement(tank: EnemyShip) -> void:
 	tank._advance_tank_shield_transition(0.375)
 	_check(not tank.is_tank_shield_active() and tank.normal_shield_progress == 0.0,
 		"Tank is exposed between shield forms")
-	tank._advance_tank_shield_transition(0.375)
+	tank._advance_tank_shield_transition(0.075)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	_check(tank.enhanced_shield_visual.scale.is_equal_approx(Vector2(0.5, 0.5))
-		and tank.enhanced_shield_collision.scale.is_equal_approx(Vector2(0.5, 0.5)),
-		"Mid-deployment visual and physics geometry use same eased scale")
-	_check(tank.is_tank_shield_active() and tank.shield_blocks_at(tank.to_global(Vector2(70, 0)))
-		and not tank.shield_blocks_at(tank.to_global(Vector2(140, 0))),
-		"Only deployed portion blocks attacks")
+	_check(tank.is_tank_shield_active() and _shield_at(tank, Vector2(140, 0))
+		and not _shield_at(tank, Vector2(70, 0))
+		and not _shield_at(tank, Vector2(30, 180)),
+		"Arc first appears at its final forward radius, not the tank's center")
+	tank._advance_tank_shield_transition(0.3)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var middle_rows: int = ShieldVisual.reveal_rows(0.5)
+	_check(tank.enhanced_shield_visual.revealed_half_rows == middle_rows
+		and tank.enhanced_shield_collision.polygon == ShieldVisual.points_for_rows(middle_rows)
+		and tank.enhanced_shield_visual.scale == Vector2.ONE
+		and tank.enhanced_shield_collision.scale == Vector2.ONE,
+		"Mid-deployment uses the same fixed-size rows for visual and physics geometry")
+	_check(tank.shield_blocks_at(tank.to_global(Vector2(140, 0)))
+		and _shield_at(tank, Vector2(120, 80)) and _shield_at(tank, Vector2(120, -80))
+		and not _shield_at(tank, Vector2(30, 180)) and not _shield_at(tank, Vector2(30, -180)),
+		"Both sides sweep outward; unrevealed tips cannot block attacks")
 	tank._advance_tank_shield_transition(0.375)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -418,8 +433,12 @@ func _verify_tank_enhancement(tank: EnemyShip) -> void:
 	_check(not tank.enhancement_particles.emitting and tank.enhanced_shield_progress == 1.0,
 		"Expiry stops particles and begins retraction without snapping")
 	tank._advance_tank_shield_transition(0.375)
-	_check(tank.enhanced_shield_visual.scale.is_equal_approx(Vector2(0.5, 0.5))
-		and tank.normal_shield_progress == 0.0, "Enhanced arc shrinks toward the center")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(tank.enhanced_shield_visual.revealed_half_rows == middle_rows
+		and tank.normal_shield_progress == 0.0
+		and _shield_at(tank, Vector2(140, 0)) and not _shield_at(tank, Vector2(30, 180)),
+		"Enhanced arc sweeps inward from both tips without shrinking its radius")
 	tank._advance_tank_shield_transition(0.375)
 	_check(not tank.is_tank_shield_active(), "Normal shield waits for full arc retraction")
 	tank._advance_tank_shield_transition(0.75)

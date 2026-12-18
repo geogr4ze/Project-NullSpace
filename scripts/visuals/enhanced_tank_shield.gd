@@ -6,6 +6,10 @@ const FORWARD_RADIUS: float = 150.0
 const GRID: float = 5.0
 const BAND: float = 25.0
 const ROWS: int = int(RADIUS * 2.0 / GRID)
+const HALF_ROWS: int = int(ROWS / 2.0)
+# Each symmetric reveal stage has the same geometry for every enhanced tank.
+static var cached_polygons: Dictionary[int, PackedVector2Array] = {}
+var revealed_half_rows: int = 0
 
 ## Return the stepped forward width of a half-ellipse row at the given inward inset.
 ## Rows outside the inset ellipse return zero. All edges use the same five-pixel grid.
@@ -20,17 +24,14 @@ static func _row_width(index: int, inset: float = 0.0) -> float:
 	var width: float = depth * sqrt(maxf(0.0, 1.0 - pow(y / height, 2.0)))
 	return floorf(width / GRID) * GRID
 
-## Return a stepped half-ellipse boundary from its top to bottom along the forward edge.
-## Coalesce equal-width rows so the collision polygon need not contain redundant vertices.
-static func _edge(inset: float) -> PackedVector2Array:
-	var first: int = roundi(inset / GRID)
-	var last: int = ROWS - first
+
+## Return one stepped boundary along the given nonempty half-open range of row indices.
+## Coalesce equal-width rows. Ends lie on their actual widths, never on the hull center.
+static func _edge(inset: float, first: int, last: int) -> PackedVector2Array:
 	var start_y: float = -RADIUS + float(first) * GRID
 	var end_y: float = -RADIUS + float(last) * GRID
 	var width: float = _row_width(first, inset)
-	var points: PackedVector2Array = PackedVector2Array([
-		Vector2(0.0, start_y), Vector2(width, start_y)
-	])
+	var points: PackedVector2Array = PackedVector2Array([Vector2(width, start_y)])
 	for index: int in range(first + 1, last):
 		var next_width: float = _row_width(index, inset)
 		if next_width == width:
@@ -40,26 +41,54 @@ static func _edge(inset: float) -> PackedVector2Array:
 		points.append(Vector2(next_width, y))
 		width = next_width
 	points.append(Vector2(width, end_y))
-	points.append(Vector2(0.0, end_y))
 	return points
 
-## Return the open-backed, hollow stepped arc polygon. The transparent interior is
-## excluded from the physical shield; the outer and inner boundaries match the raster.
-static func shield_points() -> PackedVector2Array:
-	var points: PackedVector2Array = _edge(0.0)
-	var inner: PackedVector2Array = _edge(BAND)
+
+## Return the symmetric number of revealed rows per side for a clamped animation fraction.
+## The forward midpoint appears at full radius first; more rows extend to both arc ends.
+static func reveal_rows(progress: float) -> int:
+	return ceili(smoothstep(0.0, 1.0, clampf(progress, 0.0, 1.0)) * HALF_ROWS)
+
+
+## Return the exact hollow stepped arc polygon for the supplied symmetric reveal stage.
+## Zero rows returns an empty polygon. Cache the finite stages across all tanks.
+static func points_for_rows(half_rows: int) -> PackedVector2Array:
+	var count: int = clampi(half_rows, 0, HALF_ROWS)
+	if count == 0:
+		return PackedVector2Array()
+	if cached_polygons.has(count):
+		return cached_polygons[count]
+	var first: int = HALF_ROWS - count
+	var last: int = HALF_ROWS + count
+	var points: PackedVector2Array = _edge(0.0, first, last)
+	var inner: PackedVector2Array = _edge(BAND, first, last)
 	inner.reverse()
 	points.append_array(inner)
+	cached_polygons[count] = points
 	return points
 
-## Return the eased, uniform deployment scale at a clamped progress fraction.
-static func deployment_scale(progress: float) -> float:
-	return smoothstep(0.0, 1.0, clampf(progress, 0.0, 1.0))
 
-## Draw an open pixel gradient arc, without any filled interior. Successive inset
-## bands fade inward; the collision uses the same outermost and innermost edges.
+## Return the full-sized shield polygon, including both outer tips.
+static func shield_points() -> PackedVector2Array:
+	return points_for_rows(HALF_ROWS)
+
+
+## Set the symmetric reveal stage; return true only when the raster geometry changes.
+## No scaling is applied, and the same integer stage selects the collision polygon.
+func set_reveal_progress(progress: float) -> bool:
+	var next_rows: int = reveal_rows(progress)
+	if next_rows == revealed_half_rows:
+		return false
+	revealed_half_rows = next_rows
+	visible = next_rows > 0
+	queue_redraw()
+	return true
+
+
+## Draw only the revealed rows at their final coordinates. Use the original tank's
+## dark purple rim and pale lavender fill, fading inward to an empty, transparent center.
 func _draw() -> void:
-	for index: int in ROWS:
+	for index: int in range(HALF_ROWS - revealed_half_rows, HALF_ROWS + revealed_half_rows):
 		var y: float = -RADIUS + float(index) * GRID
 		for band_index: int in int(BAND / GRID):
 			var inset: float = float(band_index) * GRID
@@ -68,7 +97,7 @@ func _draw() -> void:
 			if outer <= inner:
 				continue
 			var fraction: float = float(band_index) / (BAND / GRID - 1.0)
-			var tone: Color = Pixels.SHIELD_DARK.lerp(Pixels.SHIELD_LIGHT, fraction)
-			var opacity: float = lerpf(0.90, 0.08, fraction)
+			var tone: Color = Pixels.SHIELD_DARK if band_index == 0 else Pixels.SHIELD_LIGHT
+			var opacity: float = 0.45 if band_index == 0 else lerpf(0.38, 0.05, fraction)
 			draw_rect(Rect2(Vector2(inner, y), Vector2(outer - inner, GRID)),
 				Color(tone, opacity))
