@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BeamParticles = preload("res://scripts/visuals/beam_pixel_particles.gd")
+
 # Sampled from the authored tank shield sprite.
 const SHIELD_LIGHT: Color = Color8(191, 143, 255)
 const SHIELD_DARK: Color = Color8(111, 0, 255)
@@ -94,13 +96,4 @@ static func draw_beam(
 		Color(SHIELD_LIGHT, 0.95))
 	canvas.draw_rect(Rect2(start - Vector2(0.0, 3.0), Vector2(length, 6.0)),
 		Color("#fff2ff"))
-	# Different speeds, phases and row offsets avoid a uniform scrolling stripe.
-	for index: int in maxi(1, roundi(length / 15.0)):
-		var speed: float = 300.0 + float(index % 7) * 55.0
-		var x: float = fposmod(float(index) * 79.618 + elapsed * speed, length - PIXEL)
-		var row: int = posmod(index * 11, 8) - 4
-		var y: float = clampf(float(row) * PIXEL, -half_width, half_width - PIXEL)
-		var opacity: float = 0.55 + 0.4 * absf(sin(elapsed * 21.0 + float(index)))
-		var tone: Color = CORE_LIGHT if index % 3 == 0 else SHIELD_LIGHT
-		canvas.draw_rect(Rect2(start + Vector2(floorf(x / PIXEL) * PIXEL, y),
-			Vector2(PIXEL, PIXEL)), Color(tone, opacity))
+	BeamParticles.draw_stream(canvas, start, length, width, elapsed, SHIELD_LIGHT, CORE_LIGHT)

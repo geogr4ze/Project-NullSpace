@@ -26,10 +26,10 @@ func _run() -> void:
 	_check(is_instance_valid(ai), "Harvester has its specialist AI")
 	_check(collector.health == 90 and is_equal_approx(collector.speed, 23.0),
 		"Harvester has the revised fixed speed and hull health")
-	var outside: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(751, 0))
-	_check(ai._nearest_pickup() == null, "Pickups outside 750 px are ignored")
-	var inside: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(749, 0))
-	_check(ai._nearest_pickup() == inside, "Pickups within 750 px are detected")
+	var outside: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(1001, 0))
+	_check(ai._nearest_pickup() == null, "Pickups outside 1000 px are ignored")
+	var inside: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(999, 0))
+	_check(ai._nearest_pickup() == inside, "Pickups within 1000 px are detected")
 	outside.queue_free()
 	inside.queue_free()
 	await get_tree().process_frame
@@ -37,11 +37,19 @@ func _run() -> void:
 		Wavecontrol.HARVESTER, -1, -1, center + Vector2(200, 100)
 	)
 	other.set_physics_process(false)
+	await _verify_unclaimed_alignment(arena, collector, other, player)
 	var energy: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(150, 0))
 	var initial_energy: int = player.energy
+	collector.rotation = PI
+	ai.scan_elapsed = 0.0
 	ai.tick(0.15)
-	_check(ai.state == AI.State.PULL and energy.harvester == collector,
-		"Nearest pickup is claimed and one pull starts")
+	_check(ai.state == AI.State.ALIGN and energy.available() and energy.bubble == null,
+		"Collector turns before creating either a tether or bubble")
+	_finish_alignment(ai)
+	_check(ai.state == AI.State.PULL and energy.harvester == collector
+		and absf(angle_difference(collector.rotation,
+			collector.global_position.angle_to_point(ai.pickup_origin))) < 0.01,
+		"An aligned collector exclusively claims the pickup")
 	_check(not energy.claim_harvest(other), "A second Harvester cannot claim the same pickup")
 	energy._on_pickup_area_body_entered(player)
 	_check(not energy.dead and player.energy == initial_energy,
@@ -60,6 +68,7 @@ func _run() -> void:
 	_check(energy.available() and ai.state == AI.State.SEEK,
 		"Harvester cannot claim any energy before the cooldown expires")
 	ai.tick(0.02)
+	_finish_alignment(ai)
 	_check(energy.harvester == collector and ai.state == AI.State.PULL,
 		"Harvester can collect again after three seconds")
 	var previous: Vector2 = energy.global_position
@@ -74,7 +83,10 @@ func _run() -> void:
 		var cell: RigidBody2D = _energy_at(arena,
 			collector.global_position + Vector2(80, 0))
 		ai.scan_elapsed = 0.0
+		collector.rotation = 0.0
+		collector.motion_velocity = Vector2.ZERO
 		ai.tick(0.15)
+		_finish_alignment(ai)
 		ai.tick(2.0)
 		_check(cell.dead and ai.stored == index + 1, "One absorption stores exactly one cell")
 		ai.tick(0.21)
@@ -101,9 +113,8 @@ func _run() -> void:
 	var fire_position: Vector2 = collector.global_position
 	ai.tick(0.125)
 	_check(is_equal_approx(heading, collector.rotation), "Firing cannot turn the Harvester")
-	_check(collector.global_position.is_equal_approx(
-		fire_position - Vector2.RIGHT.rotated(heading) * AI.RECOIL_DRIFT_SPEED * 0.125),
-		"Continuous recoil moves the firing ship backwards independently of the initial kick")
+	_check(collector.global_position.is_equal_approx(fire_position),
+		"Firing no longer forces backward drift after the initial kick")
 	_check(absf(ai.visual.position.x) > 0.0 and ai.visual.position.y == 0.0
 		and ai.laser_origin() == AI.LASER_MUZZLE + ai.visual.position,
 		"Subtle firing shake is axial and the laser origin tracks the sprite")
@@ -126,24 +137,46 @@ func _run() -> void:
 	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1, center)
 	support.set_physics_process(false)
 	tank.set_physics_process(false)
+	_check(ai._strongest_ally() == tank, "All-full fallback selects highest threat")
+	support.health = 2
+	tank.health = 45
+	_check(ai._strongest_ally() == support, "A severely wounded ally can outrank a stronger ship")
+	tank.health = 15
+	_check(ai._strongest_ally() == tank, "Threat-weighted missing HP favors a wounded strong ally")
 	collector.health = 14
 	ai.stored = 3
 	ai.tick(0.01)
 	_check(tank.enhancement_active and not support.enhancement_active and ai.stored == 0,
-		"Low hull Harvester boosts the strongest ally instead of firing")
+		"Low hull Harvester boosts the highest-priority wounded ally instead of firing")
+	_check(tank.health == int(tank.hpbar.max_value) and tank.health == 113
+		and tank.hpbar.value == 113, "Enhancement instantly restores the new maximum HP")
+	_check(ai._strongest_ally() == support, "Already enhanced ally is excluded from targeting")
 	await _verify_tank_enhancement(tank)
 	_verify_support_enhancement(arena, support, center)
 	var rail: EnemyShip = arena.spawn_enemy(Wavecontrol.RAILGUN, -1, -1, center)
 	rail.set_physics_process(false)
 	rail.railgun_entered = true
+	rail.health = 25
 	rail.apply_harvester_enhancement()
-	_check(rail.enhancement_particles.emitting, "Railgun emits purple buff particles")
+	_check(rail.enhancement_particles.emitting and rail.health == 150,
+		"Railgun emits purple buff particles and receives full enhanced HP")
+	var shots: Array[float] = []
+	var record_shot: Callable = func(bullet: RigidBody2D) -> void:
+		shots.append(bullet.linear_velocity.length())
+	Signalbus.shot_RG.connect(record_shot)
 	rail._update_enhancement(0.6)
-	_check(rail.enhancement_active and rail.enhanced_shots_remaining == 1,
+	_check(rail.enhancement_active and rail.enhanced_shots_remaining == 2,
 		"Railgun enhancement fires its first shot")
 	rail._update_enhancement(0.65)
-	_check(not rail.enhancement_active and not rail.enhancement_particles.emitting,
-		"Railgun enhancement and particle emission end after two shots")
+	_check(rail.enhancement_active and rail.enhanced_shots_remaining == 1,
+		"Railgun stays enhanced for the third shot")
+	rail._update_enhancement(0.65)
+	Signalbus.shot_RG.disconnect(record_shot)
+	_check(not rail.enhancement_active and not rail.enhancement_particles.emitting
+		and shots.size() == 3, "Railgun enhancement ends after three actual shots")
+	for velocity: float in shots:
+		_check(is_equal_approx(velocity, absf(rail.RGbullet_speed) * 1.5),
+			"Each enhanced shot retains its increased projectile speed")
 	var mine: EnemyShip = arena.spawn_enemy(Wavecontrol.MINESHIP, -1, -1, center)
 	mine.set_physics_process(false)
 	mine.apply_harvester_enhancement()
@@ -166,12 +199,57 @@ func _run() -> void:
 	ai.state = AI.State.SEEK
 	ai.scan_elapsed = 0.0
 	ai.tick(0.15)
+	_finish_alignment(ai)
 	collector.apply_stun(1.0)
 	_check(interrupted.available() and ai.stored == 0, "Stun releases unabsorbed pickup")
 	arena.queue_free()
 	await get_tree().process_frame
 	print("Harvester tests: ", failures, " failures")
 	get_tree().quit(0 if failures == 0 else 1)
+
+## Advance only the alignment stage until it finishes; requires a stationary test scene.
+func _finish_alignment(ai: Node2D) -> void:
+	for step: int in 60:
+		if ai.state != AI.State.ALIGN:
+			break
+		ai.tick(0.05)
+
+
+## Check that approaching an energy pickup does not reserve it; a player or another
+## Harvester may still collect/claim it, and an out-of-range candidate is abandoned.
+func _verify_unclaimed_alignment(
+	arena: Node2D, collector: EnemyShip, other: EnemyShip, player: Node2D
+) -> void:
+	var ai: Node2D = collector.harvester
+	for case_index: int in 3:
+		collector.rotation = PI
+		collector.motion_velocity = Vector2.ZERO
+		ai.scan_elapsed = 0.0
+		var candidate: RigidBody2D = _energy_at(arena,
+			collector.global_position + Vector2(200, 0))
+		ai.tick(0.05)
+		_check(ai.state == AI.State.ALIGN and candidate.available()
+			and candidate.bubble == null, "Alignment does not prematurely freeze the pickup")
+		match case_index:
+			0:
+				var before: int = player.energy
+				candidate._on_pickup_area_body_entered(player)
+				_check(candidate.dead and player.energy > before,
+					"Player can collect energy while Harvester is turning")
+			1:
+				_check(candidate.claim_harvest(other), "Another Harvester may claim during alignment")
+			2:
+				candidate.global_position = collector.global_position + Vector2(1001, 0)
+		ai.tick(0.05)
+		_check(ai.state == AI.State.SEEK and ai.pickup == null and ai.harvest_cooldown == 0.0,
+			"Invalid candidate is abandoned without the broken-bubble cooldown")
+		if case_index == 1:
+			_check(candidate.harvester == other,
+				"Abandoning alignment never releases another Harvester's claim")
+			candidate.release_harvest()
+		candidate.queue_free()
+		await get_tree().process_frame
+
 
 ## Verify the real beam/hull query, immediate shield break, damage cadence and contact
 ## recovery. Requires a live sandbox player and two Harvester controllers with AI paused.
@@ -323,6 +401,14 @@ func _verify_tank_enhancement(tank: EnemyShip) -> void:
 	_check(_shield_at(tank, Vector2(140, 0)) and not _shield_at(tank, Vector2(80, 0))
 		and not _shield_at(tank, Vector2(-40, 0)),
 		"Actual physics queries match the drawn arc, including the opening")
+	var damage_before: int = tank.health
+	var shield_before: int = tank.tank_shield_hp
+	_strike_tank(tank, 1000, Vector2(140, 0))
+	_check(tank.tank_shield_hp == shield_before and tank.health == damage_before
+		and tank.is_tank_shield_active(), "Enhanced arc cannot be broken even by huge laser damage")
+	_strike_tank(tank, 5, Vector2(-40, 0))
+	_check(tank.health == damage_before - 5 and tank.tank_shield_hp == shield_before,
+		"Attack through exposed rear still deals hull damage")
 	_check(not tank.apply_harvester_enhancement(), "Enhancements cannot stack")
 	tank._update_enhancement(14.9)
 	_check(tank.enhancement_active, "Tank buff continues until fifteen seconds")
@@ -339,12 +425,27 @@ func _verify_tank_enhancement(tank: EnemyShip) -> void:
 	tank._advance_tank_shield_transition(0.75)
 	_check(tank.is_tank_shield_active() and not tank.enhanced_shield_visual.visible
 		and not tank.tank_shield_transition_managed, "Original shield is restored")
+	_strike_tank(tank, 100, Vector2(40, 0))
+	_check(tank.tank_shield_hp == 0 and not tank.is_tank_shield_active(),
+		"Normal shield is breakable again once the enhancement expires")
 	tank.apply_harvester_enhancement()
 	tank._advance_tank_shield_transition(1.5)
 	tank.apply_stun(1.0)
 	_check(not tank.is_tank_shield_active(), "Stun immediately suppresses the enhanced arc")
 	tank._advance_tank_shield_transition(0.75)
 	_check(not tank.enhanced_shield_visual.visible, "Suppressed enhanced arc retracts")
+
+
+## Route a configured laser projectile at a specific point on the tank in local coordinates.
+## Spawn it away from other bodies and remove it after the real interception handler.
+func _strike_tank(tank: EnemyShip, damage: int, point: Vector2) -> void:
+	var shot: RigidBody2D = Bullet.instantiate()
+	shot.configure_mode(Modecontrol.MODE2)
+	shot.position = tank.get_parent().to_local(tank.global_position + Vector2(1000, 1000))
+	tank.get_parent().add_child(shot)
+	shot.damage = damage
+	tank.intercept_projectile(shot, tank.to_global(point))
+	shot.queue_free()
 
 
 ## Query only this tank's actual active shield at a point in its local space.
@@ -377,7 +478,8 @@ func _verify_support_enhancement(arena: Node2D, support: EnemyShip, center: Vect
 	_check(support.support_field.scale.is_equal_approx(support.support_field_scale),
 		"Ordinary deployed field has its original size")
 	support.apply_harvester_enhancement()
-	_check(support.hpbar.max_value == 30 and support.enhancement_particles.emitting,
+	_check(support.hpbar.max_value == 30 and support.health == 30
+		and support.enhancement_particles.emitting,
 		"Support receives hull boost and particles")
 	support._update_support_field(0.375)
 	_check(support.support_field.scale.is_equal_approx(support.support_field_scale * 1.25)

@@ -5,7 +5,8 @@ const PlayerControls = preload("res://scripts/combat/player_controls.gd")
 const Visual = preload("res://scripts/visuals/harvester_visual.gd")
 const Pixels = preload("res://scripts/visuals/harvester_pixels.gd")
 const CAPACITY: int = 3
-const PICKUP_RANGE: float = 750.0
+const PICKUP_RANGE: float = 1000.0
+const PICKUP_ALIGNMENT_RADIANS: float = PI / 60.0
 const PULL_SPEED: float = 75.0
 const CHARGE_SECONDS: float = 3.5
 const HARVEST_COOLDOWN: float = 3.0
@@ -15,14 +16,13 @@ const LASER_LENGTH: float = 2200.0
 const LASER_WIDTH: float = 24.0
 const LASER_TICK: float = 0.25
 const RECOIL: float = 120.0
-const RECOIL_DRIFT_SPEED: float = 24.0
 const FIRING_SHAKE_PIXELS: float = 1.5
 const FIRING_SHAKE_HZ: float = 13.0
 # The forward hull tip ends at 54 px. One shared centered muzzle drives art and collision.
 const LASER_MUZZLE: Vector2 = Vector2(57.0, 0.0)
 const RETREAT_RANGE: float = 600.0
 
-enum State { SEEK, PULL, ABSORB, CHARGE, FIRE, ENHANCE }
+enum State { SEEK, PULL, ABSORB, CHARGE, FIRE, ENHANCE, ALIGN }
 var state: State = State.SEEK
 var stored: int = 0
 var elapsed: float = 0.0
@@ -58,6 +58,8 @@ func tick(delta: float) -> void:
 	match state:
 		State.SEEK:
 			_seek(delta)
+		State.ALIGN:
+			_align_pickup(delta)
 		State.PULL:
 			_pull(delta)
 		State.ABSORB:
@@ -80,10 +82,6 @@ func tick(delta: float) -> void:
 			_stop(delta)
 			if not cancel_laser_if_critical():
 				firing_delta = maxf(0.0, minf(delta, LASER_SECONDS - elapsed + delta))
-				# Constant thrust supplements the existing one-shot kick without rotating the hull.
-				ship.global_position -= Vector2.RIGHT.rotated(ship.global_rotation) * (
-					RECOIL_DRIFT_SPEED * firing_delta
-				)
 		State.ENHANCE:
 			_stop(delta)
 			if elapsed >= 0.6:
@@ -142,7 +140,8 @@ func _enter(next: State) -> void:
 	elapsed = 0.0
 
 ## Search periodically for one available pickup; pursue the player only in offensive mode.
-## A full support-mode Harvester spends all three cells on the strongest eligible ally.
+## Consider a pickup unreserved until aligned; a full support-mode Harvester spends
+## its three cells on the highest-priority injured ally (or strongest healthy ally).
 func _seek(delta: float) -> void:
 	if stored == CAPACITY:
 		if not enhancing():
@@ -163,11 +162,10 @@ func _seek(delta: float) -> void:
 		if scan_elapsed <= 0.0:
 			scan_elapsed = 0.15
 			var nearest: EnergyPickup = _nearest_pickup()
-			if is_instance_valid(nearest) and nearest.claim_harvest(ship):
+			if is_instance_valid(nearest):
 				pickup = nearest
-				pickup_origin = pickup.global_position
-				_stop(delta)
-				_enter(State.PULL)
+				_enter(State.ALIGN)
+				_align_pickup(delta)
 				return
 	var offset: Vector2 = ship.player.global_position - ship.global_position
 	var desired: Vector2 = offset.normalized() * ship.speed
@@ -178,7 +176,7 @@ func _seek(delta: float) -> void:
 	)
 	_face(ship.player.global_position, delta)
 
-## Return the nearest unclaimed, live energy pickup within 750 world pixels, if any.
+## Return the nearest unclaimed, live energy pickup within 1000 world pixels, if any.
 func _nearest_pickup() -> EnergyPickup:
 	var best: EnergyPickup
 	var distance: float = PICKUP_RANGE * PICKUP_RANGE
@@ -191,6 +189,34 @@ func _nearest_pickup() -> EnergyPickup:
 			distance = squared
 			best = candidate
 	return best
+
+## Turn toward an unreserved candidate while coasting. Until alignment, it remains
+## collectible by the player and other Harvesters and can expire naturally.
+## Recheck range and availability every tick; claim only after facing within three degrees.
+func _align_pickup(delta: float) -> void:
+	_stop(delta)
+	if (not is_instance_valid(pickup) or not pickup.available()
+		or ship.global_position.distance_squared_to(pickup.global_position)
+			> PICKUP_RANGE * PICKUP_RANGE):
+		pickup = null
+		scan_elapsed = 0.0
+		_enter(State.SEEK)
+		return
+	var target: Vector2 = pickup.global_position
+	_face(target, delta)
+	var heading: float = ship.global_position.angle_to_point(target)
+	if absf(angle_difference(ship.rotation, heading)) > PICKUP_ALIGNMENT_RADIANS:
+		return
+	# Snap the remaining tiny angle before the pickup shield or tether is created.
+	ship.rotation = heading
+	if pickup.claim_harvest(ship):
+		pickup_origin = target
+		_enter(State.PULL)
+	else:
+		pickup = null
+		scan_elapsed = 0.0
+		_enter(State.SEEK)
+
 
 ## Coast toward a stop and aim at the pickup's original position while pulling it.
 ## Shield destruction or another invalidation cancels the pull without granting a cell.
@@ -209,21 +235,32 @@ func _pull(delta: float) -> void:
 		pickup = null
 		_enter(State.ABSORB)
 
-## Return the strongest living non-Harvester ally, based on registered threat then max HP.
-## Exclude already enhanced allies so multiple Harvesters cannot stack buffs.
+## Return the living, unenhanced non-Harvester ally with greatest threat-weighted missing HP.
+## Priority = threat times missing hull fraction. Ties (including all healthy) favor higher
+## threat, then greater maximum HP. Dead and already enhanced allies are ineligible.
 func _strongest_ally() -> Node2D:
 	var best: Node2D
-	var best_strength: float = -1.0
+	var best_priority: float = -1.0
+	var best_threat: float = -1.0
+	var best_max_hp: float = -1.0
 	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
 		if node == ship or not node.alive or node.is_queued_for_deletion():
 			continue
 		if node.type == Wavecontrol.HARVESTER or node.enhancement_active:
 			continue
-		var strength: float = float(Wavecontrol.enemies[node.type]["threat"]) * 1000.0
-		strength += node.hpbar.max_value
-		if strength > best_strength:
-			best_strength = strength
+		var threat: float = float(Wavecontrol.enemies[node.type]["threat"])
+		var max_hp: float = node.hpbar.max_value
+		var missing_fraction: float = clampf(1.0 - float(node.health) / max_hp, 0.0, 1.0)
+		var priority: float = threat * missing_fraction
+		var stronger: bool = threat > best_threat or (
+			is_equal_approx(threat, best_threat) and max_hp > best_max_hp
+		)
+		var tied: bool = is_equal_approx(priority, best_priority)
+		if (priority > best_priority and not tied) or (tied and stronger):
 			best = node
+			best_priority = priority
+			best_threat = threat
+			best_max_hp = max_hp
 	return best
 
 ## Coast toward zero thrust using the player's configured glide response.

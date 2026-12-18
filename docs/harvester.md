@@ -10,10 +10,12 @@ a campaign debut and balance are chosen.
 
 - Hull: 90 HP; fixed speed: 23 px/s.
 - Score: 30; credits: 45; threat budget: 10.
-- Harvesting radius: 750 px. A single existing live energy pickup is claimed at a
-  time, frozen inside a 10 HP purple bubble, and drawn toward the coasting-to-rest
-  Harvester at 75 px/s. The bubble uses a pixelated tank-shield palette, and
-  a stepped purple tether animates toward the Harvester.
+- Harvesting radius: 1,000 px. The Harvester tracks one unreserved live pickup while
+  coasting and turning. The player and other Harvesters can still claim it until
+  alignment; moving out of range or losing it cancels the attempt. Within three
+  degrees of the target it finishes turning, claims and freezes the pickup in a
+  10 HP purple bubble, and draws it in at 75 px/s. The bubble uses a pixelated
+  tank-shield palette, and a stepped purple tether animates toward the Harvester.
 - All projectile types can break the bubble. The pickup cannot be collected by the
   player or another Harvester while reserved. Destroying the bubble or stunning,
   destroying, or clearing its owner releases the pickup and resumes its timer.
@@ -24,9 +26,9 @@ a campaign debut and balance are chosen.
   and inward purple particles form near the muzzle while turn response gradually
   decreases to zero.
 - With three cells and at least 25% hull, the Harvester charges a straight purple
-  beam, expends all three, recoils initially (120 px/s) and continuously
-  drifts backward at 24 px/s while firing for five seconds. Heading is locked;
-  subtle axial vibration occurs only during firing. The centered muzzle is
+  beam, expends all three, recoils initially (120 px/s) and fires for five seconds.
+  No continuous recoil thrust is applied. Heading is locked; subtle axial
+  vibration occurs only during firing. The centered muzzle is
   shared by the charging orb, bright pixel beam, and 24 px collision rectangle.
   Dropping below 25% hull immediately cancels the beam without refunding cells.
   Contact immediately breaks an active player shield without hull spillover;
@@ -37,13 +39,16 @@ a campaign debut and balance are chosen.
 - All enemies use the player's live glide acceleration for zero-thrust coasting,
   including stunned movement and the Harvester's stationary attack states.
 - Below 25% hull, the Harvester instead keeps its distance and prioritizes
-  collection. Three cells are consumed to enhance the highest-threat living
-  non-Harvester ally (max HP breaks threat ties). No enhancement stacks.
+  collection. Three cells are consumed to enhance a living, unenhanced
+  non-Harvester ally. Priority is threat value times missing hull fraction;
+  ties favor higher threat then maximum HP. If all allies are healthy,
+  this picks the strongest. No enhancement stacks.
 
 ## Enhancements
 
 All enhanced allies have 1.5x max health and 1.3x actual movement speed.
-Current HP percentage is preserved when the max changes. Enhanced allies are
+Activation restores hull health to the new increased maximum. Expiry preserves
+the current HP percentage when the original maximum is restored. Enhanced allies are
 marked by outward-drifting purple pixel particles that stop emitting at expiry.
 
 - Basic/Speed: the common stat changes last fifteen seconds.
@@ -55,18 +60,29 @@ marked by outward-drifting purple pixel particles that stop emitting at expiry.
   shield retracts over 0.75 s before the new arc grows outward from the center
   over 0.75 s; expiry reverses the sequence. The enhanced collider follows the
   arc throughout growth/retraction; the original shield is disabled during
-  its swap animation. Stun and shield break still suppress collision immediately.
-- Railgunner: two consecutive shots at 1.5x projectile speed, with a 0.6 s
+  its swap animation. The enhanced arc is indestructible during the boost;
+  stun still suppresses collision immediately, and attacks through the exposed
+  opening can damage hull HP. On expiry the original shield is breakable again.
+- Railgunner: three consecutive shots at 1.5x projectile speed, with a 0.6 s
   initial delay and 0.65 s interval, then normal timing and stats resume.
 - Mineship: five consecutive mine deployments with a 0.7 s initial delay
   and 0.5 s interval, then normal timing and stats resume.
 - Stunning a burst-enhanced ship delays its remaining attacks; timed boosts
   still expire at fifteen seconds. No other enemy behavior is changed.
 
+## Shared laser visuals
+
+The Harvester and player Mode 3 continuous laser reuse the same forward-streaming
+3 px particles with their respective purple and blue palettes. The player's
+original muzzle, beam layers, damage and projectile collision shapes are unchanged.
+
 ## Verification
 
 `tests/harvester_test.gd` exercises the real sandbox, claims, player pickup
 guard, shield damage, three-cell capacity, laser duration/rotation, threshold and mid-beam interruption, collection cooldown/range/speed,
 beam entry damage and shield break, nonstacking mobility recovery, firing recoil/alignment,
-enhancement selection, pixel shield geometry, particle lifecycle, nonstacking expiry and special bursts.
+pre-claim alignment and race handling, threat-weighted enhancement selection, full healing,
+unbreakable shield geometry and counterplay, particle lifecycle, nonstacking expiry
+and actual three-shot railgun/five-mine bursts. The laser visual suite also checks
+the shared blue particle overlay and unchanged projectile collision.
 Use the Combat Sandbox to tune the Harvester before introducing it to a wave.

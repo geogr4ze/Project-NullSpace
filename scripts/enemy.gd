@@ -820,14 +820,15 @@ func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
 		return
 	_take_damage(amount)
 
-## Consume a unique shield hit; laser damages shield HP, regular bullets emit impact pixels,
-## and each intersecting wave strip is removed by the wave's own collision routine.
+## Consume a unique shield hit; only lasers can damage the ordinary shield HP.
+## The enhanced arc is indestructible while enhanced; stun and expiry still suppress it.
+## Regular bullets emit impact pixels and intersecting wave strips are removed by their routine.
 func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void:
 	if not is_tank_shield_active() or not bullet.register_hit(self):
 		return
 	if bullet.weapon_mode == Modecontrol.MODE2:
-		# Only the large laser reduces shield HP.
-		tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
+		if not (enhancement_active and has_enhanced_shield_geometry()):
+			tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
 	elif bullet.weapon_mode == Modecontrol.DEFAULT:
 		# The registered hit may already have queued the regular shot for deletion.
 		# Spawn independently so the impact fades after the bullet disappears.
@@ -1074,15 +1075,15 @@ func _segment_crosses_enhanced_shield(start: Vector2, finish: Vector2) -> bool:
 
 
 ## Apply one nonstacking Harvester enhancement to a live ally.
-## Preserve current HP fraction; timed roles expire after fifteen seconds, while railgun
-## and mineship enhancements end only after their respective special attack bursts.
+## Restore full hull HP at the increased maximum; timed roles expire after fifteen seconds,
+## while railgun and mineship enhancements end only after their respective special bursts.
 func apply_harvester_enhancement() -> bool:
 	if not alive or is_queued_for_deletion() or enhancement_active or type == Wavecontrol.HARVESTER:
 		return false
 	enhancement_active = true
 	enhancement_remaining = ENHANCEMENT_SECONDS
 	enhancement_base_health = int(hpbar.max_value)
-	_set_enhanced_max_health(roundi(enhancement_base_health * ENHANCED_HEALTH))
+	_set_enhanced_max_health(roundi(enhancement_base_health * ENHANCED_HEALTH), true)
 	match type:
 		Wavecontrol.TANK:
 			max_tank_shield_hp = roundi(max_tank_shield_hp * ENHANCED_SHIELD_HEALTH)
@@ -1091,7 +1092,7 @@ func apply_harvester_enhancement() -> bool:
 		Wavecontrol.SUPPORT:
 			support_heal_progress.clear()
 		Wavecontrol.RAILGUN:
-			enhanced_shots_remaining = 2
+			enhanced_shots_remaining = 3
 			enhanced_attack_delay = 0.6
 			$RGShootTimer.paused = true
 		Wavecontrol.MINESHIP:
@@ -1103,12 +1104,13 @@ func apply_harvester_enhancement() -> bool:
 	return true
 
 
-## Preserve current hull percentage while changing the maximum, with a minimum of
-## one HP for living enemies. Updates the bar immediately and does not revive dead ships.
-func _set_enhanced_max_health(maximum: int) -> void:
+## Set a living enemy's positive maximum HP and update its health bar immediately.
+## Restore full HP on enhancement when requested; otherwise preserve its current fraction
+## with a minimum of one HP. The caller must not invoke this for a dead enemy.
+func _set_enhanced_max_health(maximum: int, restore_full: bool = false) -> void:
 	var fraction: float = float(health) / hpbar.max_value
 	hpbar.max_value = maximum
-	health = clampi(roundi(fraction * maximum), 1, maximum)
+	health = maximum if restore_full else clampi(roundi(fraction * maximum), 1, maximum)
 	hpbar.value = health
 	_show_health_bar()
 
