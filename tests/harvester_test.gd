@@ -156,27 +156,41 @@ func _run() -> void:
 	_verify_support_enhancement(arena, support, center)
 	var rail: EnemyShip = arena.spawn_enemy(Wavecontrol.RAILGUN, -1, -1, center)
 	rail.set_physics_process(false)
+	# The sandbox player spawn can initially be outside the railgun safe rectangle.
+	# Test the firing kick from the actual interior, where bounds do not clip it.
+	rail.global_position = rail._railgun_arena().get_center()
 	rail.railgun_entered = true
 	rail.health = 25
 	rail.apply_harvester_enhancement()
 	_check(rail.enhancement_particles.emitting and rail.health == 150,
 		"Railgun emits purple buff particles and receives full enhanced HP")
-	var shots: Array[float] = []
+	var shots: Array[Vector2] = []
 	var record_shot: Callable = func(bullet: RigidBody2D) -> void:
-		shots.append(bullet.linear_velocity.length())
+		shots.append(bullet.linear_velocity)
 	Signalbus.shot_RG.connect(record_shot)
-	rail._update_enhancement(0.6)
-	_check(rail.enhancement_active and rail.enhanced_shots_remaining == 2,
-		"Railgun enhancement fires its first shot")
-	rail._update_enhancement(0.65)
-	_check(rail.enhancement_active and rail.enhanced_shots_remaining == 1,
-		"Railgun stays enhanced for the third shot")
-	rail._update_enhancement(0.65)
+	var headings: Array[float] = [0.2, -1.4, 2.6]
+	for index: int in headings.size():
+		rail.global_rotation = headings[index]
+		rail.motion_velocity = Vector2.UP.rotated(headings[index]) * rail.RAILGUN_RETREAT_SPEED
+		rail._update_enhancement(0.6 if index == 0 else 0.65)
+		_check(shots.size() == index + 1, "Enhanced railgun emits its scheduled shot")
+		if shots.size() != index + 1:
+			break
+		var kick: Vector2 = -shots[index].normalized()
+		_check(rail.railgun_recoil_velocity.is_equal_approx(kick * rail.RAILGUN_RECOIL_SPEED),
+			"Each enhanced shot resets recoil opposite its own direction, without stacking")
+		var origin: Vector2 = rail.global_position
+		rail._apply_external_motion(1.0 / 60.0)
+		var displacement: Vector2 = rail.global_position - origin
+		_check(displacement.dot(kick) > 0.0 and absf(displacement.cross(kick)) < 0.01,
+			"Each enhanced shot visibly kicks straight backwards, even while strafing")
+		_check(rail.enhanced_shots_remaining == 2 - index
+			and rail.enhancement_active == (index < 2), "Enhanced burst retains its three shots")
 	Signalbus.shot_RG.disconnect(record_shot)
 	_check(not rail.enhancement_active and not rail.enhancement_particles.emitting
 		and shots.size() == 3, "Railgun enhancement ends after three actual shots")
-	for velocity: float in shots:
-		_check(is_equal_approx(velocity, absf(rail.RGbullet_speed) * 1.5),
+	for velocity: Vector2 in shots:
+		_check(is_equal_approx(velocity.length(), absf(rail.RGbullet_speed) * 1.5),
 			"Each enhanced shot retains its increased projectile speed")
 	var mine: EnemyShip = arena.spawn_enemy(Wavecontrol.MINESHIP, -1, -1, center)
 	mine.set_physics_process(false)

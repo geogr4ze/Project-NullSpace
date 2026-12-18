@@ -83,9 +83,13 @@ const RAILGUN_MIN_RANGE: float = 650.0
 const RAILGUN_ENTRY_SPEED: float = 88.0
 const RAILGUN_RETREAT_SPEED: float = 152.0
 const RAILGUN_RECOIL_SPEED: float = 150.0
+const RAILGUN_RECOIL_KICK_SECONDS: float = 0.12
+const RAILGUN_RECOIL_STEERING_RECOVERY: float = 0.18
 const RAILGUN_SCREEN_MARGIN: float = 155.0
 var railgun_entered: bool = false
 var railgun_margin: float = RAILGUN_SCREEN_MARGIN
+var railgun_recoil_velocity: Vector2 = Vector2.ZERO
+var railgun_recoil_lock_remaining: float = 0.0
 
 var ai_elapsed: float = 0.0
 var decision_timer: float = 0.0
@@ -304,11 +308,22 @@ func _physics_process(delta: float) -> void:
 		warning_RG()
 		warning_sign.global_rotation = 0
 
-## Advance self-propelled and external motion, consume one gravity tick and decay the impulse.
+## Advance self-propelled and external motion for delta seconds and consume one gravity tick.
+## Railgun recoil coasts independently of steering, which resumes gradually after the kick.
 ## Preserve railgun constraints and defensive Harvester bounds even when stunned.
 func _apply_external_motion(delta: float) -> void:
 	var previous_position: Vector2 = global_position
-	global_position = previous_position + (motion_velocity + gravity_velocity + repulsion_velocity) * delta
+	var movement: Vector2 = motion_velocity
+	if type == Wavecontrol.RAILGUN:
+		var steering_weight: float = 1.0 - smoothstep(
+			0.0, RAILGUN_RECOIL_STEERING_RECOVERY, railgun_recoil_lock_remaining
+		)
+		railgun_recoil_velocity = PlayerControlsScript.glide_velocity(
+			railgun_recoil_velocity, Vector2.ZERO, player.acceleration, delta
+		)
+		movement = movement * steering_weight + railgun_recoil_velocity
+		railgun_recoil_lock_remaining = maxf(0.0, railgun_recoil_lock_remaining - delta)
+	global_position = previous_position + (movement + gravity_velocity + repulsion_velocity) * delta
 	gravity_velocity = Vector2.ZERO
 	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
 	if type == Wavecontrol.RAILGUN and (railgun_entered or not is_stunned()):
@@ -936,7 +951,8 @@ func _railgun_aim_heading() -> float:
 
 ## Fire along the actual barrel only when alive, unstunned and inside the arena.
 ## Predictive tracking happens during movement; do not snap the hull at the firing instant.
-## A spawned shot applies one opposite-direction recoil impulse and a short cosmetic muzzle flash.
+## A spawned shot starts a fresh world-space backward kick independently of normal movement.
+## Temporarily suppress self-propelled steering, then restore it smoothly; spawn a cosmetic flash.
 func _on_shoot_timer_timeout() -> void:
 	if not alive or is_stunned() or not railgun_entered or not is_instance_valid(player):
 		return
@@ -945,12 +961,15 @@ func _on_shoot_timer_timeout() -> void:
 	var direction: float = railgun_muzzle.global_rotation + PI * 0.5
 	bullet.position = railgun_muzzle.global_position
 	bullet.rotation = direction
-	var shot_speed: float = RGbullet_speed * (ENHANCED_RAILGUN_SPEED if enhancement_active else 1.0)
-	var velocity_bullet: Vector2 = Vector2(0, shot_speed)
-	bullet.linear_velocity = velocity_bullet.rotated(direction)
+	var speed_multiplier: float = ENHANCED_RAILGUN_SPEED if enhancement_active else 1.0
+	var shot_velocity: Vector2 = Vector2(0, RGbullet_speed * speed_multiplier).rotated(direction)
+	bullet.linear_velocity = shot_velocity
 	Signalbus.shot_RG.emit(bullet)
 	if bullet.is_inside_tree():
-		motion_velocity -= bullet.linear_velocity.normalized() * RAILGUN_RECOIL_SPEED
+		# A new shot overrides the residual kick so enhanced bursts never inherit
+		# a sideways recoil component from the previous firing angle.
+		railgun_recoil_velocity = -shot_velocity.normalized() * RAILGUN_RECOIL_SPEED
+		railgun_recoil_lock_remaining = RAILGUN_RECOIL_KICK_SECONDS + RAILGUN_RECOIL_STEERING_RECOVERY
 		var flash: RailgunMuzzleFlash = RailgunMuzzleFlash.new()
 		get_parent().add_child(flash)
 		flash.start_at(railgun_muzzle.global_position, direction)
@@ -995,7 +1014,8 @@ func _railgun_arena() -> Rect2:
 	var margin: float = minf(railgun_margin, minf(world.size.x, world.size.y) * 0.45)
 	return world.grow(-margin)
 
-## Keep the railgun inside its arena after entry; update entry and motion state as it reaches the bounded region.
+## Keep the railgun inside its arena after entry; update entry and motion state.
+## End a recoil kick that runs into the boundary rather than redirecting it along the edge.
 func _update_railgun_bounds() -> void:
 	var arena: Rect2 = _railgun_arena()
 	var bounded: Vector2 = TacticsScript.clamp_to_arena(global_position, arena)
@@ -1007,10 +1027,13 @@ func _update_railgun_bounds() -> void:
 		return
 	# Prevent inertia, avoidance and incoming projectile dodges from ever
 	# pushing a fully visible Railgun back beyond the safe firing rectangle.
-	if not is_equal_approx(bounded.x, global_position.x):
+	var blocked: Vector2 = global_position - bounded
+	if not is_zero_approx(blocked.x):
 		motion_velocity.x = 0.0
-	if not is_equal_approx(bounded.y, global_position.y):
+	if not is_zero_approx(blocked.y):
 		motion_velocity.y = 0.0
+	if blocked.x * railgun_recoil_velocity.x > 0.0 or blocked.y * railgun_recoil_velocity.y > 0.0:
+		railgun_recoil_velocity = Vector2.ZERO
 	global_position = bounded
 
 

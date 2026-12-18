@@ -47,8 +47,12 @@ immediately cancels self-propelled movement; external forces remain separate.
 - The ship smoothly turns toward the existing predicted firing target, including while strafing.
   Shots always leave along the current visible barrel; there is no instantaneous aiming snap.
   Rapid player direction changes may evade the shot before the hull finishes turning.
-- Each successful shot applies a 150 px/s backwards velocity impulse opposite its actual direction.
-  Normal gliding absorbs the impulse and existing arena bounds still apply. Aim never snaps.
+- Each successful shot starts a separate 150 px/s backward kick along the actual projectile's
+  world-space direction. Normal steering is suppressed for 0.12 s, then smoothly restored over
+  0.18 s. The kick decays using the player's glide response, including during stun. Enhanced
+  shots reset the kick to their own firing direction rather than stacking residual recoil.
+  Gravity, repulsion, and arena bounds still apply; a blocked kick terminates at the boundary.
+  Aim never snaps.
 - A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.
   The flash originates at the muzzle and matches the projectile's actual firing direction.
 - The original projectile sprite and collision capsule remain unchanged; a restrained purple glow
