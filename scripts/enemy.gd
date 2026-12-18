@@ -216,10 +216,8 @@ func _physics_process(delta: float) -> void:
 			harvester.advance_harvest_cooldown(stun_step)
 		# Stun removes thrust, not momentum. Coast using exactly the player's glide response.
 		motion_velocity = PlayerControlsScript.glide_velocity(
-			motion_velocity, Vector2.ZERO, PlayerControlsScript.GLIDE_ACCELERATION, stun_step
+			motion_velocity, Vector2.ZERO, player.acceleration, stun_step
 		)
-		if motion_velocity.length_squared() < 0.01:
-			motion_velocity = Vector2.ZERO
 		_apply_external_motion(stun_step)
 		_advance_tank_shield_transition(stun_step)
 		_update_support_field(stun_step)
@@ -275,7 +273,7 @@ func _physics_process(delta: float) -> void:
 		desired_velocity = preferred_velocity
 	# Use the player's inertial response while preserving each role's desired speed.
 	motion_velocity = PlayerControlsScript.glide_velocity(
-		motion_velocity, desired_velocity, PlayerControlsScript.GLIDE_ACCELERATION, delta
+		motion_velocity, desired_velocity, player.acceleration, delta
 	)
 	# Non-damaging secondary forces add to self-propelled movement.
 	_apply_external_motion(delta)
@@ -1001,7 +999,6 @@ func _update_railgun_bounds() -> void:
 		if global_position.distance_to(bounded) <= 1.0:
 			global_position = bounded
 			railgun_entered = true
-			motion_velocity = Vector2.ZERO
 			$RGShootTimer.start()
 		return
 	# Prevent inertia, avoidance and incoming projectile dodges from ever

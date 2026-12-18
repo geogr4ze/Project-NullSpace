@@ -59,8 +59,9 @@ func _prong(side: int) -> void:
 			_pixel(x - side * 2, y + 1, PALETTE["k"])
 
 ## Draw the original pixel sprite above its collision hull, facing the parent's +X axis.
+## Offset the pixel centers by half a cell so the mirrored hull spine lies exactly on y = 0.
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO, PI * 0.5)
+	draw_set_transform(Vector2(0.0, -PIXEL * 0.5), PI * 0.5)
 	for row: int in HULL_ROWS.size():
 		var half: String = HULL_ROWS[row]
 		for x: int in half.length():

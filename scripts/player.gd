@@ -25,6 +25,8 @@ const LASER_CHARGE_TIME: float = 1.25
 const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
 const LASER_MOVE_MULTIPLIER: float = 0.3
+const HARVESTER_LASER_MOVE_MULTIPLIER: float = 0.6
+const HARVESTER_LASER_RECOVERY: float = 0.25
 const LASER_RECOIL_SPEED: float = 270.0
 const ANCHOR_RECOIL_SPEED: float = 135.0
 const WAVE_RECOIL_SPEED: float = 54.0
@@ -50,13 +52,16 @@ var rdtype: Dictionary = {
 	BASIC: {"damage": 1, "recov": 10},
 	RAILGUN: {"damage": 25, "recov": 25},
 	EXPLOSIVE: {"damage": 40, "recov": 40},
-	HARVESTER_LASER: {"damage": 2, "recov": 10}
+	HARVESTER_LASER: {"damage": 5, "recov": 10}
 }
 
 # Shield Variables
 var shield_act: bool = false
 var shield_conf: bool = false
 var shield_recovery_remaining: float = 0.0
+# Track individual beams so overlapping sources never stack mobility penalties.
+var harvester_laser_contacts: Dictionary[int, bool] = {}
+var harvester_mobility: float = 1.0
 
 @onready var player_skin: AnimatedSprite2D = $PlayerSkin
 @onready var ship_glow: ShipGlowScript = $GlowHalo
@@ -544,6 +549,7 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 
 ## Move the committed dash and sweep the active blades; restore the normal ship form and shield.
 ## Clamp travel before the sweep; no target is damaged twice per burst.
+## Clamp exit velocity to the current normal mobility cap, without weakening the dash itself.
 func _move_dash(delta: float) -> void:
 	var time_step: float = minf(delta, dash_time_remaining)
 	velocity = dash_direction * DASH_SPEED
@@ -561,7 +567,7 @@ func _move_dash(delta: float) -> void:
 		dash_blades.end_dash()
 		dash_ship_form.set_tucked(false)
 		dash_trail.emitting = false
-		velocity = velocity.limit_length(max_speed)
+		velocity = velocity.limit_length(max_speed * harvester_mobility)
 		if shield_conf:
 			_shield_act()
 
@@ -651,13 +657,15 @@ func _on_enemy_bullet_hit() -> void:
 func _on_mine() -> void:
 	damage_taken(EXPLOSIVE)
 
-## Apply damage for the registered type to shield or hull; update regeneration, visuals and health state. Ignore damage after death.
+## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
+## A Harvester laser consumes the entire active shield in its first hit, without spillover.
+## Ignore damage after death; a retracted shield provides no protection.
 func damage_taken(type: int) -> void:
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
 	if shield > 0 and shield_act:
-		shield = maxi(0, shield - damage)
+		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
 		shield_regen_timer.start()
 		if shield == 0:
 			shield_act = false
@@ -672,6 +680,8 @@ func damage_taken(type: int) -> void:
 func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
+		harvester_laser_contacts.clear()
+		harvester_mobility = 1.0
 		_cancel_secondary_charge()
 		dash_blades.end_dash()
 		dash_ship_form.set_tucked(false)
@@ -694,6 +704,8 @@ func clear_active_secondary_effects() -> void:
 ## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
 func reset_for_sandbox(energy_amount: int) -> void:
 	death = false
+	harvester_laser_contacts.clear()
+	harvester_mobility = 1.0
 	fire_held = false
 	fire_requested = false
 	secondary_alt_active = false
@@ -797,9 +809,38 @@ func handle_rotation(delta: float) -> void:
 	else:
 		global_rotation = cursor_heading
 
+## Register or release one touching Harvester beam by instance ID; multiple beams do not stack.
+## Entering contact immediately reduces existing normal movement in the same proportion as thrust.
+## Dashes are unaffected; no new contact can be registered after death.
+func set_harvester_laser_contact(source: Node, touching: bool) -> void:
+	var source_id: int = source.get_instance_id()
+	if not touching or death:
+		harvester_laser_contacts.erase(source_id)
+		return
+	harvester_laser_contacts[source_id] = true
+	if harvester_mobility > HARVESTER_LASER_MOVE_MULTIPLIER:
+		if not dashing:
+			velocity *= HARVESTER_LASER_MOVE_MULTIPLIER / harvester_mobility
+		harvester_mobility = HARVESTER_LASER_MOVE_MULTIPLIER
+
+
+## Update the nonstacking contact penalty; recover linearly to full speed in 0.25 seconds.
+## Delta is nonnegative active physics time. Never changes committed dash speed.
+func _advance_harvester_mobility(delta: float) -> void:
+	if not harvester_laser_contacts.is_empty():
+		harvester_mobility = HARVESTER_LASER_MOVE_MULTIPLIER
+	else:
+		var recovery_rate: float = (1.0 - HARVESTER_LASER_MOVE_MULTIPLIER) / (
+			HARVESTER_LASER_RECOVERY
+		)
+		harvester_mobility = move_toward(harvester_mobility, 1.0, recovery_rate * delta)
+
+
 ## Apply screen-axis WASD motion, committed dash travel or a stationary secondary charge.
-## Laser primary charge/fire reduces target speed; glide preserves momentum and recoil.
+## Laser primary charge/fire and Harvester beam contact reduce normal thrust while glide
+## preserves momentum and recoil. The committed dash remains an emergency escape.
 func handle_movement(delta: float) -> void:
+	_advance_harvester_mobility(delta)
 	if dashing:
 		_move_dash(delta)
 	elif secondary_charging:
@@ -810,7 +851,7 @@ func handle_movement(delta: float) -> void:
 			"strafe_left", "strafe_right", "move_forward", "move_backward"
 		)
 		var movement_direction: Vector2 = PlayerControlsScript.screen_move_direction(input_vector)
-		var movement_speed: float = max_speed
+		var movement_speed: float = max_speed * harvester_mobility
 		if Modecontrol.mode == Modecontrol.MODE2 and fire_held and not m2_kill:
 			movement_speed *= LASER_MOVE_MULTIPLIER
 		var target_velocity: Vector2 = movement_direction * movement_speed

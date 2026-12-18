@@ -81,3 +81,26 @@ static func draw_charge(
 	var core_radius: float = PIXEL * maxf(1.0, roundf(radius / PIXEL * 0.4))
 	draw_disk(canvas, center, core_radius, PIXEL, CORE_LIGHT, SHIELD_LIGHT)
 	draw_pixel(canvas, center, CORE_LIGHT)
+
+## Draw a bright, rigid beam with independent forward-streaming pixel particles.
+## All particles and layers stay within the provided physical width; elapsed is firing time.
+static func draw_beam(
+	canvas: CanvasItem, start: Vector2, length: float, width: float, elapsed: float
+) -> void:
+	var half_width: float = width * 0.5
+	canvas.draw_rect(Rect2(start - Vector2(0.0, half_width), Vector2(length, width)),
+		Color(SHIELD_DARK, 0.82))
+	canvas.draw_rect(Rect2(start - Vector2(0.0, 7.0), Vector2(length, 14.0)),
+		Color(SHIELD_LIGHT, 0.95))
+	canvas.draw_rect(Rect2(start - Vector2(0.0, 3.0), Vector2(length, 6.0)),
+		Color("#fff2ff"))
+	# Different speeds, phases and row offsets avoid a uniform scrolling stripe.
+	for index: int in maxi(1, roundi(length / 15.0)):
+		var speed: float = 300.0 + float(index % 7) * 55.0
+		var x: float = fposmod(float(index) * 79.618 + elapsed * speed, length - PIXEL)
+		var row: int = posmod(index * 11, 8) - 4
+		var y: float = clampf(float(row) * PIXEL, -half_width, half_width - PIXEL)
+		var opacity: float = 0.55 + 0.4 * absf(sin(elapsed * 21.0 + float(index)))
+		var tone: Color = CORE_LIGHT if index % 3 == 0 else SHIELD_LIGHT
+		canvas.draw_rect(Rect2(start + Vector2(floorf(x / PIXEL) * PIXEL, y),
+			Vector2(PIXEL, PIXEL)), Color(tone, opacity))

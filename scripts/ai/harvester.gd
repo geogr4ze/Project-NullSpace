@@ -15,6 +15,11 @@ const LASER_LENGTH: float = 2200.0
 const LASER_WIDTH: float = 24.0
 const LASER_TICK: float = 0.25
 const RECOIL: float = 120.0
+const RECOIL_DRIFT_SPEED: float = 24.0
+const FIRING_SHAKE_PIXELS: float = 1.5
+const FIRING_SHAKE_HZ: float = 13.0
+# The forward hull tip ends at 54 px. One shared centered muzzle drives art and collision.
+const LASER_MUZZLE: Vector2 = Vector2(57.0, 0.0)
 const RETREAT_RANGE: float = 600.0
 
 enum State { SEEK, PULL, ABSORB, CHARGE, FIRE, ENHANCE }
@@ -22,6 +27,7 @@ var state: State = State.SEEK
 var stored: int = 0
 var elapsed: float = 0.0
 var damage_elapsed: float = 0.0
+var beam_touching: bool = false
 var scan_elapsed: float = 0.0
 var harvest_cooldown: float = 0.0
 var pickup: EnergyPickup
@@ -48,42 +54,52 @@ func enhancing() -> bool:
 func tick(delta: float) -> void:
 	advance_harvest_cooldown(delta)
 	elapsed += delta
+	var firing_delta: float = -1.0
 	match state:
 		State.SEEK:
 			_seek(delta)
 		State.PULL:
 			_pull(delta)
 		State.ABSORB:
-			_stop()
+			_stop(delta)
 			if elapsed >= 0.2:
 				_enter(State.SEEK)
 		State.CHARGE:
-			_stop()
+			_stop(delta)
 			if enhancing():
 				_enter(State.SEEK)
 			else:
 				_face(ship.player.global_position, delta, charge_turn_response(elapsed))
 				if elapsed >= CHARGE_SECONDS:
 					stored = 0
-					damage_elapsed = 0.0
 					ship.repulsion_velocity -= Vector2.RIGHT.rotated(ship.rotation) * RECOIL
 					_enter(State.FIRE)
+					damage_elapsed = LASER_TICK
+					firing_delta = 0.0
 		State.FIRE:
-			_stop()
+			_stop(delta)
 			if not cancel_laser_if_critical():
-				var active_delta: float = maxf(0.0, minf(delta, LASER_SECONDS - elapsed + delta))
-				damage_elapsed += active_delta
-				while damage_elapsed >= LASER_TICK:
-					damage_elapsed -= LASER_TICK
-					_damage_beam()
-				if elapsed >= LASER_SECONDS:
-					_enter(State.SEEK)
+				firing_delta = maxf(0.0, minf(delta, LASER_SECONDS - elapsed + delta))
+				# Constant thrust supplements the existing one-shot kick without rotating the hull.
+				ship.global_position -= Vector2.RIGHT.rotated(ship.global_rotation) * (
+					RECOIL_DRIFT_SPEED * firing_delta
+				)
 		State.ENHANCE:
-			_stop()
+			_stop(delta)
 			if elapsed >= 0.6:
 				enhanced_ally = null
 				_enter(State.SEEK)
 	ship._apply_external_motion(delta)
+	if firing_delta >= 0.0 and state == State.FIRE:
+		# Axial-only vibration leaves the locked direction and beam width unchanged.
+		visual.position.x = FIRING_SHAKE_PIXELS * sin(elapsed * TAU * FIRING_SHAKE_HZ)
+		var contact_delta: float = firing_delta
+		if elapsed >= LASER_SECONDS:
+			# The beam is active on [0, LASER_SECONDS), not on the expiry boundary.
+			contact_delta = maxf(0.0, contact_delta - 0.00001)
+		_update_beam_contact(contact_delta)
+		if elapsed >= LASER_SECONDS:
+			_enter(State.SEEK)
 	ship.get_node("Node2D").global_rotation = 0.0
 	visual.update_art(stored, state, elapsed, ship.skin.self_modulate)
 	queue_redraw()
@@ -115,8 +131,13 @@ func cancel_laser_if_critical() -> bool:
 	queue_redraw()
 	return true
 
-## Change state and reset its local clock; no resource changes are implicit.
+## Change state and reset its local clock; leaving FIRE clears contact and firing shake.
+## No resource changes are implicit.
 func _enter(next: State) -> void:
+	if state == State.FIRE and next != State.FIRE:
+		_release_beam_contact()
+		damage_elapsed = 0.0
+		visual.position = Vector2.ZERO
 	state = next
 	elapsed = 0.0
 
@@ -126,7 +147,7 @@ func _seek(delta: float) -> void:
 	if stored == CAPACITY:
 		if not enhancing():
 			_enter(State.CHARGE)
-			_stop()
+			_stop(delta)
 			return
 		var ally: Node2D = _strongest_ally()
 		if is_instance_valid(ally):
@@ -135,7 +156,7 @@ func _seek(delta: float) -> void:
 				enhanced_ally = ally
 				stored = 0
 				_enter(State.ENHANCE)
-				_stop()
+				_stop(delta)
 				return
 	elif harvest_cooldown <= 0.0:
 		scan_elapsed -= delta
@@ -145,7 +166,7 @@ func _seek(delta: float) -> void:
 			if is_instance_valid(nearest) and nearest.claim_harvest(ship):
 				pickup = nearest
 				pickup_origin = pickup.global_position
-				_stop()
+				_stop(delta)
 				_enter(State.PULL)
 				return
 	var offset: Vector2 = ship.player.global_position - ship.global_position
@@ -153,7 +174,7 @@ func _seek(delta: float) -> void:
 	if enhancing():
 		desired = -desired if offset.length() < RETREAT_RANGE else Vector2.ZERO
 	ship.motion_velocity = PlayerControls.glide_velocity(
-		ship.motion_velocity, desired, PlayerControls.GLIDE_ACCELERATION, delta
+		ship.motion_velocity, desired, ship.player.acceleration, delta
 	)
 	_face(ship.player.global_position, delta)
 
@@ -171,10 +192,10 @@ func _nearest_pickup() -> EnergyPickup:
 			best = candidate
 	return best
 
-## Keep the ship stationary and aim at the pickup's original position while pulling it.
+## Coast toward a stop and aim at the pickup's original position while pulling it.
 ## Shield destruction or another invalidation cancels the pull without granting a cell.
 func _pull(delta: float) -> void:
-	_stop()
+	_stop(delta)
 	_face(pickup_origin, delta)
 	if not is_instance_valid(pickup) or pickup.harvester != ship or pickup.dead:
 		pickup = null
@@ -205,9 +226,12 @@ func _strongest_ally() -> Node2D:
 			best = node
 	return best
 
-## Clear self-propelled velocity while retaining external knockback and gravity.
-func _stop() -> void:
-	ship.motion_velocity = Vector2.ZERO
+## Coast toward zero thrust using the player's configured glide response.
+## Retain external knockback and gravity; delta is nonnegative physics time.
+func _stop(delta: float) -> void:
+	ship.motion_velocity = PlayerControls.glide_velocity(
+		ship.motion_velocity, Vector2.ZERO, ship.player.acceleration, delta
+	)
 
 ## Return the charge turn response, smoothly decreasing from normal response to zero.
 ## Charge time is in elapsed seconds; values outside the charge interval are clamped.
@@ -222,20 +246,59 @@ func _face(target: Vector2, delta: float, response: float = TURN_RESPONSE) -> vo
 			ship.rotation, ship.global_position.angle_to_point(target), 1.0 - exp(-response * delta)
 		)
 
-## Damage the player only where the physical beam rectangle overlaps the player's actual hull.
-## Uses the ordinary shield/hull damage logic; no damage outside the visible beam.
-func _damage_beam() -> void:
+## Return the centered local beam origin, following the sprite's axial-only firing vibration.
+func laser_origin() -> Vector2:
+	return LASER_MUZZLE + visual.position
+
+
+## Return whether the current visible laser rectangle intersects the actual living player hull.
+## Art and physics share the same local muzzle, direction, length and width.
+func _beam_overlaps_player() -> bool:
+	if not is_instance_valid(ship.player) or ship.player.death:
+		return false
 	var query: PhysicsShapeQueryParameters2D = PhysicsShapeQueryParameters2D.new()
 	query.shape = beam_shape
 	query.transform = Transform2D(ship.global_rotation,
-		ship.to_global(Vector2(45.0 + LASER_LENGTH * 0.5, 0.0)))
+		to_global(laser_origin() + Vector2(LASER_LENGTH * 0.5, 0.0)))
 	query.collision_mask = 1
 	query.collide_with_bodies = true
 	query.collide_with_areas = false
 	for contact: Dictionary in get_world_2d().direct_space_state.intersect_shape(query, 8):
 		if contact["collider"] == ship.player:
-			ship.player.damage_taken(ship.player.HARVESTER_LASER)
-			break
+			return true
+	return false
+
+
+## Check contact every physics tick, not just every damage tick. Apply a nonstacking mobility
+## penalty immediately and deal one ready hit on entry followed by 0.25-second damage pulses.
+## Time out of contact charges at most one hit; rapid re-entry cannot bypass the damage cadence.
+func _update_beam_contact(delta: float) -> void:
+	if not is_instance_valid(ship.player):
+		return
+	var touching: bool = _beam_overlaps_player()
+	var entered: bool = touching and not beam_touching
+	beam_touching = touching
+	ship.player.set_harvester_laser_contact(self, touching)
+	damage_elapsed += delta
+	if not touching:
+		damage_elapsed = minf(damage_elapsed, LASER_TICK)
+		return
+	if entered and damage_elapsed + 0.000001 >= LASER_TICK:
+		# The first overlap is known only at this sample, not throughout the previous interval.
+		damage_elapsed = 0.0
+		ship.player.damage_taken(ship.player.HARVESTER_LASER)
+		return
+	while damage_elapsed + 0.000001 >= LASER_TICK and not ship.player.death:
+		damage_elapsed = maxf(0.0, damage_elapsed - LASER_TICK)
+		ship.player.damage_taken(ship.player.HARVESTER_LASER)
+
+
+## Release only this Harvester's contact when firing stops, it is interrupted or it is freed.
+func _release_beam_contact() -> void:
+	beam_touching = false
+	if is_instance_valid(ship) and is_instance_valid(ship.player):
+		ship.player.set_harvester_laser_contact(self, false)
+
 
 ## Cancel incomplete collection or attacks on stun, death or scene removal.
 ## Keep already collected cells; a committed laser has already spent them.
@@ -249,8 +312,9 @@ func interrupt() -> void:
 		visual.update_art(stored, state, 0.0, Color.WHITE)
 	queue_redraw()
 
-## Free a claimed pickup even if a sandbox clear removes the Harvester directly.
+## Free the claimed pickup and release beam contact even on direct sandbox removal.
 func _exit_tree() -> void:
+	_release_beam_contact()
 	if is_instance_valid(pickup) and pickup.harvester == ship:
 		pickup.release_harvest()
 
@@ -264,12 +328,9 @@ func _draw() -> void:
 		var alpha: float = clampf(1.0 - elapsed / 0.6, 0.0, 1.0)
 		Pixels.draw_tether(self, Vector2(45.0, 0.0), end, elapsed, alpha, false)
 	elif state == State.CHARGE:
-		draw_dashed_line(Vector2(45.0, 0.0), Vector2(45.0 + LASER_LENGTH, 0.0),
+		var start: Vector2 = laser_origin()
+		draw_dashed_line(start, start + Vector2(LASER_LENGTH, 0.0),
 			Color(0.75, 0.48, 1.0, 0.55), 2.0, 18.0)
-		Pixels.draw_charge(self, Vector2(57.0, 0.0), elapsed / CHARGE_SECONDS, elapsed)
+		Pixels.draw_charge(self, start, elapsed / CHARGE_SECONDS, elapsed)
 	elif state == State.FIRE:
-		var start: Vector2 = Vector2(45.0, 0.0)
-		var finish: Vector2 = start + Vector2(LASER_LENGTH, 0.0)
-		draw_line(start, finish, Color(0.44, 0.12, 0.91, 0.45), LASER_WIDTH)
-		draw_line(start, finish, Color(0.79, 0.52, 1.0, 0.90), LASER_WIDTH * 0.62)
-		draw_line(start, finish, Color(0.94, 0.86, 1.0), 5.0)
+		Pixels.draw_beam(self, laser_origin(), LASER_LENGTH, LASER_WIDTH, elapsed)

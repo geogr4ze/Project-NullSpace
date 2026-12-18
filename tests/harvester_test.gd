@@ -3,6 +3,7 @@ extends Node
 const Energy = preload("res://scenes/energy.tscn")
 const Bullet = preload("res://scenes/bullet.tscn")
 const AI = preload("res://scripts/ai/harvester.gd")
+const Controls = preload("res://scripts/combat/player_controls.gd")
 const ShieldVisual = preload("res://scripts/visuals/enhanced_tank_shield.gd")
 var failures: int = 0
 
@@ -91,9 +92,22 @@ func _run() -> void:
 	ai.tick(0.02)
 	_check(ai.state == AI.State.FIRE and ai.stored == 0, "Laser commits all three cells")
 	var heading: float = collector.rotation
-	ai.tick(1.0)
+	player.set_physics_process(false)
+	player.global_position = collector.to_global(Vector2(150, 150))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	collector.motion_velocity = Vector2.ZERO
+	collector.repulsion_velocity = Vector2.ZERO
+	var fire_position: Vector2 = collector.global_position
+	ai.tick(0.125)
 	_check(is_equal_approx(heading, collector.rotation), "Firing cannot turn the Harvester")
-	ai.tick(4.0)
+	_check(collector.global_position.is_equal_approx(
+		fire_position - Vector2.RIGHT.rotated(heading) * AI.RECOIL_DRIFT_SPEED * 0.125),
+		"Continuous recoil moves the firing ship backwards independently of the initial kick")
+	_check(absf(ai.visual.position.x) > 0.0 and ai.visual.position.y == 0.0
+		and ai.laser_origin() == AI.LASER_MUZZLE + ai.visual.position,
+		"Subtle firing shake is axial and the laser origin tracks the sprite")
+	ai.tick(4.875)
 	_check(ai.state == AI.State.SEEK, "Laser ends after exactly five seconds")
 	collector.health = 90
 	ai.stored = 3
@@ -106,24 +120,8 @@ func _run() -> void:
 	_check(collector.health == 22 and ai.state == AI.State.SEEK
 		and ai.stored == 0 and is_zero_approx(ai.damage_elapsed),
 		"Damage below 25% immediately cancels the beam without refunding cells")
-	# Use the actual physics query to distinguish the beam from its surroundings.
-	collector.global_position = center
-	collector.rotation = 0.0
-	player.reset_for_sandbox(1000)
-	player.set_physics_process(false)
-	player.shield_act = false
-	player.global_position = center + Vector2(150, 100)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	var hull_before: int = player.health
-	ai._damage_beam()
-	_check(player.health == hull_before, "Beam does not damage an off-axis player")
-	player.global_position = center + Vector2(150, 0)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	hull_before = player.health
-	ai._damage_beam()
-	_check(player.health == hull_before - 2, "Visible beam damages the overlapping player")
+	await _verify_laser_contact(collector, other, player, center)
+	_verify_harvester_coast(collector, player)
 	var support: EnemyShip = arena.spawn_enemy(Wavecontrol.SUPPORT, -1, -1, center)
 	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1, center)
 	support.set_physics_process(false)
@@ -174,6 +172,113 @@ func _run() -> void:
 	await get_tree().process_frame
 	print("Harvester tests: ", failures, " failures")
 	get_tree().quit(0 if failures == 0 else 1)
+
+## Verify the real beam/hull query, immediate shield break, damage cadence and contact
+## recovery. Requires a live sandbox player and two Harvester controllers with AI paused.
+func _verify_laser_contact(
+	collector: EnemyShip, other: EnemyShip, player: Node2D, center: Vector2
+) -> void:
+	var ai: Node2D = collector.harvester
+	var second_ai: Node2D = other.harvester
+	other.global_position = center + Vector2(1000, -1000)
+	collector.global_position = center
+	collector.rotation = 0.0
+	player.reset_for_sandbox(1000)
+	player.set_physics_process(false)
+	player.shield_act = true
+	player.shield = player.max_shield
+	player.global_position = center + Vector2(150, 100)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ai._enter(AI.State.FIRE)
+	ai.damage_elapsed = AI.LASER_TICK
+	var hull_before: int = player.health
+	ai._update_beam_contact(0.0)
+	_check(player.health == hull_before and player.shield == player.max_shield
+		and player.harvester_mobility == 1.0, "Off-axis player receives no beam effects")
+	_check(ai.beam_shape.size == Vector2(AI.LASER_LENGTH, 24.0)
+		and ai.laser_origin().y == 0.0, "Centered beam retains its original 24 px width")
+	player.global_position = center + Vector2(150, 0)
+	player.velocity = Vector2(300, 0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ai._update_beam_contact(0.0)
+	_check(player.shield == 0 and not player.shield_act and player.health == hull_before
+		and not player.shield_regen_timer.is_stopped(),
+		"First contact immediately breaks the active shield without hull spillover")
+	_check(is_equal_approx(player.harvester_mobility, 0.6)
+		and player.velocity.is_equal_approx(Vector2(180, 0)),
+		"Beam contact immediately reduces normal movement by forty percent")
+	ai._update_beam_contact(0.249)
+	_check(player.health == hull_before, "Shield break absorbs the first damage tick")
+	ai._update_beam_contact(0.001)
+	_check(player.health == hull_before - 5, "Sustained beam deals 5 HP every 0.25 seconds")
+	ai._update_beam_contact(0.25)
+	_check(player.health == hull_before - 10, "The next damage pulse retains the cadence")
+	player.set_harvester_laser_contact(second_ai, true)
+	_check(player.harvester_laser_contacts.size() == 2 and player.harvester_mobility == 0.6
+		and player.velocity.is_equal_approx(Vector2(180, 0)), "Overlapping beams cannot stack slow")
+	player.global_position = center + Vector2(150, 100)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ai._update_beam_contact(0.1)
+	player._advance_harvester_mobility(0.125)
+	_check(player.harvester_mobility == 0.6, "Another beam keeps the mobility reduction active")
+	player.set_harvester_laser_contact(second_ai, false)
+	player._advance_harvester_mobility(0.125)
+	_check(is_equal_approx(player.harvester_mobility, 0.8), "Movement recovers smoothly")
+	player._advance_harvester_mobility(0.125)
+	_check(is_equal_approx(player.harvester_mobility, 1.0), "Recovery takes 0.25 seconds")
+	player.global_position = center + Vector2(150, 0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	ai._update_beam_contact(0.01)
+	_check(player.health == hull_before - 10, "Rapid re-entry cannot bypass the damage cadence")
+	ai._update_beam_contact(0.2)
+	_check(player.health == hull_before - 15, "Returning to a ready beam damages unshielded hull")
+	ai.interrupt()
+	_check(player.harvester_laser_contacts.is_empty() and ai.visual.position == Vector2.ZERO,
+		"Interruption immediately releases contact and resets firing shake")
+	player.reset_for_sandbox(1000)
+	player.dashing = true
+	player.velocity = Vector2(900, 0)
+	player.set_harvester_laser_contact(second_ai, true)
+	_check(player.velocity.is_equal_approx(Vector2(900, 0))
+		and player.harvester_mobility == 0.6, "The emergency dash retains its committed speed")
+	player.set_harvester_laser_contact(second_ai, false)
+	player.reset_for_sandbox(1000)
+	# Test a fresh, rotated beam hitting an already unshielded ship.
+	collector.rotation = PI * 0.5
+	player.shield_act = false
+	player.global_position = collector.to_global(Vector2(150, 0))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	hull_before = player.health
+	ai._enter(AI.State.FIRE)
+	ai.damage_elapsed = AI.LASER_TICK
+	ai._update_beam_contact(0.0)
+	_check(player.health == hull_before - 5 and player.harvester_mobility == 0.6,
+		"A rotated beam immediately hits an unshielded player along its centered axis")
+	ai.interrupt()
+	collector.rotation = 0.0
+	player.reset_for_sandbox(1000)
+
+
+## Ensure stationary Harvester states now coast with the player's actual configured glide.
+func _verify_harvester_coast(collector: EnemyShip, player: Node2D) -> void:
+	var ai: Node2D = collector.harvester
+	var saved_acceleration: float = player.acceleration
+	player.acceleration = 0.9
+	collector.motion_velocity = Vector2(40, -10)
+	var expected: Vector2 = Controls.glide_velocity(
+		collector.motion_velocity, Vector2.ZERO, player.acceleration, 0.1
+	)
+	ai._stop(0.1)
+	_check(collector.motion_velocity.is_equal_approx(expected),
+		"Harvester decelerates with the player's live configured acceleration")
+	collector.motion_velocity = Vector2.ZERO
+	player.acceleration = saved_acceleration
+
 
 ## Verify the shield's geometry, actual physics collider, sequential swap and timed expiry.
 ## Requires an already enhanced tank with normal processing paused.

@@ -11,7 +11,7 @@ a campaign debut and balance are chosen.
 - Hull: 90 HP; fixed speed: 23 px/s.
 - Score: 30; credits: 45; threat budget: 10.
 - Harvesting radius: 750 px. A single existing live energy pickup is claimed at a
-  time, frozen inside a 10 HP purple bubble, and drawn toward the stationary
+  time, frozen inside a 10 HP purple bubble, and drawn toward the coasting-to-rest
   Harvester at 75 px/s. The bubble uses a pixelated tank-shield palette, and
   a stepped purple tether animates toward the Harvester.
 - All projectile types can break the bubble. The pickup cannot be collected by the
@@ -24,10 +24,18 @@ a campaign debut and balance are chosen.
   and inward purple particles form near the muzzle while turn response gradually
   decreases to zero.
 - With three cells and at least 25% hull, the Harvester charges a straight purple
-  beam, expends all three, recoils once (120 px/s) and fires for five seconds.
-  Heading is locked while firing. Dropping below 25% hull immediately cancels
-  the beam without refunding spent cells. The 24 px beam collision matches its footprint;
-  it deals 2 HP per 0.25 seconds through normal shield/hull damage handling.
+  beam, expends all three, recoils initially (120 px/s) and continuously
+  drifts backward at 24 px/s while firing for five seconds. Heading is locked;
+  subtle axial vibration occurs only during firing. The centered muzzle is
+  shared by the charging orb, bright pixel beam, and 24 px collision rectangle.
+  Dropping below 25% hull immediately cancels the beam without refunding cells.
+  Contact immediately breaks an active player shield without hull spillover;
+  subsequent unshielded hits deal 5 HP every 0.25 s. First unshielded contact
+  deals hull damage immediately, but rapid re-entry cannot bypass the tick interval.
+  Contact immediately reduces normal movement speed by 40%, does not stack across
+  beams, and recovers over 0.25 s after leaving all beams. Dash speed is unaffected.
+- All enemies use the player's live glide acceleration for zero-thrust coasting,
+  including stunned movement and the Harvester's stationary attack states.
 - Below 25% hull, the Harvester instead keeps its distance and prioritizes
   collection. Three cells are consumed to enhance the highest-threat living
   non-Harvester ally (max HP breaks threat ties). No enhancement stacks.
@@ -59,5 +67,6 @@ marked by outward-drifting purple pixel particles that stop emitting at expiry.
 
 `tests/harvester_test.gd` exercises the real sandbox, claims, player pickup
 guard, shield damage, three-cell capacity, laser duration/rotation, threshold and mid-beam interruption, collection cooldown/range/speed,
+beam entry damage and shield break, nonstacking mobility recovery, firing recoil/alignment,
 enhancement selection, pixel shield geometry, particle lifecycle, nonstacking expiry and special bursts.
 Use the Combat Sandbox to tune the Harvester before introducing it to a wave.
