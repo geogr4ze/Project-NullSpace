@@ -58,8 +58,8 @@ var enemies: Dictionary = {
 		"enemy_skin": "mineship"
 	},
 	HARVESTER: {
-		"id": "harvester", "threat": 10, "enemy_speed": 0.25,
-		"score": 30, "reward": 45, "health": 60, "enemy_skin": "harvester"
+		"id": "harvester", "threat": 10, "enemy_speed": 23.0 / 60.0,
+		"score": 30, "reward": 45, "health": 90, "enemy_skin": "harvester"
 	}
 }
  

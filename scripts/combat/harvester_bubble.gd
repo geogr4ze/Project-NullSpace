@@ -3,6 +3,7 @@ extends Area2D
 const RADIUS: float = 25.0
 const MAX_HEALTH: int = 10
 const Projectile = preload("res://scripts/bullet.gd")
+const Pixels = preload("res://scripts/visuals/harvester_pixels.gd")
 
 var health: int = MAX_HEALTH
 var active: bool = true
@@ -33,14 +34,14 @@ func intercept_projectile(projectile: Projectile, impact: Vector2 = Vector2.INF)
 		projectile.spawn_shield_impact(global_position if impact == Vector2.INF else impact)
 		projectile.queue_free()
 	if health <= 0:
-		get_parent().release_harvest()
+		get_parent().release_harvest(true)
 
 ## Route ordinary projectile overlaps through the same swept-hit handler.
 func _on_body_entered(body: Node2D) -> void:
 	if body is Projectile:
 		intercept_projectile(body)
 
-## Render a translucent, purple, tank-style shield surrounding the energy cell.
+## Render a pixelated, translucent tank-style shield without changing its circular collider.
 func _draw() -> void:
-	draw_circle(Vector2.ZERO, RADIUS, Color(0.68, 0.43, 0.96, 0.23))
-	draw_arc(Vector2.ZERO, RADIUS, 0.0, TAU, 48, Color(0.66, 0.37, 0.98, 0.85), 2.0)
+	Pixels.draw_disk(self, Vector2.ZERO, RADIUS, 2.5,
+		Color(Pixels.SHIELD_LIGHT, 0.25), Color(Pixels.SHIELD_DARK, 0.85))

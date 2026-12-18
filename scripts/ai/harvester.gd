@@ -3,10 +3,13 @@ extends Node2D
 const EnergyPickup = preload("res://scripts/energy.gd")
 const PlayerControls = preload("res://scripts/combat/player_controls.gd")
 const Visual = preload("res://scripts/visuals/harvester_visual.gd")
+const Pixels = preload("res://scripts/visuals/harvester_pixels.gd")
 const CAPACITY: int = 3
-const PICKUP_RANGE: float = 500.0
-const PULL_SPEED: float = 105.0
-const CHARGE_SECONDS: float = 1.5
+const PICKUP_RANGE: float = 750.0
+const PULL_SPEED: float = 75.0
+const CHARGE_SECONDS: float = 3.5
+const HARVEST_COOLDOWN: float = 3.0
+const TURN_RESPONSE: float = 8.0
 const LASER_SECONDS: float = 5.0
 const LASER_LENGTH: float = 2200.0
 const LASER_WIDTH: float = 24.0
@@ -20,6 +23,7 @@ var stored: int = 0
 var elapsed: float = 0.0
 var damage_elapsed: float = 0.0
 var scan_elapsed: float = 0.0
+var harvest_cooldown: float = 0.0
 var pickup: EnergyPickup
 var pickup_origin: Vector2
 var enhanced_ally: Node2D
@@ -42,6 +46,7 @@ func enhancing() -> bool:
 ## Advance the state machine with nonnegative physics time. Owns the Harvester's movement,
 ## aim, collection and special attacks, but uses the shared external-motion handling.
 func tick(delta: float) -> void:
+	advance_harvest_cooldown(delta)
 	elapsed += delta
 	match state:
 		State.SEEK:
@@ -57,7 +62,7 @@ func tick(delta: float) -> void:
 			if enhancing():
 				_enter(State.SEEK)
 			else:
-				_face(ship.player.global_position, delta)
+				_face(ship.player.global_position, delta, charge_turn_response(elapsed))
 				if elapsed >= CHARGE_SECONDS:
 					stored = 0
 					damage_elapsed = 0.0
@@ -65,13 +70,14 @@ func tick(delta: float) -> void:
 					_enter(State.FIRE)
 		State.FIRE:
 			_stop()
-			var active_delta: float = maxf(0.0, minf(delta, LASER_SECONDS - elapsed + delta))
-			damage_elapsed += active_delta
-			while damage_elapsed >= LASER_TICK:
-				damage_elapsed -= LASER_TICK
-				_damage_beam()
-			if elapsed >= LASER_SECONDS:
-				_enter(State.SEEK)
+			if not cancel_laser_if_critical():
+				var active_delta: float = maxf(0.0, minf(delta, LASER_SECONDS - elapsed + delta))
+				damage_elapsed += active_delta
+				while damage_elapsed >= LASER_TICK:
+					damage_elapsed -= LASER_TICK
+					_damage_beam()
+				if elapsed >= LASER_SECONDS:
+					_enter(State.SEEK)
 		State.ENHANCE:
 			_stop()
 			if elapsed >= 0.6:
@@ -81,6 +87,33 @@ func tick(delta: float) -> void:
 	ship.get_node("Node2D").global_rotation = 0.0
 	visual.update_art(stored, state, elapsed, ship.skin.self_modulate)
 	queue_redraw()
+
+## Advance the collection lockout in active physics time, including time spent stunned.
+func advance_harvest_cooldown(delta: float) -> void:
+	harvest_cooldown = maxf(0.0, harvest_cooldown - delta)
+
+## Cancel the current pull immediately when its bubble breaks, without consuming a cell.
+## The former owner cannot reserve any pickup until the three-second recovery expires.
+func on_capture_broken(released_pickup: Node2D) -> void:
+	if state != State.PULL or pickup != released_pickup:
+		return
+	pickup = null
+	harvest_cooldown = HARVEST_COOLDOWN
+	scan_elapsed = 0.0
+	_enter(State.SEEK)
+	visual.update_art(stored, state, 0.0, ship.skin.self_modulate)
+	queue_redraw()
+
+## Interrupt a committed beam below 25% hull immediately, discarding its remaining damage time.
+## The three cells already spent are not refunded. Returns true only when firing was cancelled.
+func cancel_laser_if_critical() -> bool:
+	if state != State.FIRE or not enhancing():
+		return false
+	damage_elapsed = 0.0
+	_enter(State.SEEK)
+	visual.update_art(stored, state, 0.0, ship.skin.self_modulate)
+	queue_redraw()
+	return true
 
 ## Change state and reset its local clock; no resource changes are implicit.
 func _enter(next: State) -> void:
@@ -104,7 +137,7 @@ func _seek(delta: float) -> void:
 				_enter(State.ENHANCE)
 				_stop()
 				return
-	else:
+	elif harvest_cooldown <= 0.0:
 		scan_elapsed -= delta
 		if scan_elapsed <= 0.0:
 			scan_elapsed = 0.15
@@ -124,7 +157,7 @@ func _seek(delta: float) -> void:
 	)
 	_face(ship.player.global_position, delta)
 
-## Return the nearest unclaimed, live energy pickup within 500 world pixels, if any.
+## Return the nearest unclaimed, live energy pickup within 750 world pixels, if any.
 func _nearest_pickup() -> EnergyPickup:
 	var best: EnergyPickup
 	var distance: float = PICKUP_RANGE * PICKUP_RANGE
@@ -176,11 +209,17 @@ func _strongest_ally() -> Node2D:
 func _stop() -> void:
 	ship.motion_velocity = Vector2.ZERO
 
-## Smoothly rotate the collector toward a world point. Never called during laser firing.
-func _face(target: Vector2, delta: float) -> void:
+## Return the charge turn response, smoothly decreasing from normal response to zero.
+## Charge time is in elapsed seconds; values outside the charge interval are clamped.
+static func charge_turn_response(charge_time: float) -> float:
+	return TURN_RESPONSE * (1.0 - smoothstep(0.0, CHARGE_SECONDS, charge_time))
+
+## Smoothly rotate the collector toward a world point using a nonnegative response.
+## The default is ordinary tracking; never called during laser firing.
+func _face(target: Vector2, delta: float, response: float = TURN_RESPONSE) -> void:
 	if not target.is_equal_approx(ship.global_position):
 		ship.rotation = lerp_angle(
-			ship.rotation, ship.global_position.angle_to_point(target), 1.0 - exp(-8.0 * delta)
+			ship.rotation, ship.global_position.angle_to_point(target), 1.0 - exp(-response * delta)
 		)
 
 ## Damage the player only where the physical beam rectangle overlaps the player's actual hull.
@@ -218,15 +257,16 @@ func _exit_tree() -> void:
 ## Draw the active collection/transfer tether, warning or laser matching LASER_WIDTH.
 func _draw() -> void:
 	if state == State.PULL and is_instance_valid(pickup):
-		draw_line(Vector2(45.0, 0.0), to_local(pickup.global_position),
-			Color(0.60, 0.25, 0.94, 0.85), 2.0)
+		Pixels.draw_tether(self, Vector2(45.0, 0.0),
+			to_local(pickup.global_position), elapsed)
 	elif state == State.ENHANCE and is_instance_valid(enhanced_ally):
 		var end: Vector2 = to_local(enhanced_ally.global_position)
 		var alpha: float = clampf(1.0 - elapsed / 0.6, 0.0, 1.0)
-		draw_line(Vector2(45.0, 0.0), end, Color(0.8, 0.48, 1.0, alpha), 3.0)
+		Pixels.draw_tether(self, Vector2(45.0, 0.0), end, elapsed, alpha, false)
 	elif state == State.CHARGE:
 		draw_dashed_line(Vector2(45.0, 0.0), Vector2(45.0 + LASER_LENGTH, 0.0),
 			Color(0.75, 0.48, 1.0, 0.55), 2.0, 18.0)
+		Pixels.draw_charge(self, Vector2(57.0, 0.0), elapsed / CHARGE_SECONDS, elapsed)
 	elif state == State.FIRE:
 		var start: Vector2 = Vector2(45.0, 0.0)
 		var finish: Vector2 = start + Vector2(LASER_LENGTH, 0.0)

@@ -10,6 +10,7 @@ const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
 const RailgunMuzzleFlash = preload("res://scripts/visuals/railgun_muzzle_flash.gd")
 const Harvester = preload("res://scripts/ai/harvester.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enhanced_tank_shield.gd")
+const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd")
 
 const ENHANCEMENT_SECONDS: float = 10.0
 const ENHANCED_HEALTH: float = 1.5
@@ -26,6 +27,7 @@ var enhanced_shots_remaining: int = 0
 var enhanced_attack_delay: float = 0.0
 var enhanced_shield_collision: CollisionPolygon2D
 var enhanced_shield_visual: Node2D
+var enhancement_particles: BuffParticles
 
 
 var bullet_scene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
@@ -191,9 +193,8 @@ func _apply_enemy_stats(enemy: int) -> void:
 	# 1.5x as fast as the same spawn would have been previously.
 	speed *= float(Wavecontrol.enemies[enemy].get("speed_multiplier", 1.0))
 	if enemy == Wavecontrol.HARVESTER:
-		# Support ships range from roughly 6.6 to 24 px/s; use a slightly faster
-		# fixed band rather than independently randomizing overlapping speeds.
-		speed = 27.0
+		# Use the registered fixed speed for consistent Harvester balance.
+		speed = float(Wavecontrol.enemies[enemy]["enemy_speed"]) * 60.0
 
 ## Advance enhancements, stunned drift/knockback or normal enemy AI, movement and aim.
 ## A stun consumes only its remaining physics time; the rest of a tick permits normal recovery.
@@ -204,6 +205,8 @@ func _physics_process(delta: float) -> void:
 		_update_enhancement(delta)
 	if is_stunned():
 		var stun_step: float = minf(delta, stun_remaining)
+		if is_instance_valid(harvester):
+			harvester.advance_harvest_cooldown(stun_step)
 		# Stun removes thrust, not momentum. Coast using exactly the player's glide response.
 		motion_velocity = PlayerControlsScript.glide_velocity(
 			motion_velocity, Vector2.ZERO, PlayerControlsScript.GLIDE_ACCELERATION, stun_step
@@ -780,6 +783,8 @@ func _take_damage(amount: int) -> void:
 		Signalbus.money.emit(reward_amount)
 		queue_free()
 		return
+	if is_instance_valid(harvester):
+		harvester.cancel_laser_if_critical()
 	hit_flash = create_tween()
 	hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
 
@@ -972,7 +977,7 @@ func apply_harvester_enhancement() -> bool:
 			enhanced_shots_remaining = 5
 			enhanced_attack_delay = 0.7
 			$MineTimer.paused = true
-	queue_redraw()
+	_start_enhancement_particles()
 	return true
 
 
@@ -1035,7 +1040,8 @@ func _end_enhancement() -> void:
 	elif type == Wavecontrol.MINESHIP:
 		$MineTimer.start()
 		$MineTimer.paused = is_stunned()
-	queue_redraw()
+	if is_instance_valid(enhancement_particles):
+		enhancement_particles.emitting = false
 
 
 ## Switch between the ordinary capsule and the enhanced forward semicircle.
@@ -1061,8 +1067,17 @@ func _sync_enhanced_tank_geometry() -> void:
 
 
 
-## Mark enhanced allies with a subtle violet ring; ordinary enemy sprites are unchanged.
-func _draw() -> void:
-	if enhancement_active:
+## Start or reuse a purple pixel emitter for this enhancement, with no overlay ring.
+func _start_enhancement_particles() -> void:
+	if not is_instance_valid(enhancement_particles):
+		enhancement_particles = BuffParticles.new()
+		add_child(enhancement_particles)
 		var radius: float = $CollisionShape2D.shape.get_rect().size.length() * 0.38
-		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, Color(0.65, 0.28, 0.96, 0.7), 2.0)
+		enhancement_particles.configure(radius)
+	enhancement_particles.emitting = true
+
+
+## Notify the Harvester controller immediately after one of its pickup shields is broken.
+func notify_harvest_broken(pickup: Node2D) -> void:
+	if is_instance_valid(harvester):
+		harvester.on_capture_broken(pickup)

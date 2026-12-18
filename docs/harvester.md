@@ -8,19 +8,25 @@ a campaign debut and balance are chosen.
 
 ## Initial tuning
 
-- Hull: 60 HP; speed: 27 px/s (slightly above the support ship's range).
+- Hull: 90 HP; fixed speed: 23 px/s.
 - Score: 30; credits: 45; threat budget: 10.
-- Harvesting radius: 500 px. A single existing live energy pickup is claimed at a
+- Harvesting radius: 750 px. A single existing live energy pickup is claimed at a
   time, frozen inside a 10 HP purple bubble, and drawn toward the stationary
-  Harvester at 105 px/s. The tether shows its source and direction.
+  Harvester at 75 px/s. The bubble uses a pixelated tank-shield palette, and
+  a stepped purple tether animates toward the Harvester.
 - All projectile types can break the bubble. The pickup cannot be collected by the
   player or another Harvester while reserved. Destroying the bubble or stunning,
   destroying, or clearing its owner releases the pickup and resumes its timer.
+  Projectile destruction of a bubble starts a three-second owner-wide harvesting
+  cooldown immediately. The player can collect the released pickup during it.
 - Each successful absorption illuminates one cell. The prongs open when pulling,
-  close on absorption, and pulse purple during a 1.5-second laser warning.
+  close on absorption, and pulse purple during a 3.5-second laser warning. A growing pixel-art energy ball
+  and inward purple particles form near the muzzle while turn response gradually
+  decreases to zero.
 - With three cells and at least 25% hull, the Harvester charges a straight purple
   beam, expends all three, recoils once (120 px/s) and fires for five seconds.
-  Heading is locked while firing. The 24 px beam collision matches its footprint;
+  Heading is locked while firing. Dropping below 25% hull immediately cancels
+  the beam without refunding spent cells. The 24 px beam collision matches its footprint;
   it deals 2 HP per 0.25 seconds through normal shield/hull damage handling.
 - Below 25% hull, the Harvester instead keeps its distance and prioritizes
   collection. Three cells are consumed to enhance the highest-threat living
@@ -30,12 +36,12 @@ a campaign debut and balance are chosen.
 
 All enhanced allies have 1.5x max health and 1.3x actual movement speed.
 Current HP percentage is preserved when the max changes. Enhanced allies are
-marked by a violet ring.
+marked by outward-drifting purple pixel particles that stop emitting at expiry.
 
 - Basic/Speed: the common stat changes last ten seconds.
 - Support: ten seconds, 1.5x support-field radius and healing rate.
 - Tank: ten seconds, 1.5x shield capacity (restored on activation), and a
-  145 px forward semicircle matching its collision polygon; rear hull exposed.
+  190 px stepped forward semicircle matching its collision polygon; rear hull exposed.
   Stun still retracts the shield and the usual recovery delay applies.
 - Railgunner: two consecutive shots at 1.5x projectile speed, with a 0.6 s
   initial delay and 0.65 s interval, then normal timing and stats resume.
@@ -47,6 +53,6 @@ marked by a violet ring.
 ## Verification
 
 `tests/harvester_test.gd` exercises the real sandbox, claims, player pickup
-guard, shield damage, three-cell capacity, laser duration/rotation, threshold,
-enhancement selection, shield geometry, nonstacking expiry and special bursts.
+guard, shield damage, three-cell capacity, laser duration/rotation, threshold and mid-beam interruption, collection cooldown/range/speed,
+enhancement selection, pixel shield geometry, particle lifecycle, nonstacking expiry and special bursts.
 Use the Combat Sandbox to tune the Harvester before introducing it to a wave.

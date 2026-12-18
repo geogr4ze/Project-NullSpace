@@ -37,8 +37,10 @@ func claim_harvest(ship: Node2D) -> bool:
 	add_child(bubble)
 	return true
 
-## Break the shield and restore ordinary collection/decay without creating extra energy.
-func release_harvest() -> void:
+## Release the pickup and resume collection/decay without creating extra energy.
+## A projectile-broken shield immediately notifies the former owner to begin recovery.
+func release_harvest(broken_by_projectile: bool = false) -> void:
+	var previous_owner: Node2D = harvester
 	harvester = null
 	if is_instance_valid(bubble):
 		bubble.active = false
@@ -46,6 +48,9 @@ func release_harvest() -> void:
 	bubble = null
 	set_deferred("freeze", previous_freeze)
 	$KillTimer.paused = false
+	if broken_by_projectile and is_instance_valid(previous_owner):
+		if previous_owner.has_method("notify_harvest_broken"):
+			previous_owner.notify_harvest_broken(self)
 	_collect_if_overlapping.call_deferred()
 
 ## Consume this specific reserved pickup without emitting the player energy signal.
