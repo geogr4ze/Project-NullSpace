@@ -133,30 +133,8 @@ func _run() -> void:
 	ai.tick(0.01)
 	_check(tank.enhancement_active and not support.enhancement_active and ai.stored == 0,
 		"Low hull Harvester boosts the strongest ally instead of firing")
-	_check(tank.hpbar.max_value == 113 and tank.max_tank_shield_hp == 38
-		and is_instance_valid(tank.enhanced_shield_collision),
-		"Tank receives 1.5x hull and shield plus a forward semicircle")
-	var points: PackedVector2Array = tank.enhanced_shield_collision.polygon
-	_check(points == ShieldVisual.shield_points()
-		and Geometry2D.is_point_in_polygon(Vector2(185, 0), points)
-		and Geometry2D.is_point_in_polygon(Vector2(30, 180), points)
-		and not Geometry2D.is_point_in_polygon(Vector2(195, 0), points)
-		and not Geometry2D.decompose_polygon_in_convex(points).is_empty(),
-		"190 px stepped shield is wider and has the same valid visual/collision geometry")
-	_check(is_instance_valid(tank.enhancement_particles) and tank.enhancement_particles.emitting,
-		"Enhanced tank emits purple particles")
-	_check(not tank.shield_blocks_at(tank.to_global(Vector2(-40, 0))),
-		"Enhanced tank shield leaves its rear exposed")
-	_check(not tank.apply_harvester_enhancement(), "Enhancements cannot stack")
-	tank._update_enhancement(10.0)
-	_check(not tank.enhancement_active and tank.hpbar.max_value == 75
-		and tank.max_tank_shield_hp == 25, "Timed enhancement restores base stats")
-	_check(not tank.enhancement_particles.emitting, "Timed expiry stops buff particles")
-	support.apply_harvester_enhancement()
-	_check(support.hpbar.max_value == 30, "Support hull boost applies")
-	_check(support.enhancement_particles.emitting, "Support emits purple buff particles")
-	support._update_enhancement(10.0)
-	_check(support.hpbar.max_value == 20, "Support returns to its ordinary max HP")
+	await _verify_tank_enhancement(tank)
+	_verify_support_enhancement(arena, support, center)
 	var rail: EnemyShip = arena.spawn_enemy(Wavecontrol.RAILGUN, -1, -1, center)
 	rail.set_physics_process(false)
 	rail.railgun_entered = true
@@ -182,7 +160,7 @@ func _run() -> void:
 		ally.set_physics_process(false)
 		ally.apply_harvester_enhancement()
 		_check(ally.enhancement_particles.emitting, "Ordinary ally emits purple particles")
-		ally._update_enhancement(10.0)
+		ally._update_enhancement(15.0)
 		_check(not ally.enhancement_particles.emitting, "Ordinary ally stops emitting on expiry")
 	collector.health = 90
 	var interrupted: RigidBody2D = _energy_at(arena,
@@ -196,6 +174,135 @@ func _run() -> void:
 	await get_tree().process_frame
 	print("Harvester tests: ", failures, " failures")
 	get_tree().quit(0 if failures == 0 else 1)
+
+## Verify the shield's geometry, actual physics collider, sequential swap and timed expiry.
+## Requires an already enhanced tank with normal processing paused.
+func _verify_tank_enhancement(tank: EnemyShip) -> void:
+	_check(tank.hpbar.max_value == 113 and tank.max_tank_shield_hp == 38
+		and is_instance_valid(tank.enhanced_shield_collision),
+		"Tank receives 1.5x hull and shield plus a forward arc")
+	var points: PackedVector2Array = tank.enhanced_shield_collision.polygon
+	_check(points == ShieldVisual.shield_points()
+		and Geometry2D.is_point_in_polygon(Vector2(140, 0), points)
+		and Geometry2D.is_point_in_polygon(Vector2(30, 180), points)
+		and not Geometry2D.is_point_in_polygon(Vector2(80, 0), points)
+		and not Geometry2D.is_point_in_polygon(Vector2(155, 0), points)
+		and not Geometry2D.decompose_polygon_in_convex(points).is_empty(),
+		"Stepped half-oval has a valid hollow pixel arc")
+	_check(tank.enhancement_particles.emitting, "Enhanced tank emits purple particles")
+	_check(not tank.is_tank_shield_active() and tank.normal_shield_progress == 1.0,
+		"Ordinary shield stops protecting as its retraction starts")
+	tank._advance_tank_shield_transition(0.375)
+	_check(is_equal_approx(tank.normal_shield_progress, 0.5)
+		and tank.enhanced_shield_progress == 0.0,
+		"Normal shield retracts before enhanced shield appears")
+	tank._advance_tank_shield_transition(0.375)
+	_check(not tank.is_tank_shield_active() and tank.normal_shield_progress == 0.0,
+		"Tank is exposed between shield forms")
+	tank._advance_tank_shield_transition(0.375)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(tank.enhanced_shield_visual.scale.is_equal_approx(Vector2(0.5, 0.5))
+		and tank.enhanced_shield_collision.scale.is_equal_approx(Vector2(0.5, 0.5)),
+		"Mid-deployment visual and physics geometry use same eased scale")
+	_check(tank.is_tank_shield_active() and tank.shield_blocks_at(tank.to_global(Vector2(70, 0)))
+		and not tank.shield_blocks_at(tank.to_global(Vector2(140, 0))),
+		"Only deployed portion blocks attacks")
+	tank._advance_tank_shield_transition(0.375)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(tank.shield_blocks_at(tank.to_global(Vector2(140, 0)))
+		and not tank.shield_blocks_at(tank.to_global(Vector2(80, 0)))
+		and not tank.shield_blocks_at(tank.to_global(Vector2(-40, 0))),
+		"Full enhanced shield leaves hollow interior and rear exposed")
+	_check(_shield_at(tank, Vector2(140, 0)) and not _shield_at(tank, Vector2(80, 0))
+		and not _shield_at(tank, Vector2(-40, 0)),
+		"Actual physics queries match the drawn arc, including the opening")
+	_check(not tank.apply_harvester_enhancement(), "Enhancements cannot stack")
+	tank._update_enhancement(14.9)
+	_check(tank.enhancement_active, "Tank buff continues until fifteen seconds")
+	tank._update_enhancement(0.11)
+	_check(not tank.enhancement_active and tank.hpbar.max_value == 75
+		and tank.max_tank_shield_hp == 25, "Timed enhancement restores base stats")
+	_check(not tank.enhancement_particles.emitting and tank.enhanced_shield_progress == 1.0,
+		"Expiry stops particles and begins retraction without snapping")
+	tank._advance_tank_shield_transition(0.375)
+	_check(tank.enhanced_shield_visual.scale.is_equal_approx(Vector2(0.5, 0.5))
+		and tank.normal_shield_progress == 0.0, "Enhanced arc shrinks toward the center")
+	tank._advance_tank_shield_transition(0.375)
+	_check(not tank.is_tank_shield_active(), "Normal shield waits for full arc retraction")
+	tank._advance_tank_shield_transition(0.75)
+	_check(tank.is_tank_shield_active() and not tank.enhanced_shield_visual.visible
+		and not tank.tank_shield_transition_managed, "Original shield is restored")
+	tank.apply_harvester_enhancement()
+	tank._advance_tank_shield_transition(1.5)
+	tank.apply_stun(1.0)
+	_check(not tank.is_tank_shield_active(), "Stun immediately suppresses the enhanced arc")
+	tank._advance_tank_shield_transition(0.75)
+	_check(not tank.enhanced_shield_visual.visible, "Suppressed enhanced arc retracts")
+
+
+## Query only this tank's actual active shield at a point in its local space.
+func _shield_at(tank: EnemyShip, point: Vector2) -> bool:
+	var query: PhysicsPointQueryParameters2D = PhysicsPointQueryParameters2D.new()
+	query.position = tank.to_global(point)
+	query.collision_mask = 1 << 9
+	query.collide_with_areas = true
+	query.collide_with_bodies = false
+	for hit: Dictionary in tank.get_world_2d().direct_space_state.intersect_point(query):
+		if hit["collider"] == tank.get_node("TankShield"):
+			return true
+	return false
+
+
+## Verify enhanced support's independent pulse timers, expanding coverage and smooth shrink.
+## Place isolated wounded allies near the support and outside its enhanced range.
+func _verify_support_enhancement(arena: Node2D, support: EnemyShip, center: Vector2) -> void:
+	support.global_position = center + Vector2(1000, 1000)
+	var inner: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+		support.global_position + Vector2(100, 0))
+	var outer: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+		support.global_position + Vector2(450, 0))
+	var outside: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+		support.global_position + Vector2(500, 0))
+	for ally: EnemyShip in [inner, outer, outside]:
+		ally.set_physics_process(false)
+		ally.health = 30
+	support._update_support_field(0.25)
+	_check(support.support_field.scale.is_equal_approx(support.support_field_scale),
+		"Ordinary deployed field has its original size")
+	support.apply_harvester_enhancement()
+	_check(support.hpbar.max_value == 30 and support.enhancement_particles.emitting,
+		"Support receives hull boost and particles")
+	support._update_support_field(0.375)
+	_check(support.support_field.scale.is_equal_approx(support.support_field_scale * 1.25)
+		and inner.health == 30 and outer.health == 30,
+		"Field grows smoothly; no heal before 0.75 seconds")
+	support._update_support_field(0.375)
+	_check(support.support_field.scale.is_equal_approx(support.support_field_scale * 1.5)
+		and inner.health == 35 and outer.health == 30,
+		"Full growth and first 5 HP pulse; new entrant has not earned a pulse")
+	support._update_support_field(0.75)
+	_check(inner.health == 40 and outer.health == 35 and outside.health == 30,
+		"Enhanced field heals covered allies independently, never beyond its range")
+	inner.health = 73
+	support._update_support_field(0.75)
+	_check(inner.health == 75, "Enhanced healing caps at maximum hull")
+	inner.health = 60
+	support._update_enhancement(14.9)
+	_check(support.enhancement_active, "Support enhancement lasts fifteen seconds")
+	support._update_enhancement(0.11)
+	_check(support.hpbar.max_value == 20 and support.support_field.scale.is_equal_approx(
+		support.support_field_scale * 1.5), "Expiry restores stats without snapping field size")
+	support._update_support_field(0.375)
+	_check(support.support_field.scale.is_equal_approx(support.support_field_scale * 1.25),
+		"Field smoothly shrinks through halfway extent")
+	support._update_support_field(0.375)
+	_check(support.support_field.scale.is_equal_approx(support.support_field_scale),
+		"Field returns to ordinary range")
+	for ally: EnemyShip in [inner, outer, outside]:
+		ally.queue_free()
+
 
 ## Add a normal energy pickup at a world position, returning the live node.
 func _energy_at(arena: Node2D, location: Vector2) -> RigidBody2D:

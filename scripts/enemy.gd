@@ -12,7 +12,10 @@ const Harvester = preload("res://scripts/ai/harvester.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enhanced_tank_shield.gd")
 const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd")
 
-const ENHANCEMENT_SECONDS: float = 10.0
+const ENHANCEMENT_SECONDS: float = 15.0
+const ENHANCEMENT_TRANSITION: float = 0.75
+const ENHANCED_HEAL_INTERVAL: float = 0.75
+const ENHANCED_HEAL_AMOUNT: int = 5
 const ENHANCED_HEALTH: float = 1.5
 const ENHANCED_SPEED: float = 1.3
 const ENHANCED_SUPPORT: float = 1.5
@@ -28,6 +31,9 @@ var enhanced_attack_delay: float = 0.0
 var enhanced_shield_collision: CollisionPolygon2D
 var enhanced_shield_visual: Node2D
 var enhancement_particles: BuffParticles
+var tank_shield_transition_managed: bool = false
+var normal_shield_progress: float = 0.0
+var enhanced_shield_progress: float = 0.0
 
 
 var bullet_scene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
@@ -60,7 +66,7 @@ const AI_DECISION_INTERVAL: float = 0.2
 const AI_COMMITMENT: float = 0.5
 const SUPPORT_TARGET_DISTANCE: float = 420.0
 const SUPPORT_RETRACTION_DELAY: float = 3.0
-const SUPPORT_HEAL_RATE: float = 1.0
+const SUPPORT_HEAL_INTERVAL: float = 1.0
 const SUPPORT_FIELD_TRANSITION: float = 0.25
 const STUN_RECOVERY_SECONDS: float = 0.55
 const SHIELD_STUN_RECOVERY_SECONDS: float = 2.0
@@ -102,7 +108,8 @@ var stun_sparks: StunSparks
 var support_field_active: bool = false
 var support_field_progress: float = 0.0
 var support_retraction_remaining: float = 0.0
-# Each provider tracks earned fractional HP separately for each overlapping ally.
+var support_resize_progress: float = 0.0
+# Each provider tracks time toward its next healing pulse separately for each ally.
 var support_heal_progress: Dictionary[int, float] = {}
 @onready var support_field: Sprite2D = $%AoeSkin
 @onready var support_detection: CollisionShape2D = $%AoeSCollision
@@ -214,6 +221,7 @@ func _physics_process(delta: float) -> void:
 		if motion_velocity.length_squared() < 0.01:
 			motion_velocity = Vector2.ZERO
 		_apply_external_motion(stun_step)
+		_advance_tank_shield_transition(stun_step)
 		_update_support_field(stun_step)
 		stun_remaining = maxf(0.0, stun_remaining - stun_step)
 		if is_stunned():
@@ -222,11 +230,14 @@ func _physics_process(delta: float) -> void:
 		delta -= stun_step
 		if delta <= 0.0:
 			return
-	if shield_stun_recovery_remaining > 0.0:
+	var shield_delay_step: float = minf(delta, shield_stun_recovery_remaining)
+	if shield_delay_step > 0.0:
+		_advance_tank_shield_transition(shield_delay_step)
 		shield_stun_recovery_remaining = maxf(0.0, shield_stun_recovery_remaining - delta)
 		if is_zero_approx(shield_stun_recovery_remaining):
 			shield_stun_recovery_remaining = 0.0
 			_sync_tank_shield()
+	_advance_tank_shield_transition(delta - shield_delay_step)
 	if is_instance_valid(harvester):
 		harvester.tick(delta)
 		return
@@ -362,21 +373,37 @@ func _finish_stun() -> void:
 	if is_instance_valid(stun_sparks):
 		stun_sparks.emitting = false
 
-## Return the logical shield state; a suppressed tank retains its stored shield HP.
-func is_tank_shield_active() -> bool:
+## Return whether this living tank is allowed to deploy a shield, regardless of its animation.
+## Stored HP survives stun; broken or recovering shields cannot block attacks.
+func _tank_shield_available() -> bool:
 	return (
 		type == Wavecontrol.TANK and alive and tank_shield_hp > 0
 		and not is_stunned() and shield_stun_recovery_remaining <= 0.0
 	)
 
-## Update shield collision and play the existing retract/deploy animation on state changes.
-## Logical state changes immediately even when physics-server collision changes are deferred.
+
+## Return actual logical shield protection, excluding the swap's exposed intervals.
+## Ordinary unenhanced tanks retain their original immediate logical shield behavior.
+func is_tank_shield_active() -> bool:
+	if not _tank_shield_available():
+		return false
+	if not tank_shield_transition_managed:
+		return true
+	return enhanced_shield_progress > 0.0 or (
+		not enhancement_active and normal_shield_progress >= 1.0
+	)
+
+
+## Update the logical shield and its current animation. Active enhancement swaps are
+## mediated by the transition controller; ordinary tanks keep their authored behavior.
 func _sync_tank_shield() -> void:
 	if type != Wavecontrol.TANK:
 		return
+	if tank_shield_transition_managed:
+		_sync_transition_shield_geometry()
+		return
 	var should_deploy: bool = is_tank_shield_active()
 	if should_deploy == tank_shield_deployed:
-		_sync_enhanced_tank_geometry()
 		return
 	tank_shield_deployed = should_deploy
 	$%ShieldCollision.set_deferred("disabled", not should_deploy)
@@ -384,12 +411,13 @@ func _sync_tank_shield() -> void:
 		shield_flash.kill()
 	$%Shield.self_modulate = Color(1.0, 1.0, 1.0, 0.3)
 	if should_deploy:
+		$%Shield.visible = true
 		$%Shield.rotation_degrees = -90.0
 		$%Shield.play_backwards("default")
 	else:
 		$%Shield.rotation_degrees = 90.0
 		$%Shield.play("default")
-	_sync_enhanced_tank_geometry()
+
 
 ## Return the secondary-force multiplier; heavy ships resist displacement.
 func _secondary_force_multiplier() -> float:
@@ -577,13 +605,16 @@ func support_field_can_heal() -> bool:
 		and not is_stunned() and support_field_active and support_field_progress >= 1.0
 	)
 
-## Return living allies whose centers lie inside the authored field radius, including supports.
+## Return the eased size multiplier of a field at a normalized enhancement resize value.
+static func support_radius_multiplier(progress: float) -> float:
+	return lerpf(1.0, ENHANCED_SUPPORT, smoothstep(0.0, 1.0, progress))
+
+
+## Return living allies inside the given multiplier of the authored sensing radius.
 ## Read current transforms even while retracted; exclude the provider and pending deletions.
-func _support_allies() -> Array[EnemyShip]:
+func _support_allies(multiplier: float = 1.0) -> Array[EnemyShip]:
 	var allies: Array[EnemyShip] = []
-	var radius: float = (support_detection.shape as CircleShape2D).radius
-	if enhancement_active:
-		radius *= ENHANCED_SUPPORT
+	var radius: float = (support_detection.shape as CircleShape2D).radius * multiplier
 	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
 		var ally: EnemyShip = node as EnemyShip
 		if ally == null or ally == self or not ally.alive or ally.is_queued_for_deletion():
@@ -593,18 +624,29 @@ func _support_allies() -> Array[EnemyShip]:
 			allies.append(ally)
 	return allies
 
-## Update deployment from injured-ally demand and a three-second idle countdown.
-## Preserve the existing eased transition; heal only for time spent fully deployed.
-## Stun cancels deployment and all pending fractional healing immediately.
+
+## Return resize progress after elapsed seconds from a given start, toward the live buff state.
+func _support_resize_after(start: float, seconds: float) -> float:
+	var target: float = 1.0 if enhancement_active else 0.0
+	return move_toward(start, target, seconds / ENHANCEMENT_TRANSITION)
+
+
+## Update the field's demand, existing deployment/retraction and eased enhancement resizing.
+## The target range can trigger deployment, but only the actually visible range can heal.
+## Stun cancels deployment and all pending healing immediately.
 func _update_support_field(delta: float) -> void:
 	if type != Wavecontrol.SUPPORT:
 		return
+	var previous_resize: float = support_resize_progress
+	support_resize_progress = _support_resize_after(previous_resize, delta)
 	if not alive or is_stunned() or is_queued_for_deletion():
 		_retract_support_field()
 		return
 
+	var demand_multiplier: float = maxf(support_radius_multiplier(previous_resize),
+		ENHANCED_SUPPORT if enhancement_active else 1.0)
 	var injured_allies: Array[EnemyShip] = []
-	for ally: EnemyShip in _support_allies():
+	for ally: EnemyShip in _support_allies(demand_multiplier):
 		if ally.health < int(ally.hpbar.max_value):
 			injured_allies.append(ally)
 
@@ -614,8 +656,6 @@ func _update_support_field(delta: float) -> void:
 		support_retraction_remaining = SUPPORT_RETRACTION_DELAY
 		support_field_active = true
 	else:
-		# Advance any unfinished expansion during the idle period, then retract only
-		# for the part of this tick after the countdown expires.
 		deployed_step = minf(delta, support_retraction_remaining)
 		support_retraction_remaining = maxf(0.0, support_retraction_remaining - delta)
 		if is_zero_approx(support_retraction_remaining):
@@ -631,9 +671,10 @@ func _update_support_field(delta: float) -> void:
 	_update_support_visual()
 
 	if support_field_can_heal():
-		_heal_support_allies(injured_allies, maxf(0.0, deployed_step - deployment_time))
+		_heal_support_allies(injured_allies, deployment_time, deployed_step, previous_resize)
 	else:
 		support_heal_progress.clear()
+
 
 ## Immediately retract the field and discard this provider's incomplete healing progress.
 ## Other providers and their healing progress are unaffected.
@@ -644,34 +685,71 @@ func _retract_support_field() -> void:
 	support_heal_progress.clear()
 	_update_support_visual()
 
-## Apply the existing eased support artwork scale and opacity from deployment progress.
+
+## Apply the eased ordinary deployment and independent enhancement resize to the artwork.
 func _update_support_visual() -> void:
 	var eased: float = smoothstep(0.0, 1.0, support_field_progress)
 	support_field.visible = support_field_progress > 0.0
-	support_field.scale = support_field_scale * eased * (
-		ENHANCED_SUPPORT if enhancement_active else 1.0
+	support_field.scale = support_field_scale * eased * support_radius_multiplier(
+		support_resize_progress
 	)
 	support_field.self_modulate.a = support_field_alpha * eased
 
-## Accrue the provider's current healing rate per injured ally, independently of other fields.
-## Only complete HP are awarded; leaving range, full health or suppression discards the remainder.
-## Requires nonnegative deployed seconds and a list of live, injured, overlapping allies.
-func _heal_support_allies(allies: Array[EnemyShip], delta: float) -> void:
+
+## Return the seconds an ally was within the visible radius during the full-deployment
+## subinterval. A monotonic resize can cross its center at most once; bisect only that case.
+func _support_coverage_seconds(
+	required_multiplier: float, start: float, finish: float, previous_resize: float
+) -> float:
+	if finish <= start:
+		return 0.0
+	var start_inside: bool = required_multiplier <= support_radius_multiplier(
+		_support_resize_after(previous_resize, start)
+	)
+	var end_inside: bool = required_multiplier <= support_radius_multiplier(
+		_support_resize_after(previous_resize, finish)
+	)
+	if start_inside == end_inside:
+		return finish - start if start_inside else 0.0
+	var low: float = start
+	var high: float = finish
+	for step: int in 16:
+		var midpoint: float = (low + high) * 0.5
+		var inside: bool = required_multiplier <= support_radius_multiplier(
+			_support_resize_after(previous_resize, midpoint)
+		)
+		if inside == start_inside:
+			low = midpoint
+		else:
+			high = midpoint
+	return low - start if start_inside else finish - high
+
+
+## Accumulate independent healing pulse timers for injured allies inside the actual visible
+## field. Ordinary support grants 1 HP per second; enhanced support grants 5 HP per 0.75 s.
+## Leaving coverage, suppression, full health or a change of healing mode discards progress.
+func _heal_support_allies(
+	allies: Array[EnemyShip], start: float, finish: float, previous_resize: float
+) -> void:
 	var next_progress: Dictionary[int, float] = {}
+	var interval: float = ENHANCED_HEAL_INTERVAL if enhancement_active else SUPPORT_HEAL_INTERVAL
+	var amount: int = ENHANCED_HEAL_AMOUNT if enhancement_active else 1
+	var base_radius: float = (support_detection.shape as CircleShape2D).radius
 	for ally: EnemyShip in allies:
 		var ally_id: int = ally.get_instance_id()
-		var rate: float = SUPPORT_HEAL_RATE * (ENHANCED_SUPPORT if enhancement_active else 1.0)
-		var progress: float = support_heal_progress.get(ally_id, 0.0) + delta * rate
-		# Tolerate floating point drift at an exact one-second boundary.
-		var earned_hp: int = floori(progress + 0.000001)
+		var required: float = support_detection.to_local(ally.global_position).length() / base_radius
+		var seconds: float = _support_coverage_seconds(required, start, finish, previous_resize)
+		var progress: float = support_heal_progress.get(ally_id, 0.0) + seconds
+		var pulses: int = floori((progress + 0.000001) / interval)
 		var missing_hp: int = int(ally.hpbar.max_value) - ally.health
-		var healed_hp: int = mini(earned_hp, missing_hp)
+		var healed_hp: int = mini(pulses * amount, missing_hp)
 		if healed_hp > 0:
 			ally.health += healed_hp
 			ally._show_health_bar()
 			ally.hpbar.value = ally.health
-		if ally.health < int(ally.hpbar.max_value):
-			next_progress[ally_id] = maxf(0.0, progress - earned_hp)
+		if (ally.health < int(ally.hpbar.max_value)
+			and required <= support_radius_multiplier(support_resize_progress)):
+			next_progress[ally_id] = maxf(0.0, progress - float(pulses) * interval)
 	support_heal_progress = next_progress
 
 var contact_damage_active: bool = false
@@ -728,15 +806,19 @@ func intercept_projectile(
 	if !alive or !is_instance_valid(projectile) or projectile.is_queued_for_deletion():
 		return
 	var point: Vector2 = projectile.global_position if impact == Vector2.INF else impact
-	if shield_blocks_at(point):
+	if shield_blocks_at(point) or (impact == Vector2.INF and
+			_segment_crosses_enhanced_shield(projectile.previous_position, point)):
 		_absorb_shield_hit(projectile, impact)
 	elif projectile.register_hit(self):
 		_take_damage(projectile.damage)
 
 ## Apply a previously deduplicated blade strike to live enemy hulls.
-## An active tank shield absorbs the strike without losing shield HP; only the laser breaks it.
-func receive_dash_blade_hit(amount: int) -> void:
-	if not alive or amount <= 0 or is_tank_shield_active():
+## Ordinary active shields preserve their legacy protection; an expanded shield only
+## blocks a dash if its real arc collider was intersected. Only lasers break shield HP.
+func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
+	if not alive or amount <= 0:
+		return
+	if is_tank_shield_active() and (not has_enhanced_shield_geometry() or shield_contact):
 		return
 	_take_damage(amount)
 
@@ -758,9 +840,13 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	if tank_shield_hp == 0:
 		_sync_tank_shield()
 		$%ShieldRegen.start()
-	$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
 	shield_flash = create_tween()
-	shield_flash.tween_property($%Shield, "self_modulate", Color(1.0, 1.0, 1.0, 0.3), 0.1)
+	if has_enhanced_shield_geometry():
+		enhanced_shield_visual.self_modulate = Color(2.0, 2.0, 2.0)
+		shield_flash.tween_property(enhanced_shield_visual, "self_modulate", Color.WHITE, 0.1)
+	else:
+		$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
+		shield_flash.tween_property($%Shield, "self_modulate", Color(1.0, 1.0, 1.0, 0.3), 0.1)
 
 ## Reduce live enemy health by nonnegative damage, update bar and hit effects, and handle lethal damage.
 func _take_damage(amount: int) -> void:
@@ -867,10 +953,17 @@ func _on_shoot_timer_timeout() -> void:
 		get_parent().add_child(flash)
 		flash.start_at(railgun_muzzle.global_position, direction)
 
-## Absorb projectiles entering the real tank shield sensor, including the enhanced arc.
+## Absorb a projectile whose actual shield sensor was contacted (including wave strips).
+## The impact is a world point; geometric overlap is established by the caller.
+func intercept_shield_projectile(projectile: PlayerProjectileScript, impact: Vector2) -> void:
+	if is_tank_shield_active() and is_instance_valid(projectile):
+		_absorb_shield_hit(projectile, impact)
+
+
+## Absorb ordinary projectile overlaps with the real tank shield sensor.
 func _on_tank_shield_body_entered(body: Node2D) -> void:
-	if is_tank_shield_active() and body is PlayerProjectileScript:
-		_absorb_shield_hit(body as PlayerProjectileScript, body.global_position)
+	if body is PlayerProjectileScript:
+		intercept_shield_projectile(body as PlayerProjectileScript, body.global_position)
 
 ## Restore tank shield HP after its original cooldown, respecting stun and recovery suppression.
 func _on_shield_regen_timeout() -> void:
@@ -945,16 +1038,46 @@ func _configure_harvester_collision() -> void:
 		add_child(collider)
 
 
-## Return whether an active shield protects this impact point. The enlarged shield
-## is a forward semicircle; shots crossing the exposed rear can damage the hull.
+## Return whether the expanded annular shield is currently the active form.
+## Remains true during visual retraction while the shield is still functional.
+func has_enhanced_shield_geometry() -> bool:
+	return tank_shield_transition_managed and enhanced_shield_progress > 0.0
+
+
+## Return whether an active shield occupies this world impact point. For the enhanced
+## arc, convert to its unscaled local polygon so its hollow interior and rear stay exposed.
 func shield_blocks_at(world_point: Vector2) -> bool:
 	if not is_tank_shield_active():
 		return false
-	return not enhancement_active or to_local(world_point).x >= 0.0
+	if not has_enhanced_shield_geometry():
+		return true
+	var scale: float = EnhancedTankShield.deployment_scale(enhanced_shield_progress)
+	if scale <= 0.0:
+		return false
+	return Geometry2D.is_point_in_polygon(to_local(world_point) / scale,
+		enhanced_shield_collision.polygon)
+
+
+## Return whether a swept segment crossed the active expanded shield, even if the hull
+## callback arrived before the shield callback during a fast projectile physics step.
+func _segment_crosses_enhanced_shield(start: Vector2, finish: Vector2) -> bool:
+	if not is_tank_shield_active() or not has_enhanced_shield_geometry():
+		return false
+	if shield_blocks_at(start) or shield_blocks_at(finish):
+		return true
+	var scale: float = EnhancedTankShield.deployment_scale(enhanced_shield_progress)
+	var local_start: Vector2 = to_local(start) / scale
+	var local_finish: Vector2 = to_local(finish) / scale
+	var polygon: PackedVector2Array = enhanced_shield_collision.polygon
+	for index: int in polygon.size():
+		if Geometry2D.segment_intersects_segment(local_start, local_finish,
+			polygon[index], polygon[(index + 1) % polygon.size()]) != null:
+			return true
+	return false
 
 
 ## Apply one nonstacking Harvester enhancement to a live ally.
-## Preserve current HP fraction; timed roles expire after ten seconds, while railgun
+## Preserve current HP fraction; timed roles expire after fifteen seconds, while railgun
 ## and mineship enhancements end only after their respective special attack bursts.
 func apply_harvester_enhancement() -> bool:
 	if not alive or is_queued_for_deletion() or enhancement_active or type == Wavecontrol.HARVESTER:
@@ -967,7 +1090,9 @@ func apply_harvester_enhancement() -> bool:
 		Wavecontrol.TANK:
 			max_tank_shield_hp = roundi(max_tank_shield_hp * ENHANCED_SHIELD_HEALTH)
 			tank_shield_hp = max_tank_shield_hp
-			_sync_tank_shield()
+			_begin_tank_shield_transition()
+		Wavecontrol.SUPPORT:
+			support_heal_progress.clear()
 		Wavecontrol.RAILGUN:
 			enhanced_shots_remaining = 2
 			enhanced_attack_delay = 0.6
@@ -1031,9 +1156,8 @@ func _end_enhancement() -> void:
 		max_tank_shield_hp = 25
 		tank_shield_hp = mini(tank_shield_hp, max_tank_shield_hp)
 		_sync_tank_shield()
-		if tank_shield_deployed:
-			$%Shield.rotation_degrees = -90.0
-			$%Shield.play_backwards("default")
+	elif type == Wavecontrol.SUPPORT:
+		support_heal_progress.clear()
 	elif type == Wavecontrol.RAILGUN:
 		$RGShootTimer.start()
 		$RGShootTimer.paused = is_stunned()
@@ -1044,27 +1168,71 @@ func _end_enhancement() -> void:
 		enhancement_particles.emitting = false
 
 
-## Switch between the ordinary capsule and the enhanced forward semicircle.
-## The visible polygon shares its exact vertices with the collision sensor.
-func _sync_enhanced_tank_geometry() -> void:
-	if type != Wavecontrol.TANK:
-		return
-	if enhancement_active and not is_instance_valid(enhanced_shield_collision):
+## Create the static enhanced arc collider and visual, then begin a sequential shield swap.
+## Preserve current progress if re-enhanced while the prior shield is retracting.
+func _begin_tank_shield_transition() -> void:
+	if not is_instance_valid(enhanced_shield_collision):
 		enhanced_shield_collision = CollisionPolygon2D.new()
 		enhanced_shield_collision.polygon = EnhancedTankShield.shield_points()
 		enhanced_shield_collision.disabled = true
 		$TankShield.add_child(enhanced_shield_collision)
 		enhanced_shield_visual = EnhancedTankShield.new()
 		$TankShield.add_child(enhanced_shield_visual)
-	if is_instance_valid(enhanced_shield_collision):
-		enhanced_shield_collision.set_deferred(
-			"disabled", not (enhancement_active and tank_shield_deployed)
-		)
-		enhanced_shield_visual.visible = enhancement_active and tank_shield_deployed
-	$%ShieldCollision.set_deferred("disabled", enhancement_active or not tank_shield_deployed)
-	if is_instance_valid(enhanced_shield_collision):
-		$%Shield.visible = not enhancement_active
+	if not tank_shield_transition_managed:
+		normal_shield_progress = 1.0 if tank_shield_deployed else 0.0
+		enhanced_shield_progress = 0.0
+		tank_shield_transition_managed = true
+	_sync_transition_shield_geometry()
 
+
+## Advance shield transitions in active physics time. Retract the old form completely
+## before deploying the other; interrupted animations reverse from their present progress.
+## Stun, recovery or shield break retracts the art but suppresses collision immediately.
+func _advance_tank_shield_transition(delta: float) -> void:
+	if not tank_shield_transition_managed or delta <= 0.0:
+		return
+	var step: float = delta / ENHANCEMENT_TRANSITION
+	if not _tank_shield_available():
+		normal_shield_progress = move_toward(normal_shield_progress, 0.0, step)
+		enhanced_shield_progress = move_toward(enhanced_shield_progress, 0.0, step)
+	elif enhancement_active:
+		var retract: float = minf(step, normal_shield_progress)
+		normal_shield_progress = maxf(0.0, normal_shield_progress - retract)
+		enhanced_shield_progress = move_toward(enhanced_shield_progress, 1.0, step - retract)
+	else:
+		var retract: float = minf(step, enhanced_shield_progress)
+		enhanced_shield_progress = maxf(0.0, enhanced_shield_progress - retract)
+		normal_shield_progress = move_toward(normal_shield_progress, 1.0, step - retract)
+	_sync_transition_shield_geometry()
+	# Once the normal shield has finished its transition, return to the original tank code.
+	if not enhancement_active and enhanced_shield_progress <= 0.0:
+		if normal_shield_progress >= 1.0 or not _tank_shield_available():
+			if normal_shield_progress >= 1.0 or normal_shield_progress <= 0.0:
+				tank_shield_transition_managed = false
+
+
+## Paint the ordinary shield's authored frames and the expanding hollow enhanced arc.
+## Use the same eased scale for the expanded polygon and art; no invisible collision
+## during suppression or the gap between shields. The original collider is deployed
+## only after the ordinary sprite has finished its authored deployment.
+func _sync_transition_shield_geometry() -> void:
+	var ordinary: AnimatedSprite2D = $%Shield
+	ordinary.stop()
+	var last_frame: int = ordinary.sprite_frames.get_frame_count("default") - 1
+	ordinary.rotation_degrees = 90.0
+	ordinary.self_modulate = Color(1.0, 1.0, 1.0, 0.3)
+	ordinary.frame = clampi(roundi((1.0 - normal_shield_progress) * last_frame), 0, last_frame)
+	ordinary.visible = normal_shield_progress > 0.0
+	tank_shield_deployed = is_tank_shield_active()
+	var normal_active: bool = tank_shield_deployed and not has_enhanced_shield_geometry()
+	$%ShieldCollision.set_deferred("disabled", not normal_active)
+	var expanded_scale: float = EnhancedTankShield.deployment_scale(enhanced_shield_progress)
+	var applied_scale: Vector2 = Vector2.ONE * maxf(expanded_scale, 0.001)
+	enhanced_shield_visual.scale = applied_scale
+	enhanced_shield_visual.visible = enhanced_shield_progress > 0.0
+	enhanced_shield_collision.set_deferred("scale", applied_scale)
+	enhanced_shield_collision.set_deferred("disabled",
+		not (tank_shield_deployed and has_enhanced_shield_geometry()))
 
 
 ## Start or reuse a purple pixel emitter for this enhancement, with no overlay ring.

@@ -38,17 +38,22 @@ All enhanced allies have 1.5x max health and 1.3x actual movement speed.
 Current HP percentage is preserved when the max changes. Enhanced allies are
 marked by outward-drifting purple pixel particles that stop emitting at expiry.
 
-- Basic/Speed: the common stat changes last ten seconds.
-- Support: ten seconds, 1.5x support-field radius and healing rate.
-- Tank: ten seconds, 1.5x shield capacity (restored on activation), and a
-  190 px stepped forward semicircle matching its collision polygon; rear hull exposed.
-  Stun still retracts the shield and the usual recovery delay applies.
+- Basic/Speed: the common stat changes last fifteen seconds.
+- Support: fifteen seconds, 1.5x support-field radius and 5 HP every 0.75 s
+  per covered ally. The radius eases up and back over 0.75 s, with healing
+  coverage following the visible field. Ordinary support remains 1 HP/s.
+- Tank: fifteen seconds, 1.5x shield capacity (restored on activation), and a
+  hollow gradient pixel arc, 380 px across and 150 px forward. The ordinary
+  shield retracts over 0.75 s before the new arc grows outward from the center
+  over 0.75 s; expiry reverses the sequence. The enhanced collider follows the
+  arc throughout growth/retraction; the original shield is disabled during
+  its swap animation. Stun and shield break still suppress collision immediately.
 - Railgunner: two consecutive shots at 1.5x projectile speed, with a 0.6 s
   initial delay and 0.65 s interval, then normal timing and stats resume.
 - Mineship: five consecutive mine deployments with a 0.7 s initial delay
   and 0.5 s interval, then normal timing and stats resume.
 - Stunning a burst-enhanced ship delays its remaining attacks; timed boosts
-  still expire at ten seconds. No other enemy behavior is changed.
+  still expire at fifteen seconds. No other enemy behavior is changed.
 
 ## Verification
 

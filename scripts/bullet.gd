@@ -172,9 +172,13 @@ func _wave_target(collider: Object) -> Node2D:
 	if target == null:
 		return null
 	if target.name == "TankShield":
-		target = target.get_parent() as Node2D
-		if target == null or not target.call("is_tank_shield_active"):
+		var tank: Node2D = target.get_parent() as Node2D
+		if tank == null or not tank.call("is_tank_shield_active"):
 			return null
+		# A hollow arc and its hull are separate contacts: only the actual arc absorbs strips.
+		if tank.call("has_enhanced_shield_geometry"):
+			return target
+		target = tank
 	if target.has_method("is_energy_bubble_active") and not target.is_energy_bubble_active():
 		return null
 	return target if target.has_method("intercept_projectile") else null
@@ -218,8 +222,12 @@ func _wave_contact_fraction(
 	return high
 
 
-## Return whether the target has an active tank shield or energy pickup bubble.
+## Return whether this contact represents an active shield, not an exposed enhanced hull.
 func _wave_shielded(target: Node2D) -> bool:
+	if target.name == "TankShield":
+		return target.get_parent().call("is_tank_shield_active")
+	if target.has_method("has_enhanced_shield_geometry") and target.has_enhanced_shield_geometry():
+		return false
 	return (
 		(target.has_method("is_tank_shield_active") and target.call("is_tank_shield_active"))
 		or (target.has_method("is_energy_bubble_active") and target.call("is_energy_bubble_active"))
@@ -268,6 +276,12 @@ func _sweep_wave(current_position: Vector2) -> void:
 				global_rotation
 			)
 			var impact: Vector2 = section_center + displacement * float(contact_times.get(target, 1.0))
+			if target.name == "TankShield":
+				if shielded:
+					target.get_parent().call("intercept_shield_projectile", self, impact)
+					_absorb_wave_section(index, impact)
+					break
+				continue
 			if shielded and target.has_method("shield_blocks_at"):
 				shielded = target.shield_blocks_at(impact)
 			if target.has_method("shield_blocks_at") or target.has_method("is_energy_bubble_active"):
@@ -332,7 +346,10 @@ func _physics_process(_delta: float) -> void:
 			target.is_in_group("enemy_tanks") or (target.has_method("is_energy_bubble_active")
 				and target.is_energy_bubble_active())
 		):
-			target.call("intercept_projectile", self, contact["position"])
+			if hit_area.name == "TankShield":
+				target.call("intercept_shield_projectile", self, contact["position"])
+			else:
+				target.call("intercept_projectile", self, contact["position"])
 			if is_queued_for_deletion():
 				break
 		excluded.append(hit_area.get_rid())
