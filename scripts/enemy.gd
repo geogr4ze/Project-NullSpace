@@ -305,13 +305,16 @@ func _physics_process(delta: float) -> void:
 		warning_sign.global_rotation = 0
 
 ## Advance self-propelled and external motion, consume one gravity tick and decay the impulse.
-## Preserve the railgun's original arena constraints even when stunned.
+## Preserve railgun constraints and defensive Harvester bounds even when stunned.
 func _apply_external_motion(delta: float) -> void:
-	global_position += (motion_velocity + gravity_velocity + repulsion_velocity) * delta
+	var previous_position: Vector2 = global_position
+	global_position = previous_position + (motion_velocity + gravity_velocity + repulsion_velocity) * delta
 	gravity_velocity = Vector2.ZERO
 	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
 	if type == Wavecontrol.RAILGUN and (railgun_entered or not is_stunned()):
 		_update_railgun_bounds()
+	elif is_instance_valid(harvester) and harvester.enhancing():
+		harvester.constrain_defensive_motion(previous_position)
 
 ## Return whether a living ship is currently unable to move under its own power or attack.
 func is_stunned() -> bool:

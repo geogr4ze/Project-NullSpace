@@ -133,6 +133,7 @@ func _run() -> void:
 		"Damage below 25% immediately cancels the beam without refunding cells")
 	await _verify_laser_contact(collector, other, player, center)
 	_verify_harvester_coast(collector, player)
+	await _verify_defensive_movement(arena, collector, player)
 	var support: EnemyShip = arena.spawn_enemy(Wavecontrol.SUPPORT, -1, -1, center)
 	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1, center)
 	support.set_physics_process(false)
@@ -356,6 +357,109 @@ func _verify_harvester_coast(collector: EnemyShip, player: Node2D) -> void:
 		"Harvester decelerates with the player's live configured acceleration")
 	collector.motion_velocity = Vector2.ZERO
 	player.acceleration = saved_acceleration
+
+
+## Exercise real Stage 2 steering, collecting, edge recovery and external forces.
+## The test uses a stationary player and paused Harvester, advancing AI physics manually.
+func _verify_defensive_movement(arena: Node2D, collector: EnemyShip, player: Node2D) -> void:
+	var ai: Node2D = collector.harvester
+	var old_player_position: Vector2 = player.global_position
+	var old_ship_position: Vector2 = collector.global_position
+	var old_health: int = collector.health
+	var old_rotation: float = collector.rotation
+	var bounds: Rect2 = ai.defensive_arena()
+	var middle: Vector2 = bounds.get_center()
+	player.global_position = middle
+	collector.health = 14
+	ai.harvest_cooldown = 100.0
+
+	# Retreat to the band from nearby, then coast instead of continuously fleeing.
+	collector.global_position = middle + Vector2(200, 0)
+	collector.motion_velocity = Vector2.ZERO
+	_check(ai._defensive_velocity().x > 0.0, "Stage 2 retreats when closer than 350 px")
+	_advance_defensive_time(ai, 12.0)
+	var distance: float = collector.global_position.distance_to(middle)
+	_check(distance >= AI.DEFENSE_MIN_RANGE and distance <= AI.DEFENSE_MAX_RANGE
+		and collector.motion_velocity.length() < 1.0, "Retreat settles inside defensive band")
+
+	# Beyond the band, the Harvester closes the gap rather than sitting far away.
+	collector.global_position = middle + Vector2(650, 0)
+	collector.motion_velocity = Vector2.ZERO
+	_check(ai._defensive_velocity().x < 0.0, "Stage 2 approaches beyond 500 px")
+	_advance_defensive_time(ai, 12.0)
+	distance = collector.global_position.distance_to(middle)
+	_check(distance >= AI.DEFENSE_MIN_RANGE and distance <= AI.DEFENSE_MAX_RANGE
+		and collector.motion_velocity.length() < 1.0, "Approach settles inside defensive band")
+
+	# At the edge, a retreat should choose a lateral route instead of getting stuck.
+	player.global_position = Vector2(bounds.position.x + 100.0, middle.y)
+	collector.global_position = Vector2(bounds.position.x, middle.y)
+	collector.motion_velocity = Vector2.ZERO
+	var escape: Vector2 = ai._defensive_velocity()
+	_check(absf(escape.y) > 0.1 and escape.x >= 0.0,
+		"Near-edge retreat steers laterally without heading outside")
+	_advance_defensive_time(ai, 22.0)
+	distance = collector.global_position.distance_to(player.global_position)
+	_check(bounds.grow(0.01).has_point(collector.global_position)
+		and distance >= AI.DEFENSE_MIN_RANGE and distance <= AI.DEFENSE_MAX_RANGE,
+		"Defensive Harvester can retreat along the edge and stay visible")
+
+	# Knockback or inertia cannot carry it out of view. Stage changes outside the
+	# bounds permit inward coasting, avoiding a position snap.
+	collector.global_position = Vector2(bounds.position.x, middle.y)
+	collector.motion_velocity = Vector2(-100, 0)
+	collector.repulsion_velocity = Vector2(-200, 0)
+	collector._apply_external_motion(0.1)
+	_check(is_equal_approx(collector.global_position.x, bounds.position.x)
+		and collector.motion_velocity.x == 0.0 and collector.repulsion_velocity.x == 0.0,
+		"External motion and inertia cannot push Stage 2 beyond the playfield")
+	collector.global_position = Vector2(bounds.position.x - 20.0, middle.y)
+	var outside: Vector2 = collector.global_position
+	collector.motion_velocity = Vector2(-100, 0)
+	collector._apply_external_motion(0.1)
+	_check(collector.global_position.is_equal_approx(outside)
+		and ai._defensive_velocity().x > 0.0, "Offscreen transition does not teleport or retreat")
+	ai.tick(1.0)
+	_check(collector.global_position.x >= bounds.position.x,
+		"Offscreen Stage 2 steers back inside the safe rectangle")
+
+	# Range management only gates fresh pulls; existing pulls finish normally.
+	player.global_position = middle
+	collector.global_position = middle + Vector2(650, 0)
+	collector.motion_velocity = Vector2.ZERO
+	collector.rotation = 0.0
+	ai.harvest_cooldown = 0.0
+	ai.scan_elapsed = 0.0
+	var pickup: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(100, 0))
+	ai.tick(0.15)
+	_check(ai.state == AI.State.SEEK and pickup.available(),
+		"Far Harvester repositions before beginning a fresh pull")
+	collector.global_position = middle + Vector2(425, 0)
+	collector.motion_velocity = Vector2.ZERO
+	pickup.global_position = collector.global_position + Vector2(100, 0)
+	ai.tick(0.15)
+	_finish_alignment(ai)
+	_check(ai.state == AI.State.PULL and pickup.harvester == collector,
+		"Harvester in defensive band still prioritizes available energy")
+	player.global_position = middle - Vector2(250, 0)
+	ai.tick(0.1)
+	_check(ai.state == AI.State.PULL and pickup.harvester == collector,
+		"Committed collection is not cancelled if the player moves away")
+	ai.interrupt()
+	pickup.queue_free()
+	collector.health = old_health
+	collector.rotation = old_rotation
+	collector.global_position = old_ship_position
+	collector.motion_velocity = Vector2.ZERO
+	collector.repulsion_velocity = Vector2.ZERO
+	player.global_position = old_player_position
+	await get_tree().process_frame
+
+
+## Advance a paused Harvester for a positive interval at normal physics frequency.
+func _advance_defensive_time(ai: Node2D, seconds: float) -> void:
+	for step: int in roundi(seconds * 60.0):
+		ai.tick(1.0 / 60.0)
 
 
 ## Verify the shield's geometry, actual physics collider, sequential swap and timed expiry.

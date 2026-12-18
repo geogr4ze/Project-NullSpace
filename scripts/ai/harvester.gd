@@ -20,7 +20,9 @@ const FIRING_SHAKE_PIXELS: float = 1.5
 const FIRING_SHAKE_HZ: float = 13.0
 # The forward hull tip ends at 54 px. One shared centered muzzle drives art and collision.
 const LASER_MUZZLE: Vector2 = Vector2(57.0, 0.0)
-const RETREAT_RANGE: float = 600.0
+const DEFENSE_MIN_RANGE: float = 350.0
+const DEFENSE_MAX_RANGE: float = 500.0
+const DEFENSE_PLAYFIELD_MARGIN: float = 64.0
 
 enum State { SEEK, PULL, ABSORB, CHARGE, FIRE, ENHANCE, ALIGN }
 var state: State = State.SEEK
@@ -139,12 +141,14 @@ func _enter(next: State) -> void:
 	state = next
 	elapsed = 0.0
 
-## Search periodically for one available pickup; pursue the player only in offensive mode.
-## Consider a pickup unreserved until aligned; a full support-mode Harvester spends
-## its three cells on the highest-priority injured ally (or strongest healthy ally).
+## Search for energy while in range, or reposition the defensive Harvester into its
+## preferred distance band. Existing align/pull states still coast to rest.
+## Three stored cells take priority and enhance the best eligible ally immediately.
 func _seek(delta: float) -> void:
+	var defensive: bool = enhancing()
+	var defensive_velocity: Vector2 = _defensive_velocity() if defensive else Vector2.ZERO
 	if stored == CAPACITY:
-		if not enhancing():
+		if not defensive:
 			_enter(State.CHARGE)
 			_stop(delta)
 			return
@@ -157,7 +161,7 @@ func _seek(delta: float) -> void:
 				_enter(State.ENHANCE)
 				_stop(delta)
 				return
-	elif harvest_cooldown <= 0.0:
+	elif harvest_cooldown <= 0.0 and defensive_velocity.is_zero_approx():
 		scan_elapsed -= delta
 		if scan_elapsed <= 0.0:
 			scan_elapsed = 0.15
@@ -169,12 +173,97 @@ func _seek(delta: float) -> void:
 				return
 	var offset: Vector2 = ship.player.global_position - ship.global_position
 	var desired: Vector2 = offset.normalized() * ship.speed
-	if enhancing():
-		desired = -desired if offset.length() < RETREAT_RANGE else Vector2.ZERO
+	if defensive:
+		desired = defensive_velocity
 	ship.motion_velocity = PlayerControls.glide_velocity(
 		ship.motion_velocity, desired, ship.player.acceleration, delta
 	)
 	_face(ship.player.global_position, delta)
+
+## Return the visible playfield in world coordinates, inset enough to fit the ship.
+## On small viewports reduce the margin so the safe rectangle remains nonempty.
+func defensive_arena() -> Rect2:
+	var inverse: Transform2D = ship.get_canvas_transform().affine_inverse()
+	var view: Rect2 = get_viewport_rect()
+	var world: Rect2 = Rect2(inverse * view.position, Vector2.ZERO)
+	for corner: Vector2 in [Vector2(view.end.x, view.position.y),
+		Vector2(view.position.x, view.end.y), view.end]:
+		world = world.expand(inverse * corner)
+	var margin: float = minf(DEFENSE_PLAYFIELD_MARGIN, minf(world.size.x, world.size.y) * 0.45)
+	return world.grow(-margin)
+
+
+## Return the Stage 2 desired velocity, seeking only when outside the preferred band.
+## Outside the safe playfield, first steer back inside rather than retreating farther.
+## Retains the authored speed; actual movement still uses the player's glide response.
+func _defensive_velocity() -> Vector2:
+	var arena: Rect2 = defensive_arena()
+	var current: Vector2 = ship.global_position
+	var safe_position: Vector2 = current.clamp(arena.position, arena.end)
+	if not current.is_equal_approx(safe_position):
+		return current.direction_to(safe_position) * ship.speed
+	var player_position: Vector2 = ship.player.global_position
+	var distance: float = current.distance_to(player_position)
+	if distance > DEFENSE_MAX_RANGE:
+		return current.direction_to(player_position) * ship.speed
+	if distance < DEFENSE_MIN_RANGE:
+		var goal: Vector2 = _retreat_goal(arena, current, player_position)
+		return current.direction_to(goal) * ship.speed
+	return Vector2.ZERO
+
+
+## Select a reachable retreat point near the midpoint of the preferred range.
+## If retreating straight away would run into an edge, choose the closest viable
+## lateral route; on a small arena with no viable point, maximize reachable distance.
+func _retreat_goal(arena: Rect2, current: Vector2, player_position: Vector2) -> Vector2:
+	var away: Vector2 = player_position.direction_to(current)
+	if away.is_zero_approx():
+		away = Vector2.RIGHT.rotated(ship.global_rotation)
+	var preferred: float = (DEFENSE_MIN_RANGE + DEFENSE_MAX_RANGE) * 0.5
+	var radial: Vector2 = (player_position + away * preferred).clamp(arena.position, arena.end)
+	if radial.distance_to(player_position) >= DEFENSE_MIN_RANGE:
+		return radial
+	var best: Vector2 = current
+	var best_distance: float = current.distance_to(player_position)
+	var best_travel: float = INF
+	for index: int in 16:
+		var direction: Vector2 = away.rotated(TAU * float(index) / 16.0)
+		var candidate: Vector2 = (player_position + direction * preferred).clamp(
+			arena.position, arena.end
+		)
+		var distance: float = candidate.distance_to(player_position)
+		var travel: float = current.distance_squared_to(candidate)
+		if distance >= DEFENSE_MIN_RANGE:
+			if best_distance < DEFENSE_MIN_RANGE or travel < best_travel:
+				best = candidate
+				best_distance = distance
+				best_travel = travel
+		elif best_distance < DEFENSE_MIN_RANGE and distance > best_distance:
+			best = candidate
+			best_distance = distance
+	# On a view too small for the band, avoid pointlessly trying to force a retreat.
+	return best
+
+
+## Constrain Stage 2 motion (including stun and external impulses) to the safe arena.
+## If damage triggered Stage 2 while already outside, permit inward travel without
+## teleporting, but never allow a step farther out. Discard blocked outward momentum.
+func constrain_defensive_motion(previous: Vector2) -> void:
+	if not enhancing():
+		return
+	var arena: Rect2 = defensive_arena()
+	var low: Vector2 = arena.position.min(previous)
+	var high: Vector2 = arena.end.max(previous)
+	var current: Vector2 = ship.global_position
+	var bounded: Vector2 = current.clamp(low, high)
+	if not is_equal_approx(bounded.x, current.x):
+		ship.motion_velocity.x = 0.0
+		ship.repulsion_velocity.x = 0.0
+	if not is_equal_approx(bounded.y, current.y):
+		ship.motion_velocity.y = 0.0
+		ship.repulsion_velocity.y = 0.0
+	ship.global_position = bounded
+
 
 ## Return the nearest unclaimed, live energy pickup within 1000 world pixels, if any.
 func _nearest_pickup() -> EnergyPickup:

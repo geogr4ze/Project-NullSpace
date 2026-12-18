@@ -38,8 +38,13 @@ a campaign debut and balance are chosen.
   beams, and recovers over 0.25 s after leaving all beams. Dash speed is unaffected.
 - All enemies use the player's live glide acceleration for zero-thrust coasting,
   including stunned movement and the Harvester's stationary attack states.
-- Below 25% hull, the Harvester instead keeps its distance and prioritizes
-  collection. Three cells are consumed to enhance a living, unenhanced
+- Below 25% hull, the Harvester retreats within 350 px, coasts and prioritizes
+  harvesting at 350–500 px, and approaches beyond 500 px. It stays within a
+  64 px inset of the visible playfield (smaller for tiny viewports), choosing
+  lateral retreat routes near edges. Offscreen phase transitions steer back
+  without teleportation. Fresh pulls begin in-range when possible, but committed
+  alignment/collection and full-cell enhancements still complete normally.
+  Three cells are consumed to enhance a living, unenhanced
   non-Harvester ally. Priority is threat value times missing hull fraction;
   ties favor higher threat then maximum HP. If all allies are healthy,
   this picks the strongest. No enhancement stacks.
