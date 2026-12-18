@@ -175,6 +175,8 @@ func _wave_target(collider: Object) -> Node2D:
 		target = target.get_parent() as Node2D
 		if target == null or not target.call("is_tank_shield_active"):
 			return null
+	if target.has_method("is_energy_bubble_active") and not target.is_energy_bubble_active():
+		return null
 	return target if target.has_method("intercept_projectile") else null
 
 
@@ -216,13 +218,16 @@ func _wave_contact_fraction(
 	return high
 
 
-## Return whether a damageable target currently has an active tank shield.
+## Return whether the target has an active tank shield or energy pickup bubble.
 func _wave_shielded(target: Node2D) -> bool:
-	return target.has_method("is_tank_shield_active") and target.call("is_tank_shield_active")
+	return (
+		(target.has_method("is_tank_shield_active") and target.call("is_tank_shield_active"))
+		or (target.has_method("is_energy_bubble_active") and target.call("is_energy_bubble_active"))
+	)
 
 
 ## Sweep each surviving strip over the previous-to-current physics displacement.
-## Process contacts front-to-back along its travel; tank shields remove only intersecting strips.
+## Process contacts front-to-back; active shields remove only intersecting strips.
 func _sweep_wave(current_position: Vector2) -> void:
 	if not wave_live.has(true):
 		if wave_trail.pixels.is_empty():
@@ -259,12 +264,17 @@ func _sweep_wave(current_position: Vector2) -> void:
 			if target.is_queued_for_deletion() or is_queued_for_deletion():
 				continue
 			var shielded: bool = _wave_shielded(target)
-			target.call("intercept_projectile", self)
+			var section_center: Vector2 = previous_position + section.get_center().rotated(
+				global_rotation
+			)
+			var impact: Vector2 = section_center + displacement * float(contact_times.get(target, 1.0))
+			if shielded and target.has_method("shield_blocks_at"):
+				shielded = target.shield_blocks_at(impact)
+			if target.has_method("shield_blocks_at") or target.has_method("is_energy_bubble_active"):
+				target.call("intercept_projectile", self, impact)
+			else:
+				target.call("intercept_projectile", self)
 			if shielded:
-				var section_center: Vector2 = previous_position + section.get_center().rotated(
-					global_rotation
-				)
-				var impact: Vector2 = section_center + displacement * float(contact_times[target])
 				_absorb_wave_section(index, impact)
 				break
 	previous_position = current_position
@@ -289,7 +299,8 @@ func _physics_process(_delta: float) -> void:
 		_sweep_wave(current_position)
 		return
 	if (previous_position.distance_squared_to(current_position) < 0.01
-		or get_tree().get_node_count_in_group("enemy_tanks") == 0):
+		or (get_tree().get_node_count_in_group("enemy_tanks") == 0
+			and get_tree().get_node_count_in_group("energy_bubbles") == 0)):
 		previous_position = current_position
 		return
 	var excluded: Array[RID] = [get_rid()]
@@ -318,7 +329,8 @@ func _physics_process(_delta: float) -> void:
 				excluded.append(hit_area.get_rid())
 				continue
 		if target != null and target.has_method("intercept_projectile") and (
-			target.is_in_group("enemy_tanks")
+			target.is_in_group("enemy_tanks") or (target.has_method("is_energy_bubble_active")
+				and target.is_energy_bubble_active())
 		):
 			target.call("intercept_projectile", self, contact["position"])
 			if is_queued_for_deletion():

@@ -45,11 +45,12 @@ var max_health: int = health
 var max_shield: int = shield
 var healing_amount: int = 1
 var hit_timer: float = 0.0
-enum{BASIC = 0, RAILGUN, EXPLOSIVE}
+enum{BASIC = 0, RAILGUN, EXPLOSIVE, HARVESTER_LASER}
 var rdtype: Dictionary = {
 	BASIC: {"damage": 1, "recov": 10},
 	RAILGUN: {"damage": 25, "recov": 25},
-	EXPLOSIVE: {"damage": 40, "recov": 40}
+	EXPLOSIVE: {"damage": 40, "recov": 40},
+	HARVESTER_LASER: {"damage": 2, "recov": 10}
 }
 
 # Shield Variables

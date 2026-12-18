@@ -12,7 +12,7 @@ var wave: int = 1
 const max_wave: int = 50
 var spawnrate: float = 0.01 # in seconds
 # Enemy types must be declared before the initial value.
-enum {BASIC = 0, SPEED, SUPPORT, TANK, RAILGUN, MINESHIP}
+enum {BASIC = 0, SPEED, SUPPORT, TANK, RAILGUN, MINESHIP, HARVESTER}
 var enemy: int = BASIC
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -56,6 +56,10 @@ var enemies: Dictionary = {
 		"reward": 35,
 		"health": 50,
 		"enemy_skin": "mineship"
+	},
+	HARVESTER: {
+		"id": "harvester", "threat": 10, "enemy_speed": 0.25,
+		"score": 30, "reward": 45, "health": 60, "enemy_skin": "harvester"
 	}
 }
  

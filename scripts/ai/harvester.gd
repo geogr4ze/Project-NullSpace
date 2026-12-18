@@ -1,0 +1,235 @@
+extends Node2D
+
+const EnergyPickup = preload("res://scripts/energy.gd")
+const PlayerControls = preload("res://scripts/combat/player_controls.gd")
+const Visual = preload("res://scripts/visuals/harvester_visual.gd")
+const CAPACITY: int = 3
+const PICKUP_RANGE: float = 500.0
+const PULL_SPEED: float = 105.0
+const CHARGE_SECONDS: float = 1.5
+const LASER_SECONDS: float = 5.0
+const LASER_LENGTH: float = 2200.0
+const LASER_WIDTH: float = 24.0
+const LASER_TICK: float = 0.25
+const RECOIL: float = 120.0
+const RETREAT_RANGE: float = 600.0
+
+enum State { SEEK, PULL, ABSORB, CHARGE, FIRE, ENHANCE }
+var state: State = State.SEEK
+var stored: int = 0
+var elapsed: float = 0.0
+var damage_elapsed: float = 0.0
+var scan_elapsed: float = 0.0
+var pickup: EnergyPickup
+var pickup_origin: Vector2
+var enhanced_ally: Node2D
+var ship: Area2D
+var visual: Node2D
+var beam_shape: RectangleShape2D = RectangleShape2D.new()
+
+## Attach the specialized AI and pixel artwork to an initialized enemy hull.
+func _ready() -> void:
+	ship = get_parent() as Area2D
+	visual = Visual.new()
+	add_child(visual)
+	beam_shape.size = Vector2(LASER_LENGTH, LASER_WIDTH)
+	z_index = 1
+
+## Return true only below a quarter of maximum hull HP.
+func enhancing() -> bool:
+	return float(ship.health) < ship.hpbar.max_value * 0.25
+
+## Advance the state machine with nonnegative physics time. Owns the Harvester's movement,
+## aim, collection and special attacks, but uses the shared external-motion handling.
+func tick(delta: float) -> void:
+	elapsed += delta
+	match state:
+		State.SEEK:
+			_seek(delta)
+		State.PULL:
+			_pull(delta)
+		State.ABSORB:
+			_stop()
+			if elapsed >= 0.2:
+				_enter(State.SEEK)
+		State.CHARGE:
+			_stop()
+			if enhancing():
+				_enter(State.SEEK)
+			else:
+				_face(ship.player.global_position, delta)
+				if elapsed >= CHARGE_SECONDS:
+					stored = 0
+					damage_elapsed = 0.0
+					ship.repulsion_velocity -= Vector2.RIGHT.rotated(ship.rotation) * RECOIL
+					_enter(State.FIRE)
+		State.FIRE:
+			_stop()
+			var active_delta: float = maxf(0.0, minf(delta, LASER_SECONDS - elapsed + delta))
+			damage_elapsed += active_delta
+			while damage_elapsed >= LASER_TICK:
+				damage_elapsed -= LASER_TICK
+				_damage_beam()
+			if elapsed >= LASER_SECONDS:
+				_enter(State.SEEK)
+		State.ENHANCE:
+			_stop()
+			if elapsed >= 0.6:
+				enhanced_ally = null
+				_enter(State.SEEK)
+	ship._apply_external_motion(delta)
+	ship.get_node("Node2D").global_rotation = 0.0
+	visual.update_art(stored, state, elapsed, ship.skin.self_modulate)
+	queue_redraw()
+
+## Change state and reset its local clock; no resource changes are implicit.
+func _enter(next: State) -> void:
+	state = next
+	elapsed = 0.0
+
+## Search periodically for one available pickup; pursue the player only in offensive mode.
+## A full support-mode Harvester spends all three cells on the strongest eligible ally.
+func _seek(delta: float) -> void:
+	if stored == CAPACITY:
+		if not enhancing():
+			_enter(State.CHARGE)
+			_stop()
+			return
+		var ally: Node2D = _strongest_ally()
+		if is_instance_valid(ally):
+			ship.rotation = ship.global_position.angle_to_point(ally.global_position)
+			if ally.apply_harvester_enhancement():
+				enhanced_ally = ally
+				stored = 0
+				_enter(State.ENHANCE)
+				_stop()
+				return
+	else:
+		scan_elapsed -= delta
+		if scan_elapsed <= 0.0:
+			scan_elapsed = 0.15
+			var nearest: EnergyPickup = _nearest_pickup()
+			if is_instance_valid(nearest) and nearest.claim_harvest(ship):
+				pickup = nearest
+				pickup_origin = pickup.global_position
+				_stop()
+				_enter(State.PULL)
+				return
+	var offset: Vector2 = ship.player.global_position - ship.global_position
+	var desired: Vector2 = offset.normalized() * ship.speed
+	if enhancing():
+		desired = -desired if offset.length() < RETREAT_RANGE else Vector2.ZERO
+	ship.motion_velocity = PlayerControls.glide_velocity(
+		ship.motion_velocity, desired, PlayerControls.GLIDE_ACCELERATION, delta
+	)
+	_face(ship.player.global_position, delta)
+
+## Return the nearest unclaimed, live energy pickup within 500 world pixels, if any.
+func _nearest_pickup() -> EnergyPickup:
+	var best: EnergyPickup
+	var distance: float = PICKUP_RANGE * PICKUP_RANGE
+	for node: Node in get_tree().get_nodes_in_group("energy_pickups"):
+		var candidate: EnergyPickup = node as EnergyPickup
+		if candidate == null or not candidate.available():
+			continue
+		var squared: float = ship.global_position.distance_squared_to(candidate.global_position)
+		if squared <= distance:
+			distance = squared
+			best = candidate
+	return best
+
+## Keep the ship stationary and aim at the pickup's original position while pulling it.
+## Shield destruction or another invalidation cancels the pull without granting a cell.
+func _pull(delta: float) -> void:
+	_stop()
+	_face(pickup_origin, delta)
+	if not is_instance_valid(pickup) or pickup.harvester != ship or pickup.dead:
+		pickup = null
+		_enter(State.SEEK)
+		return
+	var mouth: Vector2 = ship.to_global(Vector2(45.0, 0.0))
+	pickup.global_position = pickup.global_position.move_toward(mouth, PULL_SPEED * delta)
+	if pickup.global_position.distance_to(mouth) <= 4.0:
+		if pickup.absorb_harvest(ship):
+			stored = mini(CAPACITY, stored + 1)
+		pickup = null
+		_enter(State.ABSORB)
+
+## Return the strongest living non-Harvester ally, based on registered threat then max HP.
+## Exclude already enhanced allies so multiple Harvesters cannot stack buffs.
+func _strongest_ally() -> Node2D:
+	var best: Node2D
+	var best_strength: float = -1.0
+	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
+		if node == ship or not node.alive or node.is_queued_for_deletion():
+			continue
+		if node.type == Wavecontrol.HARVESTER or node.enhancement_active:
+			continue
+		var strength: float = float(Wavecontrol.enemies[node.type]["threat"]) * 1000.0
+		strength += node.hpbar.max_value
+		if strength > best_strength:
+			best_strength = strength
+			best = node
+	return best
+
+## Clear self-propelled velocity while retaining external knockback and gravity.
+func _stop() -> void:
+	ship.motion_velocity = Vector2.ZERO
+
+## Smoothly rotate the collector toward a world point. Never called during laser firing.
+func _face(target: Vector2, delta: float) -> void:
+	if not target.is_equal_approx(ship.global_position):
+		ship.rotation = lerp_angle(
+			ship.rotation, ship.global_position.angle_to_point(target), 1.0 - exp(-8.0 * delta)
+		)
+
+## Damage the player only where the physical beam rectangle overlaps the player's actual hull.
+## Uses the ordinary shield/hull damage logic; no damage outside the visible beam.
+func _damage_beam() -> void:
+	var query: PhysicsShapeQueryParameters2D = PhysicsShapeQueryParameters2D.new()
+	query.shape = beam_shape
+	query.transform = Transform2D(ship.global_rotation,
+		ship.to_global(Vector2(45.0 + LASER_LENGTH * 0.5, 0.0)))
+	query.collision_mask = 1
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+	for contact: Dictionary in get_world_2d().direct_space_state.intersect_shape(query, 8):
+		if contact["collider"] == ship.player:
+			ship.player.damage_taken(ship.player.HARVESTER_LASER)
+			break
+
+## Cancel incomplete collection or attacks on stun, death or scene removal.
+## Keep already collected cells; a committed laser has already spent them.
+func interrupt() -> void:
+	if is_instance_valid(pickup) and pickup.harvester == ship:
+		pickup.release_harvest()
+	pickup = null
+	enhanced_ally = null
+	_enter(State.SEEK)
+	if is_instance_valid(visual):
+		visual.update_art(stored, state, 0.0, Color.WHITE)
+	queue_redraw()
+
+## Free a claimed pickup even if a sandbox clear removes the Harvester directly.
+func _exit_tree() -> void:
+	if is_instance_valid(pickup) and pickup.harvester == ship:
+		pickup.release_harvest()
+
+## Draw the active collection/transfer tether, warning or laser matching LASER_WIDTH.
+func _draw() -> void:
+	if state == State.PULL and is_instance_valid(pickup):
+		draw_line(Vector2(45.0, 0.0), to_local(pickup.global_position),
+			Color(0.60, 0.25, 0.94, 0.85), 2.0)
+	elif state == State.ENHANCE and is_instance_valid(enhanced_ally):
+		var end: Vector2 = to_local(enhanced_ally.global_position)
+		var alpha: float = clampf(1.0 - elapsed / 0.6, 0.0, 1.0)
+		draw_line(Vector2(45.0, 0.0), end, Color(0.8, 0.48, 1.0, alpha), 3.0)
+	elif state == State.CHARGE:
+		draw_dashed_line(Vector2(45.0, 0.0), Vector2(45.0 + LASER_LENGTH, 0.0),
+			Color(0.75, 0.48, 1.0, 0.55), 2.0, 18.0)
+	elif state == State.FIRE:
+		var start: Vector2 = Vector2(45.0, 0.0)
+		var finish: Vector2 = start + Vector2(LASER_LENGTH, 0.0)
+		draw_line(start, finish, Color(0.44, 0.12, 0.91, 0.45), LASER_WIDTH)
+		draw_line(start, finish, Color(0.79, 0.52, 1.0, 0.90), LASER_WIDTH * 0.62)
+		draw_line(start, finish, Color(0.94, 0.86, 1.0), 5.0)
