@@ -146,6 +146,11 @@ automatically on return.
   cooldown or recoil cost. Reaching capacity exactly triggers lockout.
 - Tank, railgun and mine ships receive 45% of the normal displacement;
   railguns entering the arena are unaffected until they arrive.
+- Deployed, armed mines inside the 200 px field are attracted as rigid bodies.
+  Velocity-feedback force (6/s response, up to 340 px/s target speed) accelerates them
+  smoothly and brakes near the center. The mine's original contact/projectile
+  detonation conditions, HP, and ordinary momentum remain intact. Detonated
+  mines and the launch/collapse visual phases receive no attraction.
 - The field is independent of weapon selection once deployed.
 - Charge affects placement, not attraction strength, radius or duration.
 - Shield retracts during gravity charge and cannot reactivate through idle

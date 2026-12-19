@@ -88,7 +88,7 @@ func _advance_flight(delta: float) -> void:
 	else:
 		visual.show_flight(time_fraction, initial_animation_time + flight_elapsed, charge)
 
-## Decrement the active timer and pull eligible enemies without modifying health.
+## Decrement the active timer and pull eligible enemies and armed mines without damage.
 ## Upon expiration disable attraction immediately and start the visual implosion.
 func _advance_field(delta: float) -> void:
 	remaining = maxf(0.0, remaining - delta)
@@ -98,12 +98,13 @@ func _advance_field(delta: float) -> void:
 		collapsing = true
 		visual.show_collapse(0.0, elapsed, Ability.ANCHOR_RADIUS)
 		return
-	for enemy: Node in get_tree().get_nodes_in_group("enemy_ai"):
-		if enemy is Node2D and enemy.has_method("apply_gravity_pull"):
-			if global_position.distance_squared_to(enemy.global_position) <= (
-				Ability.ANCHOR_RADIUS * Ability.ANCHOR_RADIUS
-			):
-				enemy.call("apply_gravity_pull", global_position, Ability.ANCHOR_PULL_SPEED)
+	for group: StringName in [&"enemy_ai", &"armed_mines"]:
+		for target: Node in get_tree().get_nodes_in_group(group):
+			if target is Node2D and target.has_method("apply_gravity_pull"):
+				if global_position.distance_squared_to(target.global_position) <= (
+					Ability.ANCHOR_RADIUS * Ability.ANCHOR_RADIUS
+				):
+					target.call("apply_gravity_pull", global_position, Ability.ANCHOR_PULL_SPEED)
 	visual.show_field(elapsed, Ability.ANCHOR_RADIUS)
 
 ## Collapse the remaining rings and ball into a fading point and then free the anchor.

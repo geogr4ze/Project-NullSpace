@@ -68,6 +68,27 @@ godot --headless --path . res://tests/test_runner.tscn -- res://tests/railgunner
 
 Manually check the effect during actual shots and at different display frame rates.
 
+## Mine void explosions
+
+- Armed mines keep their original 10 HP, glow, collision, contact detonation,
+  and projectile damage response. Only armed mines are pulled by a deployed
+  gravity well; detonated mines do not receive gravity-well force.
+- The existing 304.56 px blast radius is marked by a stepped violet danger rim.
+  A brief 0.22-second flash and outward shock ring precede a dark singularity,
+  spinning fractured purple rings, and inward square particles. These use the
+  enemy palette without filling the entire blast with opaque artwork.
+- The collision stays full-sized for 1 second, contracts linearly for 0.97 s,
+  then disables. One tween drives the collision and visual radius together.
+  The remaining ember fades over 0.4 s before the mine is freed. The original
+  one-hit limit, damage, body momentum, and total lifetime are unchanged.
+- The integration test checks real rigid-body movement during the field,
+  exclusion of outside/detonated mines, actual player hits, and matching
+  collision and visual radius through the original timing.
+
+```sh
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/mine_effects_test.gd
+```
+
 ## Automated geometry tests
 
 Run in Godot from the repository root:
