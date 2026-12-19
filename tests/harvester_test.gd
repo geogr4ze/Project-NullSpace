@@ -17,7 +17,10 @@ func _run() -> void:
 	var arena: Node2D = load("res://scenes/combat_sandbox.tscn").instantiate()
 	add_child(arena)
 	var player: Node2D = arena.get_node("Player")
-	var center: Vector2 = player.global_position
+	player.set_physics_process(false)
+	# The inherited player scene starts outside the viewport before its entry animation.
+	var center: Vector2 = arena.get_node("PlayerStartPos").global_position
+	player.global_position = center
 	var collector: EnemyShip = arena.spawn_enemy(
 		Wavecontrol.HARVESTER, -1, -1, center + Vector2(180, 100)
 	)
@@ -26,6 +29,8 @@ func _run() -> void:
 	_check(is_instance_valid(ai), "Harvester has its specialist AI")
 	_check(collector.health == 90 and is_equal_approx(collector.speed, 23.0),
 		"Harvester has the revised fixed speed and hull health")
+	await _verify_screen_entry(arena, ai.defensive_arena())
+	await _verify_multiple_collectors(arena, player, ai.defensive_arena())
 	var outside: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(1001, 0))
 	_check(ai._nearest_pickup() == null, "Pickups outside 1000 px are ignored")
 	var inside: RigidBody2D = _energy_at(arena, collector.global_position + Vector2(999, 0))
@@ -221,6 +226,95 @@ func _run() -> void:
 	await get_tree().process_frame
 	print("Harvester tests: ", failures, " failures")
 	get_tree().quit(0 if failures == 0 else 1)
+
+## Exercise right-edge campaign entry with a nearby pickup and a full energy store.
+## A ship must reach the safe visible rectangle before reserving or charging; displaced
+## uncommitted charges must keep their cells. Uses a paused, real Harvester hull.
+func _verify_screen_entry(arena: Node2D, bounds: Rect2) -> void:
+	var edge: Vector2 = Vector2(bounds.end.x, bounds.get_center().y)
+	var entrance: Vector2 = edge + Vector2(140.0, 0.0)
+	var entrant: EnemyShip = arena.spawn_enemy(Wavecontrol.HARVESTER, -1, -1, entrance)
+	entrant.set_physics_process(false)
+	var ai: Node2D = entrant.harvester
+	entrant.rotation = PI
+	var candidate: RigidBody2D = _energy_at(arena, edge - Vector2(100.0, 0.0))
+	_advance_defensive_time(ai, 1.0)
+	_check(ai.state == AI.State.SEEK and ai.pickup == null and candidate.available()
+		and entrant.global_position.x < entrance.x and entrant.global_position.x > bounds.end.x
+		and entrance.distance_to(entrant.global_position) <= entrant.speed,
+		"Offscreen Harvester glides inward rather than capturing nearby energy")
+	ai.stored = AI.CAPACITY
+	ai.tick(0.1)
+	_check(ai.state == AI.State.SEEK and ai.stored == AI.CAPACITY,
+		"Even a loaded Harvester cannot start charging before screen entry")
+	for step: int in 600:
+		if bounds.grow(0.01).has_point(entrant.global_position):
+			break
+		ai.tick(1.0 / 60.0)
+	_check(bounds.grow(0.01).has_point(entrant.global_position)
+		and ai.state == AI.State.SEEK, "Harvester completes entry before starting an attack")
+	ai.tick(0.05)
+	_check(ai.state == AI.State.CHARGE, "Visible loaded Harvester resumes normal charging")
+	entrant.global_position = entrance
+	ai.tick(0.1)
+	_check(ai.state == AI.State.SEEK and ai.stored == AI.CAPACITY,
+		"An offscreen uncommitted charge is abandoned without consuming cells")
+	ai.stored = 0
+	entrant.global_position = edge - Vector2(25.0, 0.0)
+	entrant.rotation = PI
+	entrant.motion_velocity = Vector2.ZERO
+	ai.scan_elapsed = 0.0
+	ai.tick(0.15)
+	_finish_alignment(ai)
+	_check(ai.state == AI.State.PULL and candidate.harvester == entrant,
+		"Entry restriction does not prevent normal collection when visible")
+	ai.interrupt()
+	candidate.queue_free()
+	entrant.queue_free()
+	await get_tree().process_frame
+
+
+## Verify a late-wave trio can reserve separate cells without duplication and that
+## breaking one bubble neither releases the other claims nor disables the other ships.
+## The player can recover the released pickup, and uninterrupted pulls consume one each.
+func _verify_multiple_collectors(arena: Node2D, player: Node2D, bounds: Rect2) -> void:
+	var ships: Array[EnemyShip] = []
+	var cells: Array[RigidBody2D] = []
+	for index: int in 3:
+		var location: Vector2 = bounds.get_center() + Vector2((index - 1) * 300.0, -180.0)
+		var ship: EnemyShip = arena.spawn_enemy(Wavecontrol.HARVESTER, -1, -1, location)
+		ship.set_physics_process(false)
+		ship.rotation = 0.0
+		ships.append(ship)
+		cells.append(_energy_at(arena, location + Vector2(80.0, 0.0)))
+	for index: int in 3:
+		var ai: Node2D = ships[index].harvester
+		ai.tick(0.15)
+		_finish_alignment(ai)
+		_check(ai.state == AI.State.PULL and cells[index].harvester == ships[index],
+			"Each of three Harvesters owns a distinct pickup")
+	_check(not cells[0].claim_harvest(ships[1]), "An owned pickup cannot be duplicated")
+	cells[0].release_harvest(true)
+	_check(ships[0].harvester.harvest_cooldown == AI.HARVEST_COOLDOWN
+		and cells[0].available(), "Breaking one bubble releases its cell and locks only its owner")
+	var previous_energy: int = player.energy
+	cells[0]._on_pickup_area_body_entered(player)
+	_check(cells[0].dead and player.energy > previous_energy,
+		"The player can reclaim energy despite multiple active Harvesters")
+	for index: int in range(1, 3):
+		var ai: Node2D = ships[index].harvester
+		_check(ai.harvest_cooldown == 0.0 and cells[index].harvester == ships[index],
+			"Other collectors retain independent claims and cooldowns")
+		ai.tick(2.0)
+		_check(cells[index].dead and ai.stored == 1,
+			"Each uninterrupted collector consumes exactly one distinct cell")
+	for ship: EnemyShip in ships:
+		ship.queue_free()
+	for cell: RigidBody2D in cells:
+		if is_instance_valid(cell) and not cell.is_queued_for_deletion():
+			cell.queue_free()
+	await get_tree().process_frame
+
 
 ## Advance only the alignment stage until it finishes; requires a stationary test scene.
 func _finish_alignment(ai: Node2D) -> void:

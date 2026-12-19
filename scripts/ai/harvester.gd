@@ -56,6 +56,10 @@ func enhancing() -> bool:
 func tick(delta: float) -> void:
 	advance_harvest_cooldown(delta)
 	elapsed += delta
+	if _steer_into_playfield(delta):
+		ship._apply_external_motion(delta)
+		_refresh_art()
+		return
 	var firing_delta: float = -1.0
 	match state:
 		State.SEEK:
@@ -100,9 +104,40 @@ func tick(delta: float) -> void:
 		_update_beam_contact(contact_delta)
 		if elapsed >= LASER_SECONDS:
 			_enter(State.SEEK)
+	_refresh_art()
+
+
+## Update hull-relative artwork and keep the HP indicator upright after movement.
+func _refresh_art() -> void:
 	ship.get_node("Node2D").global_rotation = 0.0
 	visual.update_art(stored, state, elapsed, ship.skin.self_modulate)
 	queue_redraw()
+
+
+## Steer a seeking, aligning or charging ship into the visible, inset playfield.
+## Return true when repositioning takes priority over starting an attack or capture.
+## An unclaimed alignment or charge is abandoned without spending cells; an already
+## committed pull or firing beam is allowed to finish if displaced after entry.
+func _steer_into_playfield(delta: float) -> bool:
+	if state not in [State.SEEK, State.ALIGN, State.CHARGE]:
+		return false
+	var arena: Rect2 = defensive_arena()
+	var current: Vector2 = ship.global_position
+	var inward: Vector2 = current.clamp(arena.position, arena.end)
+	if current.is_equal_approx(inward):
+		return false
+	if state != State.SEEK:
+		pickup = null
+		scan_elapsed = 0.0
+		_enter(State.SEEK)
+	# Walk in at the normal speed and glide response; never snap to the screen edge.
+	var desired: Vector2 = current.direction_to(inward) * ship.speed
+	ship.motion_velocity = PlayerControls.glide_velocity(
+		ship.motion_velocity, desired, ship.player.acceleration, delta
+	)
+	_face(inward, delta)
+	return true
+
 
 ## Advance the collection lockout in active physics time, including time spent stunned.
 func advance_harvest_cooldown(delta: float) -> void:
@@ -181,6 +216,7 @@ func _seek(delta: float) -> void:
 	_face(ship.player.global_position, delta)
 
 ## Return the visible playfield in world coordinates, inset enough to fit the ship.
+## Used for both entry and Stage 2 bounds.
 ## On small viewports reduce the margin so the safe rectangle remains nonempty.
 func defensive_arena() -> Rect2:
 	var inverse: Transform2D = ship.get_canvas_transform().affine_inverse()

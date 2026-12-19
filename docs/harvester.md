@@ -1,15 +1,21 @@
-# Harvester — sandbox introduction
+# Harvester — campaign introduction
 
 The Harvester uses the approved narrow Relay silhouette, triangular storage cells,
 and two short forward collector prongs. Its hard-edged pixel sprite is authored
 in code to allow each cell and prong to animate independently. It is registered
-in the Combat Sandbox enemy selector; the 50 campaign rosters are unchanged until
-a campaign debut and balance are chosen.
+in the Combat Sandbox enemy selector and appears in the campaign from wave 30.
+Later waves contain up to three Harvesters; each replaces 10 threat points of
+ordinary ships without altering the existing difficulty curve or reinforcement cap.
+See [wave_campaign.md](wave_campaign.md) for exact rosters.
 
 ## Initial tuning
 
 - Hull: 90 HP; fixed speed: 23 px/s.
 - Score: 30; credits: 45; threat budget: 10.
+- Screen entry: steer into a 64 px inset of the visible playfield at the normal
+  movement speed before beginning a capture, laser charge or enhancement.
+  If displaced outside during uncommitted alignment or charging, return to seeking
+  without consuming cells. Committed pulls and active beams finish normally.
 - Harvesting radius: 1,000 px. The Harvester tracks one unreserved live pickup while
   coasting and turning. The player and other Harvesters can still claim it until
   alignment; moving out of range or losing it cancels the attempt. Within three
@@ -101,4 +107,8 @@ pre-claim alignment and race handling, threat-weighted enhancement selection, fu
 unbreakable shield geometry and counterplay, particle lifecycle, nonstacking expiry
 and actual three-shot railgun/five-mine bursts. The laser visual suite also checks
 the shared blue particle overlay and unchanged projectile collision.
-Use the Combat Sandbox to tune the Harvester before introducing it to a wave.
+Screen-entry tests exercise a nearby unclaimed pickup and a loaded ship at the
+right-edge entry, and three concurrent claims verify independence and recovery.
+Campaign integration checks the exact Harvester roster, actual ship creation,
+wave completion and final victory. Use the Combat Sandbox and live campaign
+playtests to tune the resource-denial balance.
