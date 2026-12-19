@@ -75,18 +75,32 @@ Manually check the effect during actual shots and at different display frame rat
   gravity well; detonated mines do not receive gravity-well force.
 - The existing 304.56 px blast radius is marked by a stepped violet danger rim.
   A brief 0.22-second flash and outward shock ring precede a dark singularity,
-  spinning fractured purple rings, and inward square particles. These use the
-  enemy palette without filling the entire blast with opaque artwork.
+  spinning fractured purple rings, and inward square particles. The shared
+  screen-space lens bends the rendered battlefield radially and tangentially,
+  with stepped displacement and restrained channel separation. Lens strength
+  increases during collapse while its affected area tracks the shrinking radius.
+  The danger outline and cursor preview draw above the lens for readability.
+- The shared world pass selects at most eight large/nearby active lenses; all
+  additional explosions still draw their original hazard art. It shades only the
+  union of selected bounds when there is no shake and is hidden when inactive.
+  Overlapping displacement is capped. Detonation applies up to 10 px of
+  visual-only shake for 0.24 s, falling off within 600 px of the player.
+  Only the strongest shake applies. The HUD and physical canvas transform,
+  input positions, ship movement and collision remain unchanged.
 - The collision stays full-sized for 1 second, contracts linearly for 0.97 s,
   then disables. One tween drives the collision and visual radius together.
   The remaining ember fades over 0.4 s before the mine is freed. The original
   one-hit limit, damage, body momentum, and total lifetime are unchanged.
 - The integration test checks real rigid-body movement during the field,
   exclusion of outside/detonated mines, actual player hits, and matching
-  collision and visual radius through the original timing.
+  collision and visual radius through the original timing. The void lens test
+  checks the single shared pass, screen-radius data, proximity/age shake,
+  HUD and input isolation, overlapping lens cap, and cleanup. Review the actual
+  screen-warp appearance and performance in a rendered gameplay session.
 
 ```sh
 godot --headless --path . res://tests/test_runner.tscn -- res://tests/mine_effects_test.gd
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/void_lens_test.gd
 ```
 
 ## Automated geometry tests

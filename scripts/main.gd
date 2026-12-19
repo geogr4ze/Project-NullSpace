@@ -4,6 +4,7 @@ const PlayerShipScript = preload("res://scripts/player.gd")
 const EnemyShipScript = preload("res://scripts/enemy.gd")
 const PlayerProjectileScript = preload("res://scripts/bullet.gd")
 const GameHUDScript = preload("res://scripts/ui.gd")
+const VoidBattlefieldEffect = preload("res://scripts/visuals/void_battlefield_effect.gd")
 
 var enemy_scene: PackedScene = preload("res://scenes/enemy.tscn")
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn") 
@@ -19,10 +20,14 @@ const GameOverOverlay = preload("res://scripts/game_over_overlay.gd")
 @onready var muzzle: Marker2D = $Player/Muzzle
 @onready var enemy_spawn_location: PathFollow2D = $%EnemySpawnLocation
 
-## Initialize player and HUD, load weapon speed and connect gameplay signals.
+## Initialize player, HUD and visual-only battlefield effects, then connect gameplay signals.
 func _ready():
 	bullet_speed = Modecontrol.modes[Modecontrol.mode]["bullet_speed"]
 	ship.start($PlayerStartPos.position)
+	var void_effect: VoidBattlefieldEffect = VoidBattlefieldEffect.new()
+	void_effect.name = "VoidBattlefieldEffect"
+	void_effect.player = ship
+	add_child(void_effect)
 	hud.update_energy(ship.energy)
 	Signalbus.new_enemy.connect(spawn_enemy)
 	Signalbus.energy.connect(_on_energy)

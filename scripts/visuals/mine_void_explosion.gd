@@ -16,6 +16,20 @@ var fade_fraction: float = 0.0
 var fading: bool = false
 
 
+## Register the readable danger rim above the world lens pass but below screen-space UI.
+func _ready() -> void:
+	z_as_relative = false
+	z_index = 101
+	add_to_group("void_explosion_visual")
+
+
+## Visually counter the screen-sampling offset so the unwarped rim follows the shaken world.
+## Only this cosmetic child moves; its mine and collider retain the original position.
+func set_render_shake(world_offset: Vector2) -> void:
+	global_position = get_parent().global_position - world_offset
+	global_rotation = 0.0
+
+
 ## Display the active blast at its current collider radius (local pixels).
 ## Radius and elapsed time are nonnegative; redraw is cosmetic and world-aligned.
 func show_blast(radius: float, seconds: float) -> void:
@@ -96,16 +110,20 @@ func _draw() -> void:
 	Pixels.draw_disk(self, Vector2.ZERO, rim, GRID, Color.TRANSPARENT, Color(VIOLET, 0.48))
 	var shock: float = clampf(elapsed / SHOCK_SECONDS, 0.0, 1.0)
 	var pulse: float = 1.0 - shock
-	var core: float = grid_radius(blast_radius * 0.24)
+	var collapse: float = smoothstep(1.0, 1.97, elapsed)
+	var core: float = grid_radius(blast_radius * lerpf(0.29, 0.38, collapse))
 	if core >= GRID:
 		var core_color: Color = VOID_CORE.lerp(FLASH, pulse * pulse * 0.8)
 		Pixels.draw_disk(self, Vector2.ZERO, core, GRID, Color(core_color, 0.9),
 			Color(VOID_EDGE.lerp(LAVENDER, 0.45 + pulse * 0.5), 0.9))
-	_fractured_ring(blast_radius * 0.78, 0.62, elapsed * 1.4, blast_radius * 0.025)
-	_fractured_ring(blast_radius * 0.43, 0.67, -elapsed * 2.1, blast_radius * 0.035)
+	# Spin increases through collapse, implying space is falling into the singularity.
+	var spin: float = elapsed + collapse * collapse * 0.7
+	_fractured_ring(blast_radius * 0.78, 0.67, spin * 1.7, blast_radius * 0.025)
+	_fractured_ring(blast_radius * 0.47, 0.79, -spin * 2.6, blast_radius * 0.035)
 	_draw_spiral(blast_radius)
 	if pulse > 0.0:
-		var wave_radius: float = grid_radius(blast_radius * lerpf(0.25, 1.0, shock))
+		var wave_radius: float = grid_radius(blast_radius * lerpf(0.12, 1.0, shock))
 		if wave_radius >= GRID:
 			Pixels.draw_disk(self, Vector2.ZERO, wave_radius, GRID, Color.TRANSPARENT,
-				Color(FLASH, pulse * 0.9))
+				Color(FLASH, pulse * 0.95))
+			_fractured_ring(wave_radius * 0.88, pulse * 0.93, elapsed * 3.0, GRID)

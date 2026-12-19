@@ -55,7 +55,8 @@ func _ready() -> void:
 	top_level = true
 	global_position = Vector2.ZERO
 	global_rotation = 0.0
-	z_index = 10
+	# Keep the cursor preview readable above battlefield postprocessing and mine art.
+	z_index = 102
 
 ## Update the charge ring and destination preview in world coordinates.
 ## radius zero denotes a dash; a positive radius previews the gravity field.
