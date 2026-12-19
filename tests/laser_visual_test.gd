@@ -1,5 +1,6 @@
 extends Node
 # Run: godot --headless --path . res://tests/test_runner.tscn -- res://tests/laser_visual_test.gd
+const BeamParticles = preload("res://scripts/visuals/beam_pixel_particles.gd")
 var failures: int = 0
 
 ## Defer laser visual checks until scene-tree initialization completes.
@@ -40,6 +41,24 @@ func _run() -> void:
 			_check(core.default_color.b > core.default_color.r and
 				core.default_color.a >= 0.99,
 				"Laser core stays solid and legible")
+			var particles: Node2D = beam.get_node_or_null("BeamPixels") as Node2D
+			_check(particles != null and particles.get_script() == BeamParticles,
+				"Blue laser uses the shared streaming pixel effect")
+			if particles != null:
+				_check(particles.beam_width == band.width
+					and particles.beam_length == 2200.0
+					and is_equal_approx(particles.rotation, -PI * 0.5),
+					"Pixel overlay matches authored beam axis, length and width")
+			_check(BeamParticles.BLUE_LIGHT.b > BeamParticles.BLUE_LIGHT.g
+				and BeamParticles.BLUE_CORE.b > BeamParticles.BLUE_CORE.g,
+				"Particles match the player's blue palette")
+			for index: int in 150:
+				var rect: Rect2 = BeamParticles.particle_rect(index, 2200.0, 24.0, 0.123)
+				_check(Rect2(0, -12, 2200, 24).encloses(rect),
+					"Streaming pixels stay inside existing beam bounds")
+			_check(BeamParticles.particle_rect(3, 2200.0, 24.0, 0.0)
+				!= BeamParticles.particle_rect(3, 2200.0, 24.0, 0.2),
+				"Particles move over time along the beam")
 		player.free()
 
 	var bullet_scene: PackedScene = load("res://scenes/bullet.tscn") as PackedScene

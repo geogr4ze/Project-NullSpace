@@ -107,17 +107,22 @@ func sweep(start: Vector2, finish: Vector2, facing: float) -> void:
 		query.collision_mask = ENEMY_MASK
 		query.collide_with_areas = true
 		query.collide_with_bodies = false
-		for contact: Dictionary in space.intersect_shape(query, max_hits):
+		var contacts: Array[Dictionary] = space.intersect_shape(query, max_hits)
+		# Resolve shield contacts before hulls so a single strike cannot bypass the arc.
+		for contact: Dictionary in contacts:
+			var sensor: Node = contact.get("collider") as Node
+			if is_instance_valid(sensor) and sensor.name == "TankShield":
+				var tank: Node = sensor.get_parent()
+				if tank != null and tank.call("is_tank_shield_active"):
+					_register_strike(tank, true)
+		for contact: Dictionary in contacts:
 			var target: Node = contact.get("collider") as Node
-			if is_instance_valid(target) and target.name == "TankShield":
-				target = target.get_parent()
-				if target == null or not target.call("is_tank_shield_active"):
-					continue
-			_register_strike(target)
+			if is_instance_valid(target) and target.name != "TankShield":
+				_register_strike(target)
 
 ## Register a live enemy at most once during the current dash, including a shield-blocked hit.
-## Delegate health, tank shielding and reward handling to the enemy's existing combat logic.
-func _register_strike(target: Node) -> void:
+## Delegate damage to the enemy; shield_contact indicates a real shield sensor intersection.
+func _register_strike(target: Node, shield_contact: bool = false) -> void:
 	if not is_instance_valid(target) or not target.is_in_group("enemy_ai"):
 		return
 	if not target.has_method("receive_dash_blade_hit"):
@@ -126,7 +131,7 @@ func _register_strike(target: Node) -> void:
 	if hit_targets.has(target_id):
 		return
 	hit_targets[target_id] = true
-	target.call("receive_dash_blade_hit", DAMAGE)
+	target.call("receive_dash_blade_hit", DAMAGE, shield_contact)
 
 ## Return one discrete palette tone from the inner blade root toward its outer cutting edge.
 ## Column must be in [0, column_count); count must be positive. A one-cell tip uses bright blue.

@@ -419,6 +419,14 @@ func _test_gliding(main: Node2D, player: Player) -> void:
 	coasting._physics_process(0.1)
 	_check(coasting.motion_velocity.is_equal_approx(Vector2(17, 0)),
 		"A real enemy with zero desired thrust preserves decaying momentum")
+	var original_acceleration: float = player.acceleration
+	player.acceleration = 0.8
+	coasting.motion_velocity = Vector2(100, 0)
+	coasting.apply_stun(3.0)
+	coasting._physics_process(0.1)
+	_check(coasting.motion_velocity.is_equal_approx(Vector2(92, 0)),
+		"Enemy stun coasting follows the actual player acceleration, including tuning changes")
+	player.acceleration = original_acceleration
 	coasting.free()
 	var drifting: Vector2 = Controls.glide_velocity(Vector2(100, 0), Vector2.ZERO, 1.5, 0.1)
 	_check(drifting.is_equal_approx(Vector2(85, 0)),

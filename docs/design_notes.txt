@@ -18,7 +18,7 @@ Shop colours
 Icon colours
 
 Summarized Wave info (50-wave campaign):
-B - Basic, S - Speed, SU - Support, T - Tank, R - Railgun, M - Mineship
+B - Basic, S - Speed, SU - Support, T - Tank, R - Railgun, M - Mineship, H - Harvester
 Source: data/waves/waves.json. Full design and spawn settings: docs/wave_campaign.md.
 
 Wave  1: B10 | Threat 10 | Max alive 10
@@ -50,24 +50,24 @@ Wave 26: B20 S24 SU4 T3 R2 M2 | Threat 135 | Max alive 32
 Wave 27: B22 S28 SU4 T4 R1 M2 | Threat 143 | Max alive 33
 Wave 28: B21 S26 SU5 T4 R2 M2 | Threat 151 | Max alive 33
 Wave 29: B17 S30 SU4 T4 R3 M2 | Threat 160 | Max alive 33
-Wave 30: B19 S30 SU5 T5 R2 M3 | Threat 170 | Max alive 34
+Wave 30: B15 S27 SU5 T5 R2 M3 H1 | Threat 170 | Max alive 34
 Wave 31: B19 S32 SU6 T4 R3 M3 | Threat 180 | Max alive 34
-Wave 32: B22 S36 SU5 T5 R2 M4 | Threat 191 | Max alive 34
+Wave 32: B18 S33 SU5 T5 R2 M4 H1 | Threat 191 | Max alive 34
 Wave 33: B23 S32 SU7 T6 R3 M3 | Threat 202 | Max alive 34
-Wave 34: B18 S37 SU7 T5 R4 M4 | Threat 215 | Max alive 35
-Wave 35: B21 S38 SU6 T7 R3 M5 | Threat 227 | Max alive 35
-Wave 36: B20 S40 SU8 T7 R4 M4 | Threat 241 | Max alive 35
-Wave 37: B23 S45 SU7 T7 R4 M5 | Threat 256 | Max alive 36
-Wave 38: B26 S42 SU9 T8 R5 M4 | Threat 271 | Max alive 36
-Wave 39: B24 S48 SU8 T9 R4 M6 | Threat 287 | Max alive 36
-Wave 40: B27 S50 SU10 T8 R5 M6 | Threat 304 | Max alive 37
-Wave 41: B27 S51 SU10 T10 R6 M5 | Threat 323 | Max alive 37
-Wave 42: B35 S57 SU9 T10 R5 M7 | Threat 342 | Max alive 37
-Wave 43: B32 S55 SU12 T11 R6 M7 | Threat 363 | Max alive 37
-Wave 44: B37 S60 SU11 T12 R7 M6 | Threat 384 | Max alive 38
-Wave 45: B39 S62 SU14 T11 R7 M8 | Threat 407 | Max alive 38
-Wave 46: B37 S64 SU13 T14 R7 M9 | Threat 432 | Max alive 38
-Wave 47: B38 S70 SU14 T14 R8 M9 | Threat 458 | Max alive 39
-Wave 48: B37 S72 SU16 T15 R9 M9 | Threat 485 | Max alive 39
-Wave 49: B39 S76 SU16 T16 R9 M11 | Threat 514 | Max alive 39
-Wave 50: B32 S80 SU18 T17 R10 M12 | Threat 545 | Max alive 40
+Wave 34: B14 S34 SU7 T5 R4 M4 H1 | Threat 215 | Max alive 35
+Wave 35: B17 S35 SU6 T7 R3 M5 H1 | Threat 227 | Max alive 35
+Wave 36: B12 S34 SU8 T7 R4 M4 H2 | Threat 241 | Max alive 35
+Wave 37: B19 S42 SU7 T7 R4 M5 H1 | Threat 256 | Max alive 36
+Wave 38: B18 S36 SU9 T8 R5 M4 H2 | Threat 271 | Max alive 36
+Wave 39: B16 S42 SU8 T9 R4 M6 H2 | Threat 287 | Max alive 36
+Wave 40: B19 S44 SU10 T8 R5 M6 H2 | Threat 304 | Max alive 37
+Wave 41: B23 S48 SU10 T10 R6 M5 H1 | Threat 323 | Max alive 37
+Wave 42: B27 S51 SU9 T10 R5 M7 H2 | Threat 342 | Max alive 37
+Wave 43: B20 S46 SU12 T11 R6 M7 H3 | Threat 363 | Max alive 37
+Wave 44: B29 S54 SU11 T12 R7 M6 H2 | Threat 384 | Max alive 38
+Wave 45: B31 S56 SU14 T11 R7 M8 H2 | Threat 407 | Max alive 38
+Wave 46: B25 S55 SU13 T14 R7 M9 H3 | Threat 432 | Max alive 38
+Wave 47: B30 S64 SU14 T14 R8 M9 H2 | Threat 458 | Max alive 39
+Wave 48: B25 S63 SU16 T15 R9 M9 H3 | Threat 485 | Max alive 39
+Wave 49: B31 S70 SU16 T16 R9 M11 H2 | Threat 514 | Max alive 39
+Wave 50: B20 S71 SU18 T17 R10 M12 H3 | Threat 545 | Max alive 40
