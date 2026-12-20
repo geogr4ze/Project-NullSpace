@@ -9,23 +9,27 @@ const TEXT := Color("#e9edf3")
 const GOLD := Color("#e2bc67")
 const MUTED := Color("#aeb8c5")
 const ANIMATION_SECONDS: float = 0.20
+const MIN_PANEL_SIZE := Vector2(860.0, 490.0)
+const COMPACT_WIDTH: float = 1100.0
 
 var closing: bool = false
 var canvas: CanvasLayer
 var overlay: Control
+var layout_frame: Control
 var panel: PanelContainer
 var balance_label: Label
 var exit_button: Button
-var tab_row: HFlowContainer
+var tab_row: GridContainer
 var compact_rows: bool = false
 var items: VBoxContainer
 var scroll: ScrollContainer
 var active_tab: String = "Ship"
 var tab_buttons: Dictionary = {}
 var upgrade_buttons: Dictionary = {}
+var displayed_levels: Dictionary = {}
 var transition: Tween
 
-## Create the opaque screen-space shop over the paused arena, with no gameplay scene replacement.
+## Create the opaque screen-space shop over the live arena without changing gameplay pause state.
 func _ready() -> void:
 	canvas = CanvasLayer.new()
 	canvas.layer = 20
@@ -34,17 +38,22 @@ func _ready() -> void:
 	canvas.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	# A transparent input blocker leaves the frozen arena visible around the solid panel.
+	# Scale the independent layout frame to fit short or narrow viewports.
+	# The panel's own transform remains reserved for the hologram animation.
+	layout_frame = Control.new()
+	layout_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(layout_frame)
 	panel = PanelContainer.new()
 	panel.clip_contents = true
 	panel.theme = _shop_theme()
-	overlay.add_child(panel)
+	layout_frame.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
-	var header: HFlowContainer = HFlowContainer.new()
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
 	var title: Label = _label("SHIP SYSTEMS", 34, TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -53,9 +62,10 @@ func _ready() -> void:
 	header.add_child(balance_label)
 	exit_button = Button.new()
 	exit_button.text = "Return to game"
+	exit_button.focus_mode = Control.FOCUS_NONE
 	exit_button.pressed.connect(_on_button_pressed)
 	header.add_child(exit_button)
-	tab_row = HFlowContainer.new()
+	tab_row = GridContainer.new()
 	tab_row.add_theme_constant_override("h_separation", 8)
 	tab_row.add_theme_constant_override("v_separation", 8)
 	content.add_child(tab_row)
@@ -73,6 +83,7 @@ func _ready() -> void:
 	scroll.add_child(gutter)
 	gutter.add_child(items)
 	Signalbus.shop_money_changed.connect(_on_balance_changed)
+	Signalbus.game_over.connect(_on_game_over)
 	_layout_panel()
 	overlay.resized.connect(_layout_panel)
 	_refresh()
@@ -117,21 +128,23 @@ func _label(value: String, font_size: int, tint: Color) -> Label:
 	label.add_theme_color_override("font_color", tint)
 	return label
 
-## Fit the overlay to the available viewport and reflow upgrade rows at smaller widths.
-## Preserve the selected category and scroll position on layout changes.
+## Fit a stable logical panel inside the available viewport, scaling only when necessary.
+## Preserve scroll and selected category when crossing the compact layout breakpoint.
 func _layout_panel() -> void:
-	var margin_x: float = clampf(overlay.size.x * 0.06, 12.0, 100.0)
-	var margin_y: float = clampf(overlay.size.y * 0.08, 12.0, 75.0)
-	panel.offset_left = margin_x
-	panel.offset_right = -margin_x
-	panel.offset_top = margin_y
-	panel.offset_bottom = -margin_y
-	var next_compact: bool = overlay.size.x - 2.0 * margin_x < 1000.0
+	var margin_x: float = clampf(overlay.size.x * 0.06, 8.0, 100.0)
+	var margin_y: float = clampf(overlay.size.y * 0.08, 8.0, 75.0)
+	var available: Vector2 = (overlay.size - Vector2(margin_x, margin_y) * 2.0).max(Vector2.ONE)
+	var fit: float = minf(1.0, minf(available.x / MIN_PANEL_SIZE.x,
+		available.y / MIN_PANEL_SIZE.y))
+	layout_frame.position = Vector2(margin_x, margin_y)
+	layout_frame.size = available / fit
+	layout_frame.scale = Vector2.ONE * fit
+	var next_compact: bool = layout_frame.size.x < COMPACT_WIDTH
 	if next_compact == compact_rows:
 		return
 	compact_rows = next_compact
 	if not upgrade_buttons.is_empty() and not closing:
-		_on_balance_changed()
+		_rebuild_preserving_scroll()
 
 ## Center the transform origin after the container lays out or the window resizes.
 func _center_pivot() -> void:
@@ -160,11 +173,20 @@ func _purchase(id: String) -> void:
 		return
 	Shopcontrol.buy(id)
 
-## Refresh prices and affordability whenever a real balance transaction completes.
-## Preserve scroll position so buying a tier never sends the user to the top of the tab.
+## Update live cash/affordability without replacing controls during background income.
+## Rebuild only when a purchase changes upgrade levels or unlocks categories.
 func _on_balance_changed() -> void:
 	if closing:
 		return
+	if displayed_levels != Shopcontrol.upgrade_levels:
+		_rebuild_preserving_scroll()
+		return
+	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
+	for id: String in upgrade_buttons:
+		upgrade_buttons[id].disabled = not Shopcontrol.can_buy(id)
+
+## Rebuild the selected category while preserving the current scroll position.
+func _rebuild_preserving_scroll() -> void:
 	var previous_scroll: int = scroll.scroll_vertical
 	_refresh()
 	scroll.set_deferred("scroll_vertical", previous_scroll)
@@ -172,6 +194,7 @@ func _on_balance_changed() -> void:
 ## Rebuild available tabs and active categories from the shared catalogue and current credits.
 func _refresh() -> void:
 	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
+	displayed_levels = Shopcontrol.upgrade_levels.duplicate()
 	_clear(tab_row)
 	_clear(items)
 	tab_buttons.clear()
@@ -182,11 +205,13 @@ func _refresh() -> void:
 		var button: Button = Button.new()
 		button.text = tab
 		button.toggle_mode = true
+		button.focus_mode = Control.FOCUS_NONE
 		button.button_pressed = tab == active_tab
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_select.bind(tab))
 		tab_row.add_child(button)
 		tab_buttons[tab] = button
+	tab_row.columns = mini(3, tab_buttons.size()) if compact_rows else tab_buttons.size()
 	var group: String = ""
 	for id: String in Shopcontrol.UPGRADES:
 		var item: Dictionary = Shopcontrol.UPGRADES[id]
@@ -242,6 +267,7 @@ func _add_item(id: String, item: Dictionary) -> void:
 	controls.add_child(progress)
 	var button: Button = Button.new()
 	button.custom_minimum_size.x = 120.0
+	button.focus_mode = Control.FOCUS_NONE
 	button.text = ("Owned" if equipment else "MAX") if level >= count else (
 		"$%d" % Shopcontrol.upgrade_cost(id)
 	)
@@ -250,14 +276,14 @@ func _add_item(id: String, item: Dictionary) -> void:
 	controls.add_child(button)
 	upgrade_buttons[id] = button
 
-## Consume Escape or the shop hotkey while paused and close the overlay once.
-func _unhandled_input(event: InputEvent) -> void:
+## Consume Escape or the shop hotkey before gameplay can handle the same input.
+func _input(event: InputEvent) -> void:
 	if not event.is_echo() and (event.is_action_pressed("ui_cancel")
 			or event.is_action_pressed("shop")):
 		get_viewport().set_input_as_handled()
 		_on_button_pressed()
 
-## Retract the solid panel and resume the same scene, without invalidating its live game state.
+## Retract the solid panel and release modal input without changing scene-tree pause state.
 func _on_button_pressed() -> void:
 	if closing:
 		return
@@ -273,6 +299,15 @@ func _on_button_pressed() -> void:
 	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
 	transition.tween_property(panel, "scale", Vector2(0.03, 0.04), ANIMATION_SECONDS)
 	await transition.finished
-	Shopcontrol.shop_open = false
-	get_tree().paused = false
+	Shopcontrol.set_shop_open(false)
+	queue_free()
+
+
+## Discard the shop on game over without unpausing the game or covering its result overlay.
+func _on_game_over(_won: bool) -> void:
+	closing = true
+	if transition != null and transition.is_valid():
+		transition.kill()
+	canvas.hide()
+	Shopcontrol.set_shop_open(false)
 	queue_free()

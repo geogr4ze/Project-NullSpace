@@ -410,7 +410,8 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	_check(is_equal_approx(shop_tab.position.x, shop_x), "Shop returns from hover")
 	# Confirm the real button press still opens the shop, not just a visual tab.
 	shop_button.pressed.emit()
-	_check(Shopcontrol.shop_open and get_tree().paused, "The themed shop button opens the shop")
+	_check(Shopcontrol.shop_open and not get_tree().paused,
+		"The themed shop button opens the live shop")
 	var shop: Node = null
 	for child: Node in ui.get_children():
 		if child.has_method("_purchase"):
@@ -419,9 +420,10 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	_check(is_instance_valid(shop), "Shop scene is still attached")
 	if is_instance_valid(shop):
 		shop.call("_on_button_pressed")
-		await get_tree().create_timer(0.3, true).timeout
+		await shop.get("transition").finished
+		await get_tree().process_frame
 	_check(not Shopcontrol.shop_open and not get_tree().paused,
-		"Shop closes and resumes normal gameplay")
+		"Shop closes without changing the simulation pause state")
 	# A real external wave start must retract the shop too.
 	Wavecontrol.spawn_enemy()
 	_check(Wavecontrol.wave_active and not buttons.shop_available

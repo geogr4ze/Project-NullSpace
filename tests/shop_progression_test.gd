@@ -15,7 +15,7 @@ var failures: int = 0
 func _ready() -> void:
 	call_deferred("_run")
 
-## Verify the actual paused shop, purchases, locks, runtime effects, caps, economy and reset.
+## Verify the actual live shop, purchases, locks, runtime effects, caps, economy and reset.
 func _run() -> void:
 	Wavecontrol.reset_run()
 	Modecontrol.reset_run()
@@ -25,6 +25,7 @@ func _run() -> void:
 	var player: Player = main.ship
 	player.set_physics_process(false)
 	await get_tree().process_frame
+	await _check_windowed_hud(main)
 	_check(player.health == 50 and player.shield == 0 and not player.shield_conf
 		and not player.shield_skin.visible and not Shopcontrol.bought_blades,
 		"Campaign starts with unmodified hull, no shield and no blades")
@@ -41,14 +42,47 @@ func _run() -> void:
 	var stock_shot: Projectile = _projectile(main, Modecontrol.DEFAULT)
 	_check(stock_shot.damage == 1 and stock_shot.pierce == 1,
 		"Stock gun fires a single-hit, one-damage projectile")
+	var stock_scale: Vector2 = stock_shot.get_node("Skin").scale
+	var stock_collision: Transform2D = stock_shot.get_node("CollisionShape2D").transform
 	stock_shot.free()
+	var stock_wave: Projectile = _projectile(main, Modecontrol.MODE1)
+	var wave_scale: Vector2 = stock_wave.get_node("Skin").scale
+	var wave_collision: Transform2D = stock_wave.get_node("CollisionShape2D").transform
+	stock_wave.free()
+	var stock_laser: Projectile = _projectile(main, Modecontrol.MODE2)
+	var laser_collision: Transform2D = stock_laser.get_node("CollisionShape2D").transform
+	stock_laser.free()
 	Shopcontrol.shopmoney = 1000000.0
 	_check(not Shopcontrol.buy("hull"), "Purchases fail while the shop is closed")
-	main.hud.get_node("Buttons").shop_control()
+	var buttons = main.hud.get_node("Buttons")
+	player.fire_held = true
+	player.fire_requested = true
+	player.shot_timer.start(1.0)
+	buttons.shop_control()
 	var shop: Shop = main.hud.get_node("Shop")
-	await get_tree().create_timer(0.25, true).timeout
-	_check(get_tree().paused and Shopcontrol.shop_open and player.position == stock_position,
-		"Overlay pauses the existing player without replacing or moving it")
+	await shop.transition.finished
+	await get_tree().process_frame
+	_check(not get_tree().paused and Shopcontrol.shop_open and player.position == stock_position,
+		"Overlay keeps the existing arena and does not pause the game")
+	_check(buttons.get_node("Play_PauseTab/Button1").disabled
+		and buttons.get_node("AutoPlayTab/Button2").disabled
+		and buttons.get_node("ShopTab/Button3").disabled, "Shop visibly disables wave controls")
+	buttons.play_pause_control()
+	buttons.autoplay_control()
+	Wavecontrol.spawn_enemy()
+	_check(not Wavecontrol.wave_active and not buttons.auto_start,
+		"Manual, autoplay and direct wave requests cannot start during shopping")
+	var energy_before: int = player.energy
+	var fire_event: InputEventAction = InputEventAction.new()
+	fire_event.action = &"Fire"
+	fire_event.pressed = true
+	player._unhandled_input(fire_event)
+	player._physics_process(0.1)
+	_check(not player.fire_held and not player.fire_requested and player.energy == energy_before
+		and player.shot_timer.remaining < 1.0 and not player.fire(),
+		"Shop clears held combat input while cooldowns continue ticking")
+	# Manual physics advancement can complete a previously committed dash.
+	stock_position = player.position
 	_check(shop.panel.get_rect().size.x <= main.get_viewport_rect().size.x
 		and shop.panel.get_rect().size.y <= main.get_viewport_rect().size.y,
 		"Shop panel fits the gameplay viewport")
@@ -57,13 +91,16 @@ func _run() -> void:
 	_check(not shop.upgrade_buttons.has("shield") and not shop.upgrade_buttons.has("dash_damage"),
 		"Locked equipment upgrades are hidden in the Ship tab")
 	var status: StatusHUD = main.hud.status_hud
+	status.set_process(false)
 	_check(is_zero_approx(status.shield_transition)
 		and is_equal_approx(status._missing_shield_space(), status.SHIELD_ROW_SHIFT),
 		"Unpurchased shield does not occupy a HUD row")
-	await _check_shop_width(shop)
+	await _check_shop_layout(shop)
 	var balance: float = Shopcontrol.shopmoney
 	_check(not Shopcontrol.buy("wave_damage") and not Shopcontrol.buy("shield")
-		and not Shopcontrol.buy("invalid") and Shopcontrol.shopmoney == balance,
+		and not Shopcontrol.buy("invalid") and not Shopcontrol.buy("bullet_size")
+		and not Shopcontrol.buy("wave_width") and not Shopcontrol.buy("laser_width")
+		and Shopcontrol.shopmoney == balance,
 		"Locked or unknown IDs never spend credits")
 	shop._select("Equipment")
 	shop.upgrade_buttons["unlock_mode1"].pressed.emit()
@@ -94,7 +131,7 @@ func _run() -> void:
 	Modecontrol.set_mode(Modecontrol.DEFAULT)
 	status._process(0.3)
 	shop._select("Ship")
-	await _check_shop_width(shop)
+	await _check_shop_layout(shop)
 	_check(shop.upgrade_buttons.has("shield") and shop.upgrade_buttons.has("dash_damage")
 		and shop.upgrade_buttons.has("autofire"),
 		"Purchased shield and blades reveal their upgrade tracks")
@@ -102,10 +139,10 @@ func _run() -> void:
 	_check(player.health == 60 and player.max_health == 60
 		and Shopcontrol.upgrade_cost("hull") == 81, "Hull upgrade applies and escalates price")
 	for id: String in ["shield", "move_speed", "acceleration", "hull_regen", "weapon",
-			"bullet_pierce", "bullet_speed", "bullet_size", "bullet_range", "dash_speed",
+			"bullet_pierce", "bullet_speed", "bullet_range", "dash_speed",
 			"dash_distance", "dash_charge", "dash_cooldown", "dash_damage", "blade_size",
-			"wave_damage", "wave_width", "wave_charge", "stun_radius", "stun_duration",
-			"stun_energy", "laser_range", "laser_width", "laser_damage", "laser_charge",
+			"wave_damage", "wave_charge", "stun_radius", "stun_duration",
+			"stun_energy", "laser_range", "laser_damage", "laser_charge",
 			"heat_capacity", "anchor_radius", "anchor_duration", "anchor_force", "anchor_energy",
 			"energy", "reward", "collection"]:
 		_check(Shopcontrol.buy(id), "Purchase valid upgrade: " + id)
@@ -119,18 +156,25 @@ func _run() -> void:
 		"Dash and secondary efficiency tracks affect activation values")
 	var beam: Line2D = player.laser_beam.get_node("BlueBand")
 	_check(is_equal_approx(beam.points[1].y, -Shopcontrol.projectile_range(Modecontrol.MODE2))
-		and is_equal_approx(beam.width, 26.4), "Laser artwork tracks purchased range and width")
+		and is_equal_approx(beam.width, 24.0), "Laser range changes but beam width remains fixed")
 	_check(is_equal_approx(Shopcontrol.money_multi, 1.1)
 		and is_equal_approx(Shopcontrol.energy_multi, 1.25), "Resource multipliers update")
 	var old_money: float = Shopcontrol.shopmoney
+	var existing_button: Button = shop.upgrade_buttons["hull"]
 	main._on_money(100)
+	_check(shop.upgrade_buttons["hull"] == existing_button,
+		"Background income refreshes price availability without replacing active controls")
 	_check(is_equal_approx(Shopcontrol.shopmoney, old_money + 110.0), "Kill credits use multiplier")
 	_check(shop.balance_label.text == "$%d" % int(Shopcontrol.shopmoney),
 		"Overlay balance reflects live income")
 	shop._on_button_pressed()
-	await get_tree().create_timer(0.25, true).timeout
+	await shop.transition.finished
+	await get_tree().process_frame
 	_check(not get_tree().paused and not Shopcontrol.shop_open and player.position == stock_position,
 		"Closing preserves the actual arena and player")
+	_check(not buttons.get_node("Play_PauseTab/Button1").disabled
+		and not buttons.get_node("AutoPlayTab/Button2").disabled,
+		"Closing restores eligible Play and Autoplay controls")
 	status._process(status.TRANSITION_SECONDS)
 	_check(is_equal_approx(status.shield_transition, 1.0)
 		and is_zero_approx(status._missing_shield_space()),
@@ -140,9 +184,15 @@ func _run() -> void:
 		and is_equal_approx(projectile.travel_limit, 1120.0), "Projectile captures live upgrades")
 	projectile.free()
 	var wave: Projectile = _projectile(main, Modecontrol.MODE1)
-	_check(wave.damage == 3 and wave.get_node("Skin").scale.x > 0.12,
-		"Wave geometry and damage respond to upgrades")
+	_check(wave.damage == 3 and wave.get_node("Skin").scale.is_equal_approx(wave_scale)
+		and wave.get_node("CollisionShape2D").transform.is_equal_approx(wave_collision),
+		"Wave damage upgrades preserve authored width and hitbox")
 	wave.free()
+	var laser: Projectile = _projectile(main, Modecontrol.MODE2)
+	_check(laser.damage > Modecontrol.modes[Modecontrol.MODE2]["damage"]
+		and laser.get_node("CollisionShape2D").transform.is_equal_approx(laser_collision),
+		"Laser damage upgrades preserve the projectile collision dimensions")
+	laser.free()
 	var anchor: Anchor = Anchor.new()
 	anchor.configure(Vector2(200, 300), Vector2(300, 300))
 	main.add_child(anchor)
@@ -175,35 +225,97 @@ func _run() -> void:
 		"Starting another run resets all purchases and multipliers")
 	get_tree().quit(1 if failures else 0)
 
-## Verify each category's purchase buttons fit the scroll region at full and compact widths.
-## Resize the overlay itself to simulate smaller viewports without changing the arena.
-func _check_shop_width(shop: Shop) -> void:
+## Exercise the real root-window resize path and verify scaled HUD docks and wave position.
+## Restore the project's authored stretch mode and window dimensions before combat tests.
+func _check_windowed_hud(main: Main) -> void:
+	var window: Window = get_window()
+	var original_size: Vector2i = window.size
+	var original_mode: Window.ContentScaleMode = window.content_scale_mode
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	window.size = Vector2i(900, 500)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var viewport_bounds: Rect2 = window.get_visible_rect()
+	main.hud.update_wave(50)
+	var wave_bounds: Rect2 = _bounds(main.hud.wave_label)
+	var buttons: Node = main.hud.get_node("Buttons")
+	for path: String in ["Play_PauseTab/Button1", "AutoPlayTab/Button2", "ShopTab/Button3"]:
+		_check(viewport_bounds.grow(0.5).encloses(_bounds(buttons.get_node(path))),
+			"Window resize keeps HUD action inside the viewport: " + path)
+	_check(main.hud.scale.x < 1.0 and viewport_bounds.grow(0.5).encloses(wave_bounds)
+		and absf(wave_bounds.get_center().x - viewport_bounds.get_center().x) < 1.0,
+		"Actual short window scales and centers the HUD")
+	window.size = original_size
+	window.content_scale_mode = original_mode
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+## Return the transformed viewport bounds of a control, including responsive layout scale.
+func _bounds(control: Control) -> Rect2:
+	return control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
+
+## Check the header, tabs, scroll region, labels and controls in real two-dimensional layouts.
+## Resize the actual root window with scaling disabled to expose constrained logical viewports.
+func _check_shop_layout(shop: Shop) -> void:
+	var window: Window = get_window()
+	var original_window_size: Vector2i = window.size
+	var original_mode: Window.ContentScaleMode = window.content_scale_mode
 	var original_size: Vector2 = shop.overlay.size
 	var original_tab: String = shop.active_tab
-	for width: float in [original_size.x, 880.0, 640.0]:
-		shop.overlay.size.x = width
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	for viewport_size: Vector2 in [original_size, Vector2(1280, 720),
+			Vector2(1000, 560), Vector2(880, 450), Vector2(640, 360), Vector2(700, 900)]:
+		window.size = Vector2i(viewport_size)
 		await get_tree().process_frame
+		await get_tree().process_frame
+		_check(shop.overlay.size.is_equal_approx(viewport_size),
+			"Actual window resize updates the shop overlay")
 		for tab: String in Shopcontrol.TABS:
 			if not Shopcontrol.tab_available(tab):
 				continue
 			shop._select(tab)
 			await get_tree().process_frame
 			await get_tree().process_frame
-			var right_edge: float = shop.scroll.get_v_scroll_bar().get_global_rect().position.x
+			var context: String = "%s at %s" % [tab, viewport_size]
+			var panel_bounds: Rect2 = _bounds(shop.panel)
+			var header_bounds: Rect2 = _bounds(shop.balance_label.get_parent())
+			var tabs_bounds: Rect2 = _bounds(shop.tab_row)
+			var scroll_bounds: Rect2 = _bounds(shop.scroll)
+			_check(Rect2(Vector2.ZERO, viewport_size).grow(0.5).encloses(panel_bounds),
+				"Panel inside viewport: " + context)
+			_check(panel_bounds.grow(0.5).encloses(header_bounds)
+				and panel_bounds.grow(0.5).encloses(tabs_bounds)
+				and panel_bounds.grow(0.5).encloses(scroll_bounds)
+				and header_bounds.end.y <= tabs_bounds.position.y + 0.5
+				and tabs_bounds.end.y <= scroll_bounds.position.y + 0.5,
+				"Header, tabs and scroll region are distinct and contained: " + context)
+			var right_edge: float = _bounds(shop.scroll.get_v_scroll_bar()).position.x
 			for button: Button in shop.upgrade_buttons.values():
-				_check(button.get_global_rect().end.x <= right_edge + 0.5,
-					"%s purchases fit within the scroll area at width %d" % [tab, width])
-			var panel_right: float = shop.panel.get_global_rect().end.x
+				var controls: Control = button.get_parent()
+				var details: Control = controls.get_parent().get_child(0)
+				_check(_bounds(button).end.x <= right_edge + 0.5
+					and _bounds(details).end.x <= right_edge + 0.5
+					and not _bounds(controls).grow(-0.5).intersects(_bounds(details)),
+					"Purchase controls and description do not overlap: " + context)
+				var title: Control = details.get_child(0)
+				var effect: Control = details.get_child(1)
+				_check(_bounds(title).end.y <= _bounds(effect).position.y + 0.5,
+					"Title and effect fit in separate rows: " + context)
 			for button: Button in shop.tab_buttons.values():
-				_check(button.get_global_rect().end.x <= panel_right - 20.0 + 0.5,
-					"Tabs stay within panel padding at width %d" % width)
-			_check(shop.exit_button.get_global_rect().end.x <= panel_right - 20.0 + 0.5
-				and shop.balance_label.get_global_rect().end.x <= panel_right - 20.0 + 0.5,
-				"Header stays within panel padding at width %d" % width)
-			_check(panel_right <= width + 0.5,
-				"Panel stays inside the viewport at width %d" % width)
-	shop.overlay.size = original_size
+				_check(tabs_bounds.grow(0.5).encloses(_bounds(button)),
+					"Tabs are fully within their container: " + context)
+			_check(header_bounds.grow(0.5).encloses(_bounds(shop.exit_button))
+				and header_bounds.grow(0.5).encloses(_bounds(shop.balance_label)),
+				"Balance and close button fit header: " + context)
+			shop.scroll.scroll_vertical = int(shop.scroll.get_v_scroll_bar().max_value)
+			await get_tree().process_frame
+			var last: Control = shop.upgrade_buttons.values()[-1]
+			_check(_bounds(last).end.y <= scroll_bounds.end.y + 0.5,
+				"Last upgrade is reachable by scrolling: " + context)
+	window.size = original_window_size
+	window.content_scale_mode = original_mode
 	shop._select(original_tab)
+	await get_tree().process_frame
 	await get_tree().process_frame
 
 ## Create a projectile using the real scene and capture the selected mode's purchased stats.

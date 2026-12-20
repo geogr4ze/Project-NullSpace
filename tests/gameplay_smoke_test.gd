@@ -50,6 +50,14 @@ func _run() -> void:
 			and get_tree().current_scene.get_instance_id() != original_scene_id,
 			"gameplay scene was reloaded"
 		)
+		var restarted: Node = get_tree().current_scene
+		restarted.get_node("UI/Buttons").shop_control()
+		_check(Shopcontrol.shop_open and not get_tree().paused,
+			"Shop opens over a live restarted arena")
+		Signalbus.player_death.emit()
+		_check(not Shopcontrol.shop_open and get_tree().paused
+			and restarted.get_node("UI/Shop").is_queued_for_deletion(),
+			"Death closes the shop without unpausing the result screen")
 	else:
 		get_tree().paused = false
 	get_tree().quit(1 if failures > 0 else 0)

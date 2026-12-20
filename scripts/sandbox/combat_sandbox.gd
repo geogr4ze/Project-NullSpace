@@ -42,6 +42,7 @@ func _ready() -> void:
 	Signalbus.wave_complete.connect(_on_sandbox_wave_complete)
 	sandbox_panel.clear_requested.connect(clear_combatants)
 	sandbox_panel.reset_requested.connect(reset_ship)
+	sandbox_panel.reset_progression_requested.connect(reset_progression)
 	sandbox_panel.exit_requested.connect(_leave)
 
 
@@ -216,6 +217,23 @@ func reset_ship() -> void:
 	hud.update_energy(ship.energy)
 	sandbox_panel.set_notice("Ship reset.")
 
+
+## Clear purchased progression and old player projectiles, reset live stats and resource fields.
+## Keep enemy test setups, selected waves, pickups and the player's position intact.
+func reset_progression() -> void:
+	if leaving or Shopcontrol.shop_open:
+		return
+	Shopcontrol.reset_run()
+	ship.reset_progression_for_sandbox(STARTING_ENERGY)
+	for child: Node in get_children():
+		if child is PlayerProjectileScript:
+			child.process_mode = Node.PROCESS_MODE_DISABLED
+			child.queue_free()
+	Signalbus.progression_reset.emit()
+	Signalbus.shop_money_changed.emit()
+	hud.update_energy(ship.energy)
+	sandbox_panel.configure(STARTING_ENERGY, 0)
+	sandbox_panel.set_notice("Progression reset to stock loadout.")
 
 ## Leave the sandbox by deferring the scene change outside the UI input callback.
 func _leave() -> void:

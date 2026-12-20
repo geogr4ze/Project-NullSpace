@@ -37,7 +37,7 @@ var wave_query_shape: RectangleShape2D = RectangleShape2D.new()
 func configure_mode(mode: int) -> void:
 	weapon_mode = mode
 
-## Initialize purchased damage, pierce, range, geometry and effects for the configured mode.
+## Initialize purchased damage, pierce, range and authored geometry/effects for the mode.
 ## If no mode was specified, snapshot the current player mode.
 func _ready() -> void:
 	if weapon_mode < 0:
@@ -92,15 +92,6 @@ func _ready() -> void:
 	# Copy the full local transform, not just the Shape2D resource.
 	$CollisionShape2D.shape = authored_shape.shape
 	$CollisionShape2D.transform = authored_shape.transform
-	# Scale the rendered and physical geometry together without modifying shared resources.
-	var width: float = Shopcontrol.projectile_width(weapon_mode)
-	var size_factor: Vector2 = Vector2(width, width if weapon_mode == Modecontrol.DEFAULT else 1.0)
-	$CollisionShape2D.transform = $CollisionShape2D.transform.scaled(size_factor)
-	$Skin.scale *= size_factor
-	projectile_glow.scale *= size_factor
-	projectile_glow.position *= size_factor
-	if weapon_mode == Modecontrol.MODE1:
-		wave_trail.emission_rect_extents.x *= width
 	if weapon_mode == Modecontrol.MODE1:
 		_initialize_wave()
 	previous_position = global_position

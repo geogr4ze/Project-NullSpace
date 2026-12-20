@@ -117,7 +117,7 @@ func enter_sandbox() -> void:
 ## Start one selected campaign roster using the normal capacity, cadence and spawn tracking.
 ## Return false for an invalid number, an already active wave or a non-sandbox caller.
 func start_sandbox_wave(wave_number: int) -> bool:
-	if not sandbox_mode or wave_active or spawn_in_progress:
+	if not sandbox_mode or wave_active or spawn_in_progress or Shopcontrol.shop_open:
 		return false
 	if wave_number < 1 or wave_number > campaign.size():
 		return false
@@ -213,6 +213,7 @@ func can_start_wave() -> bool:
 		not finished
 		and (not test_enable or sandbox_mode)
 		and not wave_active
+		and not Shopcontrol.shop_open
 		and not spawn_in_progress
 		and wave >= 1
 		and wave <= max_wave

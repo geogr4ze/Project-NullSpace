@@ -38,8 +38,6 @@ const UPGRADES: Dictionary = {
 		"cost": 70, "max": 5, "effect": "+10% projectile speed", "requires": ""},
 	"bullet_range": {"tab": "Ship", "group": "Default gun", "label": "Projectile range",
 		"cost": 65, "max": 5, "effect": "+12% projectile range", "requires": ""},
-	"bullet_size": {"tab": "Ship", "group": "Default gun", "label": "Projectile size",
-		"cost": 65, "max": 5, "effect": "+10% projectile size", "requires": ""},
 	"bullet_pierce": {"tab": "Ship", "group": "Default gun", "label": "Piercing",
 		"cost": 110, "max": 3, "effect": "+1 target per projectile", "requires": ""},
 	"dash_distance": {"tab": "Ship", "group": "Dash", "label": "Dash distance",
@@ -62,8 +60,6 @@ const UPGRADES: Dictionary = {
 		"cost": 75, "max": 5, "effect": "+20% pickup sensor range", "requires": ""},
 	"wave_damage": {"tab": "Shockwave", "group": "Wave", "label": "Wave damage",
 		"cost": 125, "max": 5, "effect": "+1 damage per wave", "requires": "unlock_mode1"},
-	"wave_width": {"tab": "Shockwave", "group": "Wave", "label": "Wave width",
-		"cost": 90, "max": 5, "effect": "+10% crest width", "requires": "unlock_mode1"},
 	"wave_range": {"tab": "Shockwave", "group": "Wave", "label": "Wave range",
 		"cost": 80, "max": 5, "effect": "+12% travel range", "requires": "unlock_mode1"},
 	"wave_speed": {"tab": "Shockwave", "group": "Wave", "label": "Wave speed",
@@ -86,8 +82,6 @@ const UPGRADES: Dictionary = {
 		"cost": 150, "max": 5, "effect": "+1 damage per projectile", "requires": "unlock_mode2"},
 	"laser_range": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser range",
 		"cost": 85, "max": 5, "effect": "+12% beam range", "requires": "unlock_mode2"},
-	"laser_width": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser width",
-		"cost": 100, "max": 5, "effect": "+10% beam width", "requires": "unlock_mode2"},
 	"laser_charge": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser charge speed",
 		"cost": 95, "max": 5, "effect": "+12% charging frequency", "requires": "unlock_mode2"},
 	"laser_turn": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser turning speed",
@@ -126,6 +120,13 @@ var bought_mode2: bool = false
 var bought_shield: bool = false
 var bought_blades: bool = false
 var upgrade_levels: Dictionary = {}
+
+## Change shop visibility and notify live controls without changing scene-tree pause state.
+func set_shop_open(open: bool) -> void:
+	if shop_open == open:
+		return
+	shop_open = open
+	Signalbus.shop_open_changed.emit(open)
 
 ## Restore the stock gun and dash, zero credits, and clear purchased equipment and levels.
 func reset_run() -> void:
@@ -232,14 +233,3 @@ func projectile_range(mode: int) -> float:
 		Modecontrol.MODE2:
 			return 1400.0 * increase("laser_range", 0.12)
 	return 0.0
-
-## Return the horizontal size multiplier for a configured player projectile's current mode.
-func projectile_width(mode: int) -> float:
-	match mode:
-		Modecontrol.DEFAULT:
-			return increase("bullet_size", 0.1)
-		Modecontrol.MODE1:
-			return increase("wave_width", 0.1)
-		Modecontrol.MODE2:
-			return increase("laser_width", 0.1)
-	return 1.0

@@ -151,7 +151,7 @@ func configure(
 
 ## Advance the shield ownership and heat timelines independently.
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
-## Coordinates are viewport-local so player movement near the corner does not obscure combat.
+## Convert each HUD row to viewport coordinates so proximity fading follows responsive scaling.
 func _process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
@@ -164,21 +164,25 @@ func _process(delta: float) -> void:
 	shield_transition = move_toward(shield_transition, shield_target, delta / TRANSITION_SECONDS)
 	_layout_counters()
 	var ship_position: Vector2 = player.get_global_transform_with_canvas().origin
+	var hud_transform: Transform2D = get_global_transform_with_canvas()
 	for index: int in 3:
 		var area := Rect2(Vector2(ICON_ORIGIN_X, _bar_position(index).y),
 			Vector2(BAR_ORIGIN_X - ICON_ORIGIN_X + BAR_SIZES[index].x,
 				BAR_SIZES[index].y))
-		row_opacity[index] = _ease_opacity(row_opacity[index], area, ship_position, delta)
+		row_opacity[index] = _ease_opacity(row_opacity[index], hud_transform * area,
+			ship_position, delta)
 	for index: int in counters.size():
 		var label: Label = counters[index]
 		var area := Rect2(Vector2(ICON_ORIGIN_X, label.position.y),
 			Vector2(label.size.x + BAR_ORIGIN_X - ICON_ORIGIN_X, label.size.y))
 		row_opacity[index + 3] = _ease_opacity(
-			row_opacity[index + 3], area, ship_position, delta
+			row_opacity[index + 3], hud_transform * area, ship_position, delta
 		)
 		label.modulate.a = row_opacity[index + 3]
 	wave_label.self_modulate.a = _ease_opacity(
-		wave_label.self_modulate.a, wave_label.get_global_rect(), ship_position, delta
+		wave_label.self_modulate.a,
+		wave_label.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, wave_label.size),
+		ship_position, delta
 	)
 	for tab: Control in tabs:
 		var bounds: Rect2 = tab.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, tab.size)

@@ -12,6 +12,7 @@ var previous_freeze: bool = false
 func _ready() -> void:
 	add_to_group("energy_pickups")
 	Signalbus.ship_upgraded.connect(_on_ship_upgraded)
+	Signalbus.progression_reset.connect(_refresh_collection_range)
 	_refresh_collection_range()
 	$KillTimer.start()
 	$AnimatedSprite2D.play("Spawn")

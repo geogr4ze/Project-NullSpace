@@ -18,7 +18,10 @@ var energy: int = 100000000000000
 var energy_cost: int
 var screen_size: Vector2
 var delay: float
-var maxoverheat: float = 3.0
+const BASE_HEAT_CAPACITY: float = 3.0
+const BASE_MAX_SPEED: float = 450.0
+const BASE_HULL: int = 50
+var maxoverheat: float = BASE_HEAT_CAPACITY
 const DASH_COOLDOWN: float = 3.0
 const DASH_SPEED: float = 900.0
 const LASER_CHARGE_TIME: float = 1.25
@@ -35,11 +38,11 @@ const MODE1_CHARGE_TIME: float = 1.3
 
 # Mobility Variables
 @export var acceleration: float = PlayerControlsScript.GLIDE_ACCELERATION
-@export var max_speed: float = 450.0
+@export var max_speed: float = BASE_MAX_SPEED
 
 # Live health and shield values
 var shield: int = 0
-var health: int = 50
+var health: int = BASE_HULL
 
 # HP Variables
 var healdelay: float = 1.5
@@ -116,6 +119,7 @@ func _ready():
 	Signalbus.mine_hit.connect(_on_mine)
 	Signalbus.player_shield.connect(_on_shield)
 	Signalbus.ship_upgraded.connect(_on_ship_upgraded)
+	Signalbus.shop_open_changed.connect(_on_shop_open_changed)
 	Signalbus.enemy_bullet_hit.connect(_on_enemy_bullet_hit)
 	Modecontrol.mode_changed.connect(_change_mode)
 	_change_mode(Modecontrol.mode)
@@ -210,7 +214,7 @@ func _input(event: InputEvent) -> void:
 ## Accept gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
 ## Left-click drives the selected attack. Right-click toggles charged alternates or pulses in wave.
 func _unhandled_input(event: InputEvent) -> void:
-	if death or event.is_echo():
+	if death or Shopcontrol.shop_open or event.is_echo():
 		return
 	if event.is_action_pressed("Fire"):
 		if secondary_alt_active:
@@ -243,28 +247,44 @@ func _unhandled_input(event: InputEvent) -> void:
 				mode_requests.append(action)
 				break
 
+## Discard all uncommitted combat presses and charges without stopping a committed dash.
+func _clear_combat_input() -> void:
+	fire_held = false
+	fire_requested = false
+	secondary_alt_active = false
+	secondary_requested = false
+	secondary_held = false
+	secondary_released = false
+	mode_requests.clear()
+	if is_node_ready():
+		_cancel_secondary_charge()
+
+## Isolate the shop's input from the still-running simulation and restore the cursor on close.
+func _on_shop_open_changed(open: bool) -> void:
+	if open:
+		_clear_combat_input()
+		aim_indicator.hide()
+	else:
+		aim_indicator.show()
+	_set_crosshair(not open and not death and not get_tree().paused)
+
 ## Return to primary mode and clear combat input when pausing or losing focus.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		fire_held = false
-		fire_requested = false
-		secondary_alt_active = false
-		secondary_requested = false
-		secondary_held = false
-		secondary_released = false
-		mode_requests.clear()
+		_clear_combat_input()
 		if is_node_ready():
-			_cancel_secondary_charge()
-			_set_crosshair(what != NOTIFICATION_PAUSED and not death and not get_tree().paused)
+			_set_crosshair(what != NOTIFICATION_PAUSED and not death
+				and not get_tree().paused and not Shopcontrol.shop_open)
 	elif what == NOTIFICATION_UNPAUSED and is_node_ready() and not death:
-		_set_crosshair(true)
+		_set_crosshair(not Shopcontrol.shop_open)
 
 ## Update living player rotation, dash, movement, cooldown and weapon logic each physics tick.
 func _physics_process(delta: float) -> void:
 	if death:
 		return
 	_advance_shield_recovery(delta)
-	handle_rotation(delta)
+	if not Shopcontrol.shop_open:
+		handle_rotation(delta)
 	dash_control(delta)
 	secondary_control(delta)
 	handle_movement(delta)
@@ -286,7 +306,7 @@ func _physics_process(delta: float) -> void:
 
 ## Update the contextual cursor and charge animation for a living player.
 func _process(delta: float) -> void:
-	if death:
+	if death or Shopcontrol.shop_open:
 		return
 	_update_aim_preview(delta)
 
@@ -619,14 +639,14 @@ func _on_ship_upgraded(id: String) -> void:
 		"unlock_shield":
 			_on_shield()
 		"move_speed":
-			max_speed = 450.0 * Shopcontrol.increase(id, 0.08)
+			max_speed = BASE_MAX_SPEED * Shopcontrol.increase(id, 0.08)
 		"acceleration":
 			acceleration = PlayerControlsScript.GLIDE_ACCELERATION * Shopcontrol.increase(id, 0.12)
 		"hull_regen":
 			healing_timer.wait_time = healdelay / Shopcontrol.increase(id, 0.15)
 		"heat_capacity":
-			maxoverheat = 3.0 * Shopcontrol.increase(id, 0.1)
-		"laser_range", "laser_width":
+			maxoverheat = BASE_HEAT_CAPACITY * Shopcontrol.increase(id, 0.1)
+		"laser_range":
 			_refresh_laser_geometry()
 		"hull":
 			max_health += 10
@@ -723,6 +743,20 @@ func clear_active_secondary_effects() -> void:
 	gravity_anchor = null
 
 
+## Restore stock live stats after the sandbox shop has cleared all progression.
+## Reset mode, combat state and test energy while preserving the ship and arena.
+func reset_progression_for_sandbox(energy_amount: int) -> void:
+	max_health = BASE_HULL
+	max_shield = 0
+	max_speed = BASE_MAX_SPEED
+	acceleration = PlayerControlsScript.GLIDE_ACCELERATION
+	maxoverheat = BASE_HEAT_CAPACITY
+	healing_timer.wait_time = healdelay
+	shield_regen_timer.wait_time = 15.0
+	_refresh_laser_geometry()
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	reset_for_sandbox(energy_amount)
+
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
 ## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
 func reset_for_sandbox(energy_amount: int) -> void:
@@ -762,6 +796,7 @@ func reset_for_sandbox(energy_amount: int) -> void:
 	shield_regen_timer.stop()
 	shield_conf = Shopcontrol.bought_shield
 	shield_act = shield_conf and shield > 0
+	shield_skin.visible = shield_conf
 	player_skin.stop()
 	player_skin.animation = Modecontrol.modes[Modecontrol.mode]["skin"]
 	player_skin.frame = 0
@@ -875,9 +910,11 @@ func handle_movement(delta: float) -> void:
 		velocity = Vector2.ZERO
 	else:
 		# Movement follows the arena axes independently of cursor-facing rotation.
-		var input_vector: Vector2 = Input.get_vector(
-			"strafe_left", "strafe_right", "move_forward", "move_backward"
-		)
+		var input_vector: Vector2 = Vector2.ZERO
+		if not Shopcontrol.shop_open:
+			input_vector = Input.get_vector(
+				"strafe_left", "strafe_right", "move_forward", "move_backward"
+			)
 		var movement_direction: Vector2 = PlayerControlsScript.screen_move_direction(input_vector)
 		var movement_speed: float = max_speed * harvester_mobility
 		if Modecontrol.mode == Modecontrol.MODE2 and fire_held and not m2_kill:
@@ -1030,9 +1067,9 @@ func mode1_control(delta: float) -> void:
 var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
-## Locked modes, insufficient energy, and unfinished cooldown return false.
+## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
 func fire() -> bool:
-	if not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
+	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
 	if energy < energy_cost:
 		Signalbus.energy_low.emit()
@@ -1078,15 +1115,14 @@ func _pulse_energy_cost() -> int:
 func _anchor_energy_cost() -> int:
 	return maxi(1, Secondary.ANCHOR_ENERGY_COST - Shopcontrol.upgrade_level("anchor_energy"))
 
-## Match the continuous beam and its particles to the purchased range and width.
+## Match the continuous beam and particles to purchased range; preserve authored widths.
 func _refresh_laser_geometry() -> void:
 	var length: float = Shopcontrol.projectile_range(Modecontrol.MODE2)
-	var width: float = Shopcontrol.projectile_width(Modecontrol.MODE2)
 	var base_widths: Dictionary = {"OuterGlow": 46.0, "BlueBand": 24.0, "Core": 10.0}
 	for part_name: String in base_widths:
 		var part: Line2D = laser_beam.get_node(part_name)
 		part.set_point_position(1, Vector2(0, -length))
-		part.width = float(base_widths[part_name]) * width
+		part.width = float(base_widths[part_name])
 	var pixels: Node2D = laser_beam.get_node("BeamPixels")
 	pixels.beam_length = length
-	pixels.beam_width = 24.0 * width
+	pixels.beam_width = 24.0

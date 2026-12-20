@@ -58,3 +58,9 @@ signal shop_money_changed
 
 @warning_ignore("unused_signal")
 signal ship_upgraded(id: String)
+
+@warning_ignore("unused_signal")
+signal shop_open_changed(open: bool)
+
+@warning_ignore("unused_signal")
+signal progression_reset
