@@ -48,6 +48,7 @@
 [ext_resource type="Texture2D" uid="uid://cclbl52v2qtny" path="res://assets/player/shield_animations/mode2/Player Shield Skins-2.png.png" id="48_mpbnr"]
 [ext_resource type="Texture2D" uid="uid://bmqidm7glv0fe" path="res://assets/player/shield_animations/mode2/Player Shield Skins-3.png.png" id="49_0b78j"]
 [ext_resource type="Script" uid="uid://b6fdjof8sah80" path="res://scripts/visuals/ship_glow.gd" id="50_glow"]
+[ext_resource type="Script" path="res://scripts/visuals/beam_pixel_particles.gd" id="51_beam_pixels"]
 [ext_resource type="Texture2D" uid="uid://cbhrt24mk0mcl" path="res://assets/player/shield_animations/mode2/Player Shield Skins-4.png.png" id="50_mic6c"]
 [ext_resource type="Texture2D" uid="uid://cs1qdnei3lxon" path="res://assets/player/shield_animations/mode2/Player Shield Skins-5.png.png" id="51_l024v"]
 [ext_resource type="Texture2D" uid="uid://3q5b32r0pvit" path="res://assets/player/shield_animations/mode2/Player Shield Skins-6.png.png" id="52_rrmto"]
@@ -379,6 +380,10 @@ antialiased = true
 points = PackedVector2Array(0, 0, 0, -2200)
 default_color = Color(0.68, 0.86, 1, 1)
 antialiased = true
+
+[node name="BeamPixels" type="Node2D" parent="LaserBeam"]
+rotation = -1.57079632679
+script = ExtResource("51_beam_pixels")
 
 [node name="Default" type="CollisionPolygon2D" parent="." unique_id=913328927]
 position = Vector2(0, -3)

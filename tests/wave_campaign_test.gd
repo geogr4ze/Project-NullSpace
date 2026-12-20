@@ -20,6 +20,10 @@ func _run() -> void:
 	_check(Wavecontrol.campaign.size() == 50, "All 50 validated waves loaded")
 	var previous_threat: int = 0
 	var introductions: Dictionary = {}
+	var harvester_total: int = 0
+	var harvester_counts: Array[int] = [
+		1, 0, 1, 0, 1, 1, 2, 1, 2, 2, 2, 1, 2, 3, 2, 2, 3, 2, 3, 2, 3
+	]
 	var early_rosters: Array[Dictionary] = [
 		{Wavecontrol.BASIC: 10},
 		{Wavecontrol.BASIC: 15},
@@ -45,6 +49,10 @@ func _run() -> void:
 				introductions[type] = number
 				if type != Wavecontrol.BASIC:
 					_check(count == 1, "New enemy type %d debuts with one ship" % type)
+		var harvesters: int = int(Wavecontrol.enemy_per_round.get(Wavecontrol.HARVESTER, 0))
+		var expected_harvesters: int = 0 if number < 30 else harvester_counts[number - 30]
+		_check(harvesters == expected_harvesters, "Wave %d exact Harvester roster" % number)
+		harvester_total += harvesters
 		_check(total > 0 and total == Wavecontrol.total_enemy_count, "Wave %d total" % number)
 		_check(threat > previous_threat and threat == Wavecontrol.wave_threat, "Wave %d increasing threat" % number)
 		var target_threat: int
@@ -81,9 +89,11 @@ func _run() -> void:
 		and introductions.get(Wavecontrol.SUPPORT) == 10
 		and introductions.get(Wavecontrol.TANK) == 15
 		and introductions.get(Wavecontrol.RAILGUN) == 20
-		and introductions.get(Wavecontrol.MINESHIP) == 25,
+		and introductions.get(Wavecontrol.MINESHIP) == 25
+		and introductions.get(Wavecontrol.HARVESTER) == 30,
 		"Enemy introductions are staged"
 	)
+	_check(harvester_total == 36, "Campaign contains 36 Harvesters across its late waves")
 	_check(previous_threat == 545, "Final wave budget")
 	_check(Wavecontrol.max_alive == 40, "Final wave simultaneous-enemy cap")
 	# Exercise the actual asynchronous scheduler with a small test cap.
@@ -190,6 +200,9 @@ func _on_campaign_spawn(type: int, generation: int, spawn_id: int) -> void:
 		"Spawned enemy type and wave match the scheduler")
 	actual_roster[enemy.type] = int(actual_roster.get(enemy.type, 0)) + 1
 	actual_spawn_count += 1
+	if type == Wavecontrol.HARVESTER:
+		_check(is_instance_valid(enemy.harvester) and enemy.health == 90,
+			"Campaign Harvester spawns with specialist AI and original hull health")
 	var before_kills: int = Wavecontrol.enemy_kc
 	Signalbus.kc_point.emit(generation - 1, spawn_id)
 	Signalbus.kc_point.emit(-1, -1)

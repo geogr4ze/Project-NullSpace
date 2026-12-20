@@ -3,11 +3,6 @@
 [ext_resource type="Script" uid="uid://dkftmcuf127kp" path="res://scripts/enemy_mine.gd" id="1_fbtuh"]
 [ext_resource type="Texture2D" uid="uid://db1xkksvu6myw" path="res://assets/enemies/abilities/Mine (1).png" id="2_umga8"]
 [ext_resource type="Texture2D" uid="uid://dee1kx0f5jfjs" path="res://assets/enemies/abilities/Mine (2).png" id="3_0120g"]
-[ext_resource type="Texture2D" uid="uid://c2ho7wd6pag7r" path="res://assets/enemies/abilities/explosion/Void Explosion Skins-1.png.png" id="4_4o7s4"]
-[ext_resource type="Texture2D" uid="uid://nc3sactlcw0" path="res://assets/enemies/abilities/explosion/Void Explosion Skins-2.png.png" id="5_d1yxh"]
-[ext_resource type="Texture2D" uid="uid://c23rkuryi5u5d" path="res://assets/enemies/abilities/explosion/Void Explosion Skins-3.png.png" id="6_iwtt1"]
-[ext_resource type="Texture2D" uid="uid://fj40axs7tvdd" path="res://assets/enemies/abilities/explosion/Void Explosion Skins-4.png.png" id="7_rscri"]
-[ext_resource type="Texture2D" uid="uid://d361ccn75eax0" path="res://assets/enemies/abilities/explosion/Void Explosion Skins-5.png.png" id="8_6lumf"]
 [ext_resource type="Theme" uid="uid://ccvaedgyc116f" path="res://resources/ui/hp_bar_theme.tres" id="9_taejy"]
 
 [ext_resource type="Script" path="res://scripts/visuals/ship_glow.gd" id="10_mine_glow"]
@@ -46,31 +41,6 @@ animations = [{
 "loop": true,
 "name": &"default",
 "speed": 1.0
-}, {
-"frames": [{
-"duration": 1.0,
-"texture": ExtResource("4_4o7s4")
-}, {
-"duration": 1.0,
-"texture": ExtResource("5_d1yxh")
-}, {
-"duration": 1.0,
-"texture": ExtResource("6_iwtt1")
-}, {
-"duration": 1.0,
-"texture": ExtResource("7_rscri")
-}],
-"loop": true,
-"name": &"explosion",
-"speed": 15.0
-}, {
-"frames": [{
-"duration": 1.0,
-"texture": ExtResource("8_6lumf")
-}],
-"loop": true,
-"name": &"fadeout",
-"speed": 5.0
 }]
 
 [node name="enemy_mine" type="RigidBody2D" unique_id=1647591188]

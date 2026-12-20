@@ -47,8 +47,12 @@ immediately cancels self-propelled movement; external forces remain separate.
 - The ship smoothly turns toward the existing predicted firing target, including while strafing.
   Shots always leave along the current visible barrel; there is no instantaneous aiming snap.
   Rapid player direction changes may evade the shot before the hull finishes turning.
-- Each successful shot applies a 150 px/s backwards velocity impulse opposite its actual direction.
-  Normal gliding absorbs the impulse and existing arena bounds still apply. Aim never snaps.
+- Each successful shot starts a separate 150 px/s backward kick along the actual projectile's
+  world-space direction. Normal steering is suppressed for 0.12 s, then smoothly restored over
+  0.18 s. The kick decays using the player's glide response, including during stun. Enhanced
+  shots reset the kick to their own firing direction rather than stacking residual recoil.
+  Gravity, repulsion, and arena bounds still apply; a blocked kick terminates at the boundary.
+  Aim never snaps.
 - A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.
   The flash originates at the muzzle and matches the projectile's actual firing direction.
 - The original projectile sprite and collision capsule remain unchanged; a restrained purple glow
@@ -63,6 +67,41 @@ godot --headless --path . res://tests/test_runner.tscn -- res://tests/railgunner
 ```
 
 Manually check the effect during actual shots and at different display frame rates.
+
+## Mine void explosions
+
+- Armed mines keep their original 10 HP, glow, collision, contact detonation,
+  and projectile damage response. Only armed mines are pulled by a deployed
+  gravity well; detonated mines do not receive gravity-well force.
+- The existing 304.56 px blast radius is marked by a stepped violet danger rim.
+  A brief 0.22-second flash and outward shock ring precede a dark singularity,
+  spinning fractured purple rings, and inward square particles. The shared
+  screen-space lens bends the rendered battlefield radially and tangentially,
+  with stepped displacement and restrained channel separation. Lens strength
+  increases during collapse while its affected area tracks the shrinking radius.
+  The danger outline and cursor preview draw above the lens for readability.
+- The shared world pass selects at most eight large/nearby active lenses; all
+  additional explosions still draw their original hazard art. It shades only the
+  union of selected bounds when there is no shake and is hidden when inactive.
+  Overlapping displacement is capped. Detonation applies up to 10 px of
+  visual-only shake for 0.24 s, falling off within 600 px of the player.
+  Only the strongest shake applies. The HUD and physical canvas transform,
+  input positions, ship movement and collision remain unchanged.
+- The collision stays full-sized for 1 second, contracts linearly for 0.97 s,
+  then disables. One tween drives the collision and visual radius together.
+  The remaining ember fades over 0.4 s before the mine is freed. The original
+  one-hit limit, damage, body momentum, and total lifetime are unchanged.
+- The integration test checks real rigid-body movement during the field,
+  exclusion of outside/detonated mines, actual player hits, and matching
+  collision and visual radius through the original timing. The void lens test
+  checks the single shared pass, screen-radius data, proximity/age shake,
+  HUD and input isolation, overlapping lens cap, and cleanup. Review the actual
+  screen-warp appearance and performance in a rendered gameplay session.
+
+```sh
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/mine_effects_test.gd
+godot --headless --path . res://tests/test_runner.tscn -- res://tests/void_lens_test.gd
+```
 
 ## Automated geometry tests
 
@@ -120,3 +159,19 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
 ## Limits
 
 The AI is deterministic steering, not a navigation-mesh/pathfinding system. It doesn't route around arbitrary static obstacles and doesn't change projectile damage. The values are initial gameplay tuning parameters; validate visually before merging.
+
+## Health bar and Harvester bubble visuals
+
+- Enemy hull and armed mine HP bars ease toward actual HP on damage and healing
+  (roughly 0.2 s to settle), using one continuously retargeted display fraction.
+  Existing visibility and fade timers remain intact. Enhancement and expiry change
+  maximum and actual HP immediately while retaining the displayed fill fraction.
+  Death, mine detonation and all other health-dependent mechanics remain immediate.
+- The Harvester's pickup shield is fully protective as its 0.20 s pixel assembly
+  plays. Its purple damage-only HP indicator uses the same easing. On break, a
+  detached 0.32 s outward shatter plays; interruption and absorption instead
+  produce a 0.20 s inward retraction. Gameplay ownership and release cooldown
+  are unchanged; the effects cannot block a projectile or pickup.
+- Run `tests/health_bubble_visuals_test.gd` through the headless test runner to
+  verify display retargeting, healing, enhancement, immediate lethal damage,
+  protection during formation, and detached effect lifetime and direction.

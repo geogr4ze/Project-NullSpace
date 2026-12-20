@@ -96,8 +96,8 @@ func _test_predictive_aim(rail: EnemyShip, player: Player) -> void:
 		"Stationary target uses its direct heading")
 
 
-## Exercise actual emitted projectiles, check no effects occur on denied shots,
-## and prove a successful shot applies one opposite-direction impulse with fading visuals.
+## Exercise emitted projectiles, denied shots, aligned recoil while steering and stunned,
+## smooth steering recovery, arena bounds, and the original fading projectile visuals.
 func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var shots: Array[RailgunBullet] = []
 	var observe: Callable = func(body: RigidBody2D) -> void:
@@ -112,13 +112,15 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	rail.motion_velocity = before
 	rail.railgun_entered = false
 	rail._on_shoot_timer_timeout()
-	_check(shots.is_empty() and rail.motion_velocity == before and _flashes(main).is_empty(),
-		"Entering railgun cannot fire, recoil or flash")
+	_check(shots.is_empty() and rail.motion_velocity == before and _flashes(main).is_empty()
+		and rail.railgun_recoil_velocity == Vector2.ZERO
+		and rail.railgun_recoil_lock_remaining == 0.0, "Entering railgun cannot fire, recoil or flash")
 	rail.railgun_entered = true
 	rail.apply_stun(2.0)
 	rail._on_shoot_timer_timeout()
-	_check(shots.is_empty() and rail.motion_velocity == before and _flashes(main).is_empty(),
-		"Stunned railgun cannot fire, recoil or flash")
+	_check(shots.is_empty() and rail.motion_velocity == before and _flashes(main).is_empty()
+		and rail.railgun_recoil_velocity == Vector2.ZERO
+		and rail.railgun_recoil_lock_remaining == 0.0, "Stunned railgun cannot fire, recoil or flash")
 	rail.stun_remaining = 0.0
 	rail._finish_stun()
 	rail.motion_velocity = before
@@ -137,10 +139,11 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var flash: MuzzleFlash = flashes[0]
 	_check(is_equal_approx(bullet.linear_velocity.length(), absf(rail.RGbullet_speed))
 		and is_equal_approx(rail.RGbullet_speed, -1000.0), "Projectile speed remains unchanged")
-	_check(rail.motion_velocity.is_equal_approx(
-		before - bullet.linear_velocity.normalized() * rail.RAILGUN_RECOIL_SPEED
-	) and is_equal_approx(rail.RAILGUN_RECOIL_SPEED, 150.0),
-		"Recoil is one 150 px/s impulse opposite the actual barrel direction")
+	var kick_direction: Vector2 = -bullet.linear_velocity.normalized()
+	_check(rail.motion_velocity.is_equal_approx(before)
+		and rail.railgun_recoil_velocity.is_equal_approx(kick_direction * rail.RAILGUN_RECOIL_SPEED)
+		and is_equal_approx(rail.RAILGUN_RECOIL_SPEED, 150.0),
+		"Shot starts an independent 150 px/s backward kick without replacing normal velocity")
 	_check(is_equal_approx(rail.global_rotation, heading), "Firing recoil does not snap ship aim")
 	_check(bullet.global_position.is_equal_approx(muzzle)
 		and bullet.linear_velocity.normalized().is_equal_approx(barrel),
@@ -155,12 +158,52 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	flash._process(0.075)
 	_check(flash.is_queued_for_deletion(), "Muzzle flash automatically expires")
 
-	# With thrust disabled, the newly applied recoil uses normal inertial deceleration.
-	var recoil: Vector2 = rail.motion_velocity
+	# Strong sideways momentum and an active dodge cannot redirect the initial kick.
+	var lateral: Vector2 = kick_direction.orthogonal()
+	rail.motion_velocity = lateral * rail.RAILGUN_RETREAT_SPEED
+	rail.incoming_dodge = lateral
+	rail.decision_timer = 100.0
+	var step: float = 1.0 / 60.0
+	var origin: Vector2 = rail.global_position
+	rail._physics_process(step)
+	var displacement: Vector2 = rail.global_position - origin
+	_check(displacement.dot(kick_direction) > 0.0
+		and absf(displacement.dot(lateral)) < 0.01,
+		"Actual initial displacement follows recoil despite simultaneous lateral steering")
+	rail.global_rotation += PI * 0.5
+	origin = rail.global_position
+	rail._physics_process(step)
+	displacement = rail.global_position - origin
+	_check(displacement.dot(kick_direction) > 0.0
+		and absf(displacement.dot(lateral)) < 0.01,
+		"Turning the hull after firing does not rotate the world-space kick")
+
+	# Stun continues to decay both movement and the existing kick using the glide response.
+	var recoil: Vector2 = rail.railgun_recoil_velocity
+	var movement: Vector2 = rail.motion_velocity
 	rail.apply_stun(1.0)
 	rail._physics_process(0.1)
-	_check(rail.motion_velocity.is_equal_approx(recoil * 0.85),
-		"Recoil decays smoothly through the existing gliding response")
+	_check(rail.railgun_recoil_velocity.is_equal_approx(recoil * 0.85)
+		and rail.motion_velocity.is_equal_approx(movement * 0.85),
+		"Stun preserves recoil direction and smoothly decays both velocity components")
+	rail.stun_remaining = 0.0
+	rail._finish_stun()
+
+	# As the kick window expires, the effective lateral motion blends back to full speed.
+	rail.motion_velocity = lateral * 100.0
+	origin = rail.global_position
+	rail._apply_external_motion(step)
+	var restored: float = (rail.global_position - origin).dot(lateral) / step
+	_check(restored > 0.0 and restored < 100.0,
+		"Steering gradually returns rather than snapping back after the kick")
+	for index: int in 20:
+		rail._apply_external_motion(step)
+	origin = rail.global_position
+	rail._apply_external_motion(step)
+	_check(is_zero_approx(rail.railgun_recoil_lock_remaining)
+		and absf((rail.global_position - origin).dot(lateral) / step - 100.0) < 0.1,
+		"Normal lateral movement is fully restored after the recovery")
+	_test_recoil_boundary(rail)
 
 	var collider: CollisionShape2D = bullet.get_node("Area2D/CollisionShape2D")
 	var shape: CapsuleShape2D = collider.shape as CapsuleShape2D
@@ -208,6 +251,22 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	if is_instance_valid(trail):
 		trail._process(trail.lifetime + 0.01)
 		_check(trail.is_queued_for_deletion(), "Detached wake cleans up after fading")
+
+
+## At an arena edge, verify a backward kick cannot push the ship off-screen
+## or be redirected into a sideways slide. Uses a fully entered Railgun.
+func _test_recoil_boundary(rail: EnemyShip) -> void:
+	var bounds: Rect2 = rail._railgun_arena()
+	rail.global_position = Vector2(bounds.position.x, bounds.get_center().y)
+	rail.motion_velocity = Vector2.ZERO
+	rail.railgun_recoil_velocity = Vector2(-1.0, 1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
+	rail.railgun_recoil_lock_remaining = (
+		rail.RAILGUN_RECOIL_KICK_SECONDS + rail.RAILGUN_RECOIL_STEERING_RECOVERY
+	)
+	rail._apply_external_motion(1.0 / 60.0)
+	_check(bounds.grow(0.01).has_point(rail.global_position)
+		and rail.railgun_recoil_velocity == Vector2.ZERO,
+		"A blocked recoil stops at the edge rather than sliding along it")
 
 
 ## Return only the temporary railgun flashes currently owned by the gameplay scene.
