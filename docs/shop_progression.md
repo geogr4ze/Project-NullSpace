@@ -10,21 +10,27 @@ Press the HUD shop button or M between waves to open the solid, screen-space hol
 The arena freezes in place. The Ship, Economy and Equipment tabs start visible. Mode tabs appear
 on purchase, and shield/blade tracks remain hidden until their equipment is owned. Exit with
 Return to game, Escape or M. The panel retracts without changing scene or recreating the ship.
+Shop rows wrap and stack their purchase controls at smaller viewport widths; the shield HUD
+row remains absent until unlocked, then expands with the same timeline as the heat row.
 
 ## Balance and stats
 
-`Shopcontrol.UPGRADES` is the authoritative item catalogue. Fifty independent upgrade tracks
+`Shopcontrol.UPGRADES` is the authoritative item catalogue. Fifty-one independent upgrade tracks
 and four equipment purchases use base prices and level caps. Most tracks have five levels;
 prices scale by 1, 1.8, 3, 4.5, 6.5 (rounded to whole credits). The purchase is applied only if
 credits cover the price, the shop is open, its equipment is owned, and its cap has not been met.
-Nothing is mutually exclusive. The base gun has one hit per projectile, with piercing purchasable.
+Nothing is mutually exclusive. The base gun fires one shot per click, at most twice per second,
+and hits one target.
+Automatic fire costs 75 credits; firing-frequency and piercing upgrades are separate.
 Stock projectile travel is 1,000 px (gun), 1,200 px (wave), and 1,400 px (laser); range upgrades
-increase those distances, and the continuous laser and particles match its nominal range.
+increase those distances. At the gun’s range limit, its shot loses collision and damage, then
+fades and shrinks into blue pixels over 0.24 seconds. The continuous laser and particles
+match its nominal range.
 
 The current roster awards 24,896 base credits before the final wave, excluding multipliers.
 The reward track costs more than ordinary upgrades and adds 10 percentage points per tier,
 up to 1.5x. Even a theoretical full-run 1.5x multiplier yields only 37,344 credits before wave 50;
-the catalogue costs approximately 76,448 credits, so buying everything remains impossible.
+the catalogue costs approximately 76,540 credits, so buying everything remains impossible.
 These are initial design balance values, not playtest-proven difficulty settings. Credit rewards
 and wave rosters themselves are unchanged.
 

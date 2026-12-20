@@ -13,7 +13,7 @@ together, so attacks use the same mouse-aimed heading.
 | S | Move down |
 | A | Move left |
 | D | Move right |
-| Left mouse button | Fire primary or hold/release to charge/execute selected alternate |
+| Left mouse button | Click to fire stock gun; hold with Automatic fire or charged modes/alternates |
 | Right mouse button | Default/laser: toggle primary/alternate; wave: instant pulse |
 | Right-click during alternate charge | Cancel charge and return to primary mode |
 | Scroll down / up | Next / previous unlocked weapon; wraps around |
@@ -24,6 +24,8 @@ not exceed the configured `max_speed`. Existing movement acceleration,
 screen-boundary clamping and weapon firing rules remain. Mode changes are
 blocked while firing, charging a secondary, dashing or playing the shield animation. Scroll skips
 locked modes; number keys cannot select a locked mode. HUD clicks do not fire.
+The stock gun requires fresh clicks with a 0.5-second cooldown; a click during cooldown
+is not buffered. Buying Automatic fire enables repeat shots while holding the button.
 
 Default mode: right-click once, then hold left-click to retract the shield and
 charge a dash; release to travel 150–500 px toward the crosshair at 900 px/s. The shield

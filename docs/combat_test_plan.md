@@ -9,7 +9,10 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - Verify wave repulsion/stun and laser gravity anchor are mode-specific, non-damaging secondaries (see [secondary abilities](secondary_abilities.md)).
 
 ## Shooting (left click; wheel or 1, 2, 3 select modes)
-- Default weapon: automatic shooting works with the shop option enabled. Energy decreases once for each projectile.
+- Default weapon: one shot per click (0.5 s minimum stock interval). Automatic fire allows
+  repeat shots with the button held after purchase. Energy decreases once per projectile.
+- At the gun's range limit, the shot loses collision immediately and fades into blue pixels.
+  Shots already offscreen still clean up immediately.
 - Wave weapon: charge-up takes roughly 0.7 seconds, then shoots; releasing Fire resets the charge.
 - Laser weapon: 1.25-second charge, heat on successful shots, and cooling at 1 unit/second when not firing (including while overheated or in other modes). Maximum heat locks firing until fully cooled.
 - Switching modes after firing must not change a projectile already in flight.

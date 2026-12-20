@@ -217,7 +217,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not secondary_held:
 				secondary_held = true
 				secondary_requested = true
-		elif not secondary_charging and not secondary_requested:
+		elif not secondary_charging and not secondary_requested and not fire_held:
 			fire_held = true
 			fire_requested = true
 	elif event.is_action_pressed("secondary_ability"):
@@ -276,9 +276,7 @@ func _physics_process(delta: float) -> void:
 	elif Modecontrol.mode == Modecontrol.MODE1:
 		mode1_control(delta)
 	else:
-		if fire_held:
-			fire()
-		elif fire_requested:
+		if fire_requested or (fire_held and Shopcontrol.upgrade_level("autofire") > 0):
 			fire()
 	fire_requested = false
 	_update_laser_heat(delta)
@@ -1042,7 +1040,7 @@ func fire() -> bool:
 	energy -= energy_cost
 	var cooldown: float = delay
 	if Modecontrol.mode == Modecontrol.DEFAULT:
-		cooldown *= 0.05 / Shopcontrol.increase("fire_rate", 0.1)
+		cooldown /= Shopcontrol.increase("fire_rate", 0.1)
 	elif Modecontrol.mode == Modecontrol.MODE1:
 		cooldown *= 0.05
 	shot_timer.start(cooldown)

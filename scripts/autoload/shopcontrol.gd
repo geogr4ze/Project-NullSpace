@@ -30,6 +30,8 @@ const UPGRADES: Dictionary = {
 		"cost": 120, "max": 5, "effect": "+1 damage per projectile", "requires": ""},
 	"fire_rate": {"tab": "Ship", "group": "Default gun", "label": "Fire rate",
 		"cost": 95, "max": 5, "effect": "+10% firing frequency", "requires": ""},
+	"autofire": {"tab": "Ship", "group": "Default gun", "label": "Automatic fire",
+		"cost": 75, "max": 1, "effect": "Hold left-click to repeat fire", "requires": ""},
 	"accuracy": {"tab": "Ship", "group": "Default gun", "label": "Accuracy",
 		"cost": 40, "max": 5, "effect": "-15% base shot spread", "requires": ""},
 	"bullet_speed": {"tab": "Ship", "group": "Default gun", "label": "Projectile speed",

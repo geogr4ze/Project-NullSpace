@@ -9,6 +9,7 @@ const TANK_SHIELD_LAYER: int = 1 << 9
 const TANK_SWEEP_MASK: int = ENEMY_LAYER | TANK_SHIELD_LAYER
 const MINE_LAYER: int = 1 << 4
 const WAVE_STRIP_COUNT: int = 16
+const FIZZLE_SECONDS: float = 0.24
 const WavePixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
 const ProjectileBounds = preload("res://scripts/combat/projectile_bounds.gd")
 
@@ -20,6 +21,7 @@ var previous_position: Vector2 = Vector2.ZERO
 var cleanup_radius: float = 32.0
 var launch_position: Vector2
 var travel_limit: float
+var dissipating: bool = false
 # All wave instances share the same immutable artwork geometry.
 static var cached_wave_sources: Array[Rect2] = []
 var wave_sources: Array[Rect2] = []
@@ -321,13 +323,19 @@ func is_outside_playfield() -> bool:
 # Area2D enter events can miss a fast projectile that crosses an entire
 # tank in one physics step. Sweep its travel segment against enemy areas
 # as a fallback; the tank handles its own shield/hull precedence.
-## Remove shots beyond the viewport or purchased travel limit; sweep the previous-to-current
+## Remove offscreen shots, dissolve expired gun shots, and sweep the previous-to-current
 ## segment to catch missed fast collisions, update position history and damage enemies.
 func _physics_process(_delta: float) -> void:
-	if is_queued_for_deletion():
+	if is_queued_for_deletion() or dissipating:
 		return
-	if is_outside_playfield() or global_position.distance_to(launch_position) >= travel_limit:
+	if is_outside_playfield():
 		queue_free()
+		return
+	if global_position.distance_to(launch_position) >= travel_limit:
+		if weapon_mode == Modecontrol.DEFAULT:
+			_begin_range_fizzle()
+		else:
+			queue_free()
 		return
 	var current_position: Vector2 = global_position
 	if weapon_mode == Modecontrol.MODE1:
@@ -387,9 +395,36 @@ func spawn_shield_impact(impact: Vector2) -> void:
 	effect.burst(impact)
 
 
-## Record a unique target hit and consume one pierce; return false for repeated targets, exhausted pierce or a queued projectile.
+## Stop the expired shot's movement, damage and threat tracking immediately.
+## Dissolve its original sprite and glow into five short-lived palette-matched pixels.
+func _begin_range_fizzle() -> void:
+	dissipating = true
+	remove_from_group("player_projectiles")
+	global_position = launch_position + launch_position.direction_to(global_position) * travel_limit
+	linear_velocity = Vector2.ZERO
+	set_deferred("freeze", true)
+	set_deferred("collision_layer", 0)
+	$CollisionShape2D.set_deferred("disabled", true)
+	set_physics_process(false)
+	var skin: AnimatedSprite2D = $Skin
+	var effect: WavePixelTrail = WavePixelTrail.new()
+	effect.name = "RangeFizzlePixels"
+	effect.lifetime = FIZZLE_SECONDS
+	add_child(effect)
+	effect.burst(global_position)
+	var dissolve: Tween = create_tween().set_parallel(true)
+	dissolve.tween_property(skin, "modulate:a", 0.0, FIZZLE_SECONDS)
+	dissolve.tween_property(skin, "scale", skin.scale * 0.15, FIZZLE_SECONDS)
+	dissolve.tween_property(projectile_glow, "modulate:a", 0.0, FIZZLE_SECONDS)
+	dissolve.tween_property(projectile_glow, "scale",
+		projectile_glow.scale * 0.15, FIZZLE_SECONDS)
+	dissolve.chain().tween_callback(queue_free)
+
+## Record a unique in-range target hit and consume one pierce; reject expired or repeated hits.
 func register_hit(target: Node2D) -> bool:
-	if is_queued_for_deletion() or pierce <= 0:
+	if is_queued_for_deletion() or dissipating or pierce <= 0:
+		return false
+	if weapon_mode == Modecontrol.DEFAULT and global_position.distance_to(launch_position) >= travel_limit:
 		return false
 	var target_id: int = target.get_instance_id()
 	if hit_targets.has(target_id):

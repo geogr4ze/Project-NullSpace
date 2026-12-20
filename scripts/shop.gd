@@ -16,7 +16,8 @@ var overlay: Control
 var panel: PanelContainer
 var balance_label: Label
 var exit_button: Button
-var tab_row: HBoxContainer
+var tab_row: HFlowContainer
+var compact_rows: bool = false
 var items: VBoxContainer
 var scroll: ScrollContainer
 var active_tab: String = "Ship"
@@ -39,15 +40,11 @@ func _ready() -> void:
 	panel.theme = _shop_theme()
 	overlay.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 100.0
-	panel.offset_right = -100.0
-	panel.offset_top = 75.0
-	panel.offset_bottom = -75.0
 	panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
-	var header: HBoxContainer = HBoxContainer.new()
+	var header: HFlowContainer = HFlowContainer.new()
 	content.add_child(header)
 	var title: Label = _label("SHIP SYSTEMS", 34, TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -58,18 +55,26 @@ func _ready() -> void:
 	exit_button.text = "Return to game"
 	exit_button.pressed.connect(_on_button_pressed)
 	header.add_child(exit_button)
-	tab_row = HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 8)
+	tab_row = HFlowContainer.new()
+	tab_row.add_theme_constant_override("h_separation", 8)
+	tab_row.add_theme_constant_override("v_separation", 8)
 	content.add_child(tab_row)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	content.add_child(scroll)
 	items = VBoxContainer.new()
 	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_theme_constant_override("separation", 8)
-	scroll.add_child(items)
+	var gutter: MarginContainer = MarginContainer.new()
+	gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gutter.add_theme_constant_override("margin_right", 10)
+	scroll.add_child(gutter)
+	gutter.add_child(items)
 	Signalbus.shop_money_changed.connect(_on_balance_changed)
+	_layout_panel()
+	overlay.resized.connect(_layout_panel)
 	_refresh()
 	# Scale the solid display, not its opacity, for the hologram opening effect.
 	panel.resized.connect(_center_pivot)
@@ -111,6 +116,22 @@ func _label(value: String, font_size: int, tint: Color) -> Label:
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", tint)
 	return label
+
+## Fit the overlay to the available viewport and reflow upgrade rows at smaller widths.
+## Preserve the selected category and scroll position on layout changes.
+func _layout_panel() -> void:
+	var margin_x: float = clampf(overlay.size.x * 0.06, 12.0, 100.0)
+	var margin_y: float = clampf(overlay.size.y * 0.08, 12.0, 75.0)
+	panel.offset_left = margin_x
+	panel.offset_right = -margin_x
+	panel.offset_top = margin_y
+	panel.offset_bottom = -margin_y
+	var next_compact: bool = overlay.size.x - 2.0 * margin_x < 1000.0
+	if next_compact == compact_rows:
+		return
+	compact_rows = next_compact
+	if not upgrade_buttons.is_empty() and not closing:
+		_on_balance_changed()
 
 ## Center the transform origin after the container lays out or the window resizes.
 func _center_pivot() -> void:
@@ -181,40 +202,52 @@ func _add_item(id: String, item: Dictionary) -> void:
 	var card: PanelContainer = PanelContainer.new()
 	card.add_theme_stylebox_override("panel", _style(PANEL, Color("#434b57"), 1, 10))
 	items.add_child(card)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	var row: BoxContainer
+	if compact_rows:
+		row = VBoxContainer.new()
+	else:
+		row = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
 	card.add_child(row)
 	var details: VBoxContainer = VBoxContainer.new()
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(details)
-	details.add_child(_label(item["label"], 24, TEXT))
-	details.add_child(_label(item["effect"], 19, MUTED))
+	var title: Label = _label(item["label"], 24, TEXT)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	details.add_child(title)
+	var description: Label = _label(item["effect"], 19, MUTED)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	details.add_child(description)
+	var controls: HBoxContainer = HBoxContainer.new()
+	controls.add_theme_constant_override("separation", 12)
+	controls.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.add_child(controls)
 	var level: int = Shopcontrol.upgrade_level(id)
 	var count: int = item["max"]
 	var equipment: bool = id.begins_with("unlock_")
 	if equipment and Shopcontrol.owns(id):
 		level = count
 	var tiers: HBoxContainer = HBoxContainer.new()
-	tiers.custom_minimum_size = Vector2(150.0, 0.0)
-	row.add_child(tiers)
+	tiers.custom_minimum_size = Vector2(124.0, 0.0)
+	controls.add_child(tiers)
 	for index: int in count:
 		var segment: ColorRect = ColorRect.new()
 		segment.color = BLUE if index < level else Color("#343943")
-		segment.custom_minimum_size = Vector2(20, 16)
+		segment.custom_minimum_size = Vector2(16, 16)
 		segment.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		segment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tiers.add_child(segment)
 	var progress: Label = _label("%d/%d" % [level, count], 20, TEXT)
 	progress.custom_minimum_size.x = 55.0
-	row.add_child(progress)
+	controls.add_child(progress)
 	var button: Button = Button.new()
-	button.custom_minimum_size.x = 145.0
+	button.custom_minimum_size.x = 120.0
 	button.text = ("Owned" if equipment else "MAX") if level >= count else (
 		"$%d" % Shopcontrol.upgrade_cost(id)
 	)
 	button.disabled = not Shopcontrol.can_buy(id)
 	button.pressed.connect(_purchase.bind(id))
-	row.add_child(button)
+	controls.add_child(button)
 	upgrade_buttons[id] = button
 
 ## Consume Escape or the shop hotkey while paused and close the overlay once.

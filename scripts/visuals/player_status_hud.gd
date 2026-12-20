@@ -7,6 +7,7 @@ signal shop_row_changed(row_y: float)
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const TRANSITION_SECONDS: float = 0.30
 const COUNTER_SHIFT: float = 42.0
+const SHIELD_ROW_SHIFT: float = 37.0
 const COUNTER_ORIGIN_Y: float = 97.0
 const COUNTER_SPACING: float = 41.0
 const SHOP_GAP: float = 12.0
@@ -108,6 +109,7 @@ var counters: Array[Label] = []
 var wave_label: Label
 var tabs: Array[Control] = []
 var transition: float = 0.0
+var shield_transition: float = 0.0
 var last_shop_row_y: float = -1.0
 var overheat_elapsed: float = 0.0
 var bar_font := FontVariation.new()
@@ -132,6 +134,8 @@ func configure(
 	wave_label = wave
 	tabs = controls
 	transition = 1.0 if _should_show_heat() else 0.0
+	# UI may be ready before the player initializes an already owned shield.
+	shield_transition = 1.0 if Shopcontrol.bought_shield else 0.0
 	health_display.reset(player.health, player.max_health)
 	shield_display.reset(_shield_points(), player.max_shield)
 	for label: Label in counters:
@@ -145,7 +149,7 @@ func configure(
 	wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layout_counters()
 
-## Advance or reverse the heat timeline only when the weapon and remaining heat permit it.
+## Advance the shield ownership and heat timelines independently.
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
 ## Coordinates are viewport-local so player movement near the corner does not obscure combat.
 func _process(delta: float) -> void:
@@ -156,10 +160,12 @@ func _process(delta: float) -> void:
 	health_display.advance(player.health, player.max_health, delta)
 	shield_display.advance(_shield_points(), player.max_shield, delta)
 	transition = move_toward(transition, target, delta / TRANSITION_SECONDS)
+	var shield_target: float = 1.0 if player.shield_conf else 0.0
+	shield_transition = move_toward(shield_transition, shield_target, delta / TRANSITION_SECONDS)
 	_layout_counters()
 	var ship_position: Vector2 = player.get_global_transform_with_canvas().origin
 	for index: int in 3:
-		var area := Rect2(Vector2(ICON_ORIGIN_X, BAR_POSITIONS[index].y),
+		var area := Rect2(Vector2(ICON_ORIGIN_X, _bar_position(index).y),
 			Vector2(BAR_ORIGIN_X - ICON_ORIGIN_X + BAR_SIZES[index].x,
 				BAR_SIZES[index].y))
 		row_opacity[index] = _ease_opacity(row_opacity[index], area, ship_position, delta)
@@ -183,6 +189,7 @@ func _process(delta: float) -> void:
 ## The independent shop retraction tween remains horizontal, even as this row moves.
 func _layout_counters() -> void:
 	var offset: float = COUNTER_SHIFT * smoothstep(0.0, 0.60, transition)
+	offset -= _missing_shield_space()
 	for index: int in counters.size():
 		var label: Label = counters[index]
 		label.position = Vector2(BAR_ORIGIN_X,
@@ -267,8 +274,10 @@ func _draw() -> void:
 		return
 	_draw_vital(0, 0, health_display, "%d / %d" % [player.health, player.max_health],
 		GREEN, HEALTH_LOSS)
-	_draw_vital(1, _shield_icon_index(), shield_display,
-		"%d / %d" % [_shield_points(), player.max_shield], BLUE, SHIELD_LOSS)
+	if shield_transition > 0.0:
+		_draw_vital(1, _shield_icon_index(), shield_display,
+			"%d / %d" % [_shield_points(), player.max_shield], BLUE, SHIELD_LOSS,
+			shield_transition)
 	if transition > 0.0:
 		var icon_alpha: float = smoothstep(0.22, 0.65, transition) * row_opacity[2]
 		var width_fraction: float = smoothstep(0.36, 1.0, transition)
@@ -285,18 +294,31 @@ func _draw() -> void:
 			counters[index].position.y + (counters[index].size.y - ICON_SIZE) * 0.5)
 		_draw_icon(index + 3, origin, COUNTER_COLORS[index], row_opacity[index + 3])
 
+## Return the vertical space reclaimed before the shield's expansion completes.
+func _missing_shield_space() -> float:
+	return SHIELD_ROW_SHIFT * (1.0 - smoothstep(0.0, 0.60, shield_transition))
+
+## Return the current bar origin, shifting heat up when there is no shield row.
+func _bar_position(index: int) -> Vector2:
+	var origin: Vector2 = BAR_POSITIONS[index]
+	if index == 2:
+		origin.y -= _missing_shield_space()
+	return origin
+
 ## Return the icon's screen-space origin centered vertically on the specified status bar.
 func _bar_icon_origin(index: int) -> Vector2:
 	return Vector2(ICON_ORIGIN_X,
-		BAR_POSITIONS[index].y + (BAR_SIZES[index].y - ICON_SIZE) * 0.5)
+		_bar_position(index).y + (BAR_SIZES[index].y - ICON_SIZE) * 0.5)
 
 ## Draw a vital row and its damage flash, using live numbers and display-only fill fractions.
 func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: String,
-		tint: Color, loss_tint: Color) -> void:
+		tint: Color, loss_tint: Color, progress: float = 1.0) -> void:
 	var opacity: float = row_opacity[index]
 	var icon_tint: Color = tint.lerp(Color.WHITE, display.flash_strength())
-	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, opacity)
-	_draw_gauge(index, display.fill_fraction, value, tint, 1.0, opacity,
+	var icon_alpha: float = smoothstep(0.22, 0.65, progress) * opacity
+	var width_fraction: float = smoothstep(0.36, 1.0, progress)
+	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, icon_alpha)
+	_draw_gauge(index, display.fill_fraction, value, tint, width_fraction, opacity,
 		display.trail_fraction, loss_tint)
 
 ## Draw a gauge with independent width, solid fill and optional trailing damage segment.
@@ -307,7 +329,7 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 	var dimensions := Vector2(BAR_SIZES[index].x * width_fraction, BAR_SIZES[index].y)
 	if dimensions.x < 9.0:
 		return
-	var bounds := Rect2(BAR_POSITIONS[index], dimensions)
+	var bounds := Rect2(_bar_position(index), dimensions)
 	draw_rect(bounds, _alpha(INK, opacity))
 	draw_rect(bounds.grow(-2.0), _alpha(FRAME, opacity))
 	var track: Rect2 = bounds.grow(-4.0)

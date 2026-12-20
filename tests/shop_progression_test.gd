@@ -7,6 +7,8 @@ const Ability = preload("res://scripts/combat/secondary_ability.gd")
 const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
 const Pulse = preload("res://scripts/combat/repulsion_pulse.gd")
 const Pickup = preload("res://scripts/energy.gd")
+const Shop = preload("res://scripts/shop.gd")
+const StatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 var failures: int = 0
 
 ## Defer the regression test until the autoloads exist.
@@ -43,7 +45,7 @@ func _run() -> void:
 	Shopcontrol.shopmoney = 1000000.0
 	_check(not Shopcontrol.buy("hull"), "Purchases fail while the shop is closed")
 	main.hud.get_node("Buttons").shop_control()
-	var shop = main.hud.get_node("Shop")
+	var shop: Shop = main.hud.get_node("Shop")
 	await get_tree().create_timer(0.25, true).timeout
 	_check(get_tree().paused and Shopcontrol.shop_open and player.position == stock_position,
 		"Overlay pauses the existing player without replacing or moving it")
@@ -54,6 +56,11 @@ func _run() -> void:
 		and not shop.tab_buttons.has("Heavy Armament"), "Initially only three tabs are present")
 	_check(not shop.upgrade_buttons.has("shield") and not shop.upgrade_buttons.has("dash_damage"),
 		"Locked equipment upgrades are hidden in the Ship tab")
+	var status: StatusHUD = main.hud.status_hud
+	_check(is_zero_approx(status.shield_transition)
+		and is_equal_approx(status._missing_shield_space(), status.SHIELD_ROW_SHIFT),
+		"Unpurchased shield does not occupy a HUD row")
+	await _check_shop_width(shop)
 	var balance: float = Shopcontrol.shopmoney
 	_check(not Shopcontrol.buy("wave_damage") and not Shopcontrol.buy("shield")
 		and not Shopcontrol.buy("invalid") and Shopcontrol.shopmoney == balance,
@@ -63,13 +70,33 @@ func _run() -> void:
 	_check(Shopcontrol.bought_mode1 and shop.tab_buttons.has("Shockwave")
 		and not shop.tab_buttons.has("Heavy Armament"), "Wave purchase reveals only Shockwave")
 	shop.upgrade_buttons["unlock_mode2"].pressed.emit()
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	status._process(0.3)
+	_check(is_zero_approx(status.shield_transition)
+		and is_equal_approx(status._bar_position(2).y, status.BAR_POSITIONS[1].y),
+		"Heat docks directly below hull while the shield is still locked")
+	var collapsed_y: float = status.counters[0].position.y
 	shop.upgrade_buttons["unlock_shield"].pressed.emit()
 	shop.upgrade_buttons["unlock_blades"].pressed.emit()
 	_check(shop.tab_buttons.size() == 5 and player.shield_conf and player.shield == 25
 		and Shopcontrol.bought_blades, "All equipment is available after real purchases")
 	_check(not Shopcontrol.buy("unlock_blades"), "Equipment cannot be bought twice")
+	status._process(0.09)
+	_check(status.shield_transition > 0.0 and status.shield_transition < 1.0
+		and is_equal_approx(status.transition, 1.0)
+		and status.counters[0].position.y > collapsed_y
+		and status.counters[0].position.y < collapsed_y + status.SHIELD_ROW_SHIFT,
+		"Shield expands while moving the existing heat row and counters")
+	status._process(0.21)
+	_check(is_equal_approx(status.shield_transition, 1.0)
+		and is_equal_approx(status._bar_position(2).y, status.BAR_POSITIONS[2].y),
+		"Shield and heat occupy separate rows once expanded")
+	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	status._process(0.3)
 	shop._select("Ship")
-	_check(shop.upgrade_buttons.has("shield") and shop.upgrade_buttons.has("dash_damage"),
+	await _check_shop_width(shop)
+	_check(shop.upgrade_buttons.has("shield") and shop.upgrade_buttons.has("dash_damage")
+		and shop.upgrade_buttons.has("autofire"),
 		"Purchased shield and blades reveal their upgrade tracks")
 	shop.upgrade_buttons["hull"].pressed.emit()
 	_check(player.health == 60 and player.max_health == 60
@@ -104,6 +131,10 @@ func _run() -> void:
 	await get_tree().create_timer(0.25, true).timeout
 	_check(not get_tree().paused and not Shopcontrol.shop_open and player.position == stock_position,
 		"Closing preserves the actual arena and player")
+	status._process(status.TRANSITION_SECONDS)
+	_check(is_equal_approx(status.shield_transition, 1.0)
+		and is_zero_approx(status._missing_shield_space()),
+		"Purchased shield restores its HUD row after expansion")
 	var projectile: Projectile = _projectile(main, Modecontrol.DEFAULT)
 	_check(projectile.damage == 2 and projectile.pierce == 2
 		and is_equal_approx(projectile.travel_limit, 1120.0), "Projectile captures live upgrades")
@@ -143,6 +174,37 @@ func _run() -> void:
 		and not Shopcontrol.bought_blades and not Shopcontrol.bought_shield,
 		"Starting another run resets all purchases and multipliers")
 	get_tree().quit(1 if failures else 0)
+
+## Verify each category's purchase buttons fit the scroll region at full and compact widths.
+## Resize the overlay itself to simulate smaller viewports without changing the arena.
+func _check_shop_width(shop: Shop) -> void:
+	var original_size: Vector2 = shop.overlay.size
+	var original_tab: String = shop.active_tab
+	for width: float in [original_size.x, 880.0, 640.0]:
+		shop.overlay.size.x = width
+		await get_tree().process_frame
+		for tab: String in Shopcontrol.TABS:
+			if not Shopcontrol.tab_available(tab):
+				continue
+			shop._select(tab)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var right_edge: float = shop.scroll.get_v_scroll_bar().get_global_rect().position.x
+			for button: Button in shop.upgrade_buttons.values():
+				_check(button.get_global_rect().end.x <= right_edge + 0.5,
+					"%s purchases fit within the scroll area at width %d" % [tab, width])
+			var panel_right: float = shop.panel.get_global_rect().end.x
+			for button: Button in shop.tab_buttons.values():
+				_check(button.get_global_rect().end.x <= panel_right - 20.0 + 0.5,
+					"Tabs stay within panel padding at width %d" % width)
+			_check(shop.exit_button.get_global_rect().end.x <= panel_right - 20.0 + 0.5
+				and shop.balance_label.get_global_rect().end.x <= panel_right - 20.0 + 0.5,
+				"Header stays within panel padding at width %d" % width)
+			_check(panel_right <= width + 0.5,
+				"Panel stays inside the viewport at width %d" % width)
+	shop.overlay.size = original_size
+	shop._select(original_tab)
+	await get_tree().process_frame
 
 ## Create a projectile using the real scene and capture the selected mode's purchased stats.
 func _projectile(main: Main, mode: int) -> Projectile:

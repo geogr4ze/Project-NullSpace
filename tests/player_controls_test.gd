@@ -187,6 +187,34 @@ func _test_gameplay_inputs() -> void:
 	player._physics_process(1.0 / 60.0)
 	_check(player.energy == original_energy - player.energy_cost, "Left click fires a shot")
 	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Cannot switch weapons while firing")
+	_check(is_equal_approx(player.shot_timer.remaining, 0.5), "Stock cooldown is half a second")
+	player._physics_process(0.6)
+	_check(player.energy == original_energy - player.energy_cost,
+		"Holding the stock gun never repeats fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(0.01)
+	_check(player.energy == original_energy - 2 * player.energy_cost,
+		"A fresh click fires the next stock shot")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(0.01)
+	player._physics_process(0.6)
+	_check(player.energy == original_energy - 2 * player.energy_cost,
+		"A click during cooldown cannot turn into buffered automatic fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	Shopcontrol.shop_open = true
+	Shopcontrol.shopmoney = 1000.0
+	_check(Shopcontrol.buy("autofire") and Shopcontrol.buy("fire_rate"),
+		"Automatic fire and firing frequency are independent purchases")
+	Shopcontrol.shop_open = false
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(0.01)
+	_check(is_equal_approx(player.shot_timer.remaining, 0.5 / 1.1),
+		"Purchased firing frequency reduces the real cooldown")
+	player._physics_process(0.46)
+	_check(player.energy == original_energy - 4 * player.energy_cost,
+		"Purchased automatic fire repeats after cooldown while held")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_check(not player.fire_held, "Releasing left click stops holding Fire")
 
