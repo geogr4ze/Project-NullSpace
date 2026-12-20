@@ -36,7 +36,7 @@ while still allowing aim; both suppress the shield until the charge ends
 (or the dash completes). Four blue diagonal crosshair markers indicate
 charged alternate selection independently of charge and cooldown. Wave mode
 always uses the primary cursor; the pulse does not interrupt left-click firing.
-Dash costs 2 energy; the optional (currently unlocked) blades grow during charge
+Dash costs 2 energy; the optional purchased blades grow during charge
 and deal 6 damage per struck enemy once per dash.
 The contextual target preview vanishes on release or cancellation;
 the crosshair ring shows the selected ability's independent cooldown until ready.

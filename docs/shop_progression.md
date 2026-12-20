@@ -1,0 +1,37 @@
+# Shop and progression
+
+A run begins with the stock single-target gun and dash. Shield, energy blades, Shockwave
+(the existing wave mode and pulse), and Heavy Armament (laser and gravity well) are separately
+purchased. The latter two are display labels only: original mode IDs and input actions remain.
+Both campaign and sandbox have the same unlocks and zero credits. Sandbox retains its 10,000
+starting energy and balance editors. Reset Ship retains purchases; a new run clears them.
+
+Press the HUD shop button or M between waves to open the solid, screen-space holographic panel.
+The arena freezes in place. The Ship, Economy and Equipment tabs start visible. Mode tabs appear
+on purchase, and shield/blade tracks remain hidden until their equipment is owned. Exit with
+Return to game, Escape or M. The panel retracts without changing scene or recreating the ship.
+
+## Balance and stats
+
+`Shopcontrol.UPGRADES` is the authoritative item catalogue. Fifty independent upgrade tracks
+and four equipment purchases use base prices and level caps. Most tracks have five levels;
+prices scale by 1, 1.8, 3, 4.5, 6.5 (rounded to whole credits). The purchase is applied only if
+credits cover the price, the shop is open, its equipment is owned, and its cap has not been met.
+Nothing is mutually exclusive. The base gun has one hit per projectile, with piercing purchasable.
+Stock projectile travel is 1,000 px (gun), 1,200 px (wave), and 1,400 px (laser); range upgrades
+increase those distances, and the continuous laser and particles match its nominal range.
+
+The current roster awards 24,896 base credits before the final wave, excluding multipliers.
+The reward track costs more than ordinary upgrades and adds 10 percentage points per tier,
+up to 1.5x. Even a theoretical full-run 1.5x multiplier yields only 37,344 credits before wave 50;
+the catalogue costs approximately 76,448 credits, so buying everything remains impossible.
+These are initial design balance values, not playtest-proven difficulty settings. Credit rewards
+and wave rosters themselves are unchanged.
+
+## Verification
+
+Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/shop_progression_test.gd`.
+This checks the starting loadout, locked mode selection, actual overlay purchases and dynamic tabs,
+transaction safety and caps, representative live stat changes, and economy constraints. Existing
+combat tests equip their fixture's required equipment before exercising upgraded combat systems.
+Manually check presentation, opening/closing, scroll/navigation, and balance with a normal playthrough.

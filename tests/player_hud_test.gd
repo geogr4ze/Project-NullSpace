@@ -15,6 +15,9 @@ func _ready() -> void:
 func _run() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
+	Shopcontrol.bought_mode1 = true
+	Shopcontrol.bought_mode2 = true
+	Shopcontrol.bought_shield = true
 	Wavecontrol.reset_run()
 	var main: Node2D = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	add_child(main)

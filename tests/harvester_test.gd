@@ -18,6 +18,9 @@ func _run() -> void:
 	add_child(arena)
 	var player: Node2D = arena.get_node("Player")
 	player.set_physics_process(false)
+	# Isolate the purchased shield interactions from the stock-loadout regression test.
+	Shopcontrol.bought_shield = true
+	player._on_shield()
 	# The inherited player scene starts outside the viewport before its entry animation.
 	var center: Vector2 = arena.get_node("PlayerStartPos").global_position
 	player.global_position = center

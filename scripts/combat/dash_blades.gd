@@ -94,7 +94,7 @@ func sweep(start: Vector2, finish: Vector2, facing: float) -> void:
 	for side: int in [-1, 1]:
 		var points: PackedVector2Array = PackedVector2Array()
 		for point: Vector2 in blade_outline(charge, side):
-			var offset: Vector2 = point.rotated(facing)
+			var offset: Vector2 = (point * Shopcontrol.increase("blade_size", 0.1)).rotated(facing)
 			points.append(start + offset)
 			points.append(finish + offset)
 		var hull: PackedVector2Array = Geometry2D.convex_hull(points)
@@ -131,7 +131,8 @@ func _register_strike(target: Node, shield_contact: bool = false) -> void:
 	if hit_targets.has(target_id):
 		return
 	hit_targets[target_id] = true
-	target.call("receive_dash_blade_hit", DAMAGE, shield_contact)
+	target.call("receive_dash_blade_hit",
+		DAMAGE + 2 * Shopcontrol.upgrade_level("dash_damage"), shield_contact)
 
 ## Return one discrete palette tone from the inner blade root toward its outer cutting edge.
 ## Column must be in [0, column_count); count must be positive. A one-cell tip uses bright blue.
@@ -148,6 +149,8 @@ static func blade_cell_color(column: int, column_count: int) -> Color:
 ## Draw compact pixel wedges with a navy outline and mirrored, discrete blue cutting-edge shading.
 ## The rows are also used for swept collision; no extra glow or effects extend beyond the blades.
 func _draw() -> void:
+	var blade_scale: float = Shopcontrol.increase("blade_size", 0.1)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * blade_scale)
 	for side: int in [-1, 1]:
 		for row: Rect2 in blade_rows(charge, side):
 			draw_rect(row, OUTLINE)

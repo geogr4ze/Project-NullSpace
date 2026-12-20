@@ -2,8 +2,8 @@
 
 From the main menu, select **Combat Sandbox** instead of Start. This loads a separate
 test scene using the normal arena, player, HUD, enemy AI, projectiles and shop.
-All weapons, the shield and dash blades are unlocked; the ship begins with 10,000
-energy. Campaign autoplay and progression are disabled, and the sandbox starts
+The ship starts with the stock gun and dash, zero credits, and 10,000 energy.
+The other weapons, shield, and blades must be purchased using the ordinary shop. Campaign autoplay and progression are disabled, and the sandbox starts
 without enemies.
 
 ## Controls

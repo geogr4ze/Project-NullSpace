@@ -38,7 +38,7 @@ const MODE1_CHARGE_TIME: float = 1.3
 @export var max_speed: float = 450.0
 
 # Live health and shield values
-var shield: int = 25
+var shield: int = 0
 var health: int = 50
 
 # HP Variables
@@ -125,6 +125,7 @@ func _ready():
 	wave_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"mode1") - 1)
 	laser_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"mode2") - 1)
 	_on_shield()
+	_refresh_laser_geometry()
 	aim_indicator = AimIndicator.new()
 	add_child(aim_indicator)
 	# Place the charging ball just ahead of the existing muzzle, not inside the hull.
@@ -275,7 +276,7 @@ func _physics_process(delta: float) -> void:
 	elif Modecontrol.mode == Modecontrol.MODE1:
 		mode1_control(delta)
 	else:
-		if fire_held and Shopcontrol.autofire:
+		if fire_held:
 			fire()
 		elif fire_requested:
 			fire()
@@ -319,7 +320,7 @@ func secondary_control(delta: float) -> void:
 		_begin_secondary()
 	secondary_requested = false
 	if secondary_charging:
-		var limit: float = Secondary.CHARGE_SECONDS + _secondary_max_hold_seconds()
+		var limit: float = _secondary_charge_seconds() + _secondary_max_hold_seconds()
 		if secondary_held and not secondary_released:
 			secondary_elapsed = minf(secondary_elapsed + delta, limit)
 		var timed_out: bool = secondary_elapsed >= limit or is_equal_approx(secondary_elapsed, limit)
@@ -331,7 +332,7 @@ func secondary_control(delta: float) -> void:
 ## Attempt the charged ability, restoring the shield when eligible and clearing held input.
 ## Successful abilities return to primary; unsuccessful attempts retain the alternate selection.
 func _finish_secondary() -> void:
-	var fraction: float = Secondary.charge_fraction(secondary_elapsed)
+	var fraction: float = clampf(secondary_elapsed / _secondary_charge_seconds(), 0.0, 1.0)
 	var selected_mode: int = secondary_mode
 	var cursor: Vector2 = get_global_mouse_position()
 	secondary_charging = false
@@ -373,9 +374,10 @@ func _begin_secondary() -> void:
 			if Shopcontrol.bought_blades:
 				dash_blades.show_charge(0.0)
 		Modecontrol.MODE2:
-			if m2_kill or gravity_cooldown > 0.0 or is_instance_valid(gravity_anchor):
+			if (not Shopcontrol.bought_mode2 or m2_kill or gravity_cooldown > 0.0
+					or is_instance_valid(gravity_anchor)):
 				return
-			if not _can_afford_secondary(Secondary.ANCHOR_ENERGY_COST):
+			if not _can_afford_secondary(_anchor_energy_cost()):
 				return
 			secondary_mode = Modecontrol.MODE2
 			secondary_charging = true
@@ -402,12 +404,13 @@ func _spend_secondary_energy(cost: int) -> void:
 ## Activate one wave-mode pulse if ready and affordable; leave primary fire and movement unchanged.
 ## Returns false without spending energy, creating an effect or starting cooldown when unavailable.
 func _try_repulsion_pulse() -> bool:
-	if death or Modecontrol.mode != Modecontrol.MODE1 or pulse_cooldown > 0.0 or dashing:
+	if (death or not Shopcontrol.bought_mode1 or Modecontrol.mode != Modecontrol.MODE1
+			or pulse_cooldown > 0.0 or dashing):
 		return false
-	if not _can_afford_secondary(Secondary.PULSE_ENERGY_COST):
+	if not _can_afford_secondary(_pulse_energy_cost()):
 		return false
-	_spend_secondary_energy(Secondary.PULSE_ENERGY_COST)
-	pulse_cooldown = Secondary.PULSE_COOLDOWN
+	_spend_secondary_energy(_pulse_energy_cost())
+	pulse_cooldown = Secondary.PULSE_COOLDOWN * Shopcontrol.reduction("stun_cooldown", 0.1)
 	var pulse: RepulsionPulse = RepulsionPulse.new()
 	pulse.configure(global_position)
 	add_child(pulse)
@@ -440,11 +443,13 @@ func _cancel_secondary_charge() -> void:
 ## Return the world-space destination for a charge and direction using the same arena bounds as movement.
 func secondary_destination(cursor: Vector2, fraction: float, mode: int) -> Vector2:
 	var direction: Vector2 = Secondary.aim_direction(global_position, cursor, global_rotation)
-	var minimum: float = Secondary.DASH_MIN_DISTANCE
-	var maximum: float = Secondary.DASH_MAX_DISTANCE
+	var multiplier: float = Shopcontrol.increase("dash_distance", 0.1)
+	var minimum: float = Secondary.DASH_MIN_DISTANCE * multiplier
+	var maximum: float = Secondary.DASH_MAX_DISTANCE * multiplier
 	if mode == Modecontrol.MODE2:
-		minimum = Secondary.ANCHOR_MIN_DISTANCE
-		maximum = Secondary.ANCHOR_MAX_DISTANCE
+		multiplier = Shopcontrol.increase("anchor_distance", 0.1)
+		minimum = Secondary.ANCHOR_MIN_DISTANCE * multiplier
+		maximum = Secondary.ANCHOR_MAX_DISTANCE * multiplier
 	return Secondary.destination(
 		global_position, direction, Secondary.charge_distance(fraction, minimum, maximum),
 		screen_size
@@ -454,11 +459,11 @@ func secondary_destination(cursor: Vector2, fraction: float, mode: int) -> Vecto
 func _current_secondary_cooldown() -> Vector2:
 	match Modecontrol.mode:
 		Modecontrol.DEFAULT:
-			return Vector2(dash_cooldown_remaining, DASH_COOLDOWN)
+			return Vector2(dash_cooldown_remaining, DASH_COOLDOWN * Shopcontrol.reduction("dash_cooldown", 0.1))
 		Modecontrol.MODE1:
-			return Vector2(pulse_cooldown, Secondary.PULSE_COOLDOWN)
+			return Vector2(pulse_cooldown, Secondary.PULSE_COOLDOWN * Shopcontrol.reduction("stun_cooldown", 0.1))
 		Modecontrol.MODE2:
-			return Vector2(gravity_cooldown, Secondary.ANCHOR_COOLDOWN)
+			return Vector2(gravity_cooldown, Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("anchor_cooldown", 0.1))
 	return Vector2.ZERO
 
 ## Update a charged ability preview or the selected secondary's cooldown around the cursor.
@@ -473,9 +478,11 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 		var cooldown: Vector2 = _current_secondary_cooldown()
 		aim_indicator.update_cooldown(cursor, cooldown.x, cooldown.y)
 		return
-	var fraction: float = Secondary.charge_fraction(secondary_elapsed)
+	var fraction: float = clampf(secondary_elapsed / _secondary_charge_seconds(), 0.0, 1.0)
 	var target: Vector2 = secondary_destination(cursor, fraction, secondary_mode)
-	var radius: float = Secondary.ANCHOR_RADIUS if secondary_mode == Modecontrol.MODE2 else 0.0
+	var radius: float = 0.0
+	if secondary_mode == Modecontrol.MODE2:
+		radius = Secondary.ANCHOR_RADIUS * Shopcontrol.increase("anchor_radius", 0.1)
 	var preview_origin: Vector2 = global_position
 	charge_animation_elapsed += delta
 	_update_charge_shake(fraction)
@@ -495,7 +502,7 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 ## The muzzle, ship collision, aiming preview and physical position remain unchanged.
 func _update_charge_shake(fraction: float) -> void:
 	var held: float = clampf(
-		(secondary_elapsed - Secondary.CHARGE_SECONDS) / _secondary_max_hold_seconds(),
+		(secondary_elapsed - _secondary_charge_seconds()) / _secondary_max_hold_seconds(),
 		0.0, 1.0
 	)
 	var amplitude: float = fraction * (2.0 + held * 3.0)
@@ -532,12 +539,12 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 	dash_direction = Secondary.aim_direction(global_position, cursor_position, global_rotation)
 	var distance: float = Secondary.charge_distance(
 		fraction, Secondary.DASH_MIN_DISTANCE, Secondary.DASH_MAX_DISTANCE
-	)
+	) * Shopcontrol.increase("dash_distance", 0.1)
 	_spend_secondary_energy(Secondary.DASH_ENERGY_COST)
 	dashing = true
 	dash_cooldown = true
-	dash_time_remaining = distance / DASH_SPEED
-	dash_cooldown_remaining = DASH_COOLDOWN
+	dash_time_remaining = distance / _dash_speed()
+	dash_cooldown_remaining = DASH_COOLDOWN * Shopcontrol.reduction("dash_cooldown", 0.1)
 	_shield_deact()
 	dash_ship_form.set_tucked(true)
 	if Shopcontrol.bought_blades:
@@ -552,7 +559,7 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 ## Clamp exit velocity to the current normal mobility cap, without weakening the dash itself.
 func _move_dash(delta: float) -> void:
 	var time_step: float = minf(delta, dash_time_remaining)
-	velocity = dash_direction * DASH_SPEED
+	velocity = dash_direction * _dash_speed()
 	var previous_position: Vector2 = global_position
 	move_and_collide(velocity * time_step)
 	position = position.clamp(Vector2.ZERO, screen_size)
@@ -575,17 +582,18 @@ func _move_dash(delta: float) -> void:
 ## Reject insufficient energy, heat capacity or lockout without costs.
 ## Successful throws consume energy once and add heat and recoil.
 func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
-	if death or Modecontrol.mode != Modecontrol.MODE2 or gravity_cooldown > 0.0 or m2_kill:
+	if (death or not Shopcontrol.bought_mode2 or Modecontrol.mode != Modecontrol.MODE2
+			or gravity_cooldown > 0.0 or m2_kill):
 		return false
 	if is_instance_valid(gravity_anchor):
 		return false
-	if not _can_afford_secondary(Secondary.ANCHOR_ENERGY_COST):
+	if not _can_afford_secondary(_anchor_energy_cost()):
 		return false
-	var heat_cost: float = maxoverheat * Secondary.ANCHOR_HEAT_FRACTION
+	var heat_cost: float = maxoverheat * Secondary.ANCHOR_HEAT_FRACTION * Shopcontrol.reduction("anchor_heat", 0.08)
 	var new_heat: float = laser_heat + heat_cost
 	if new_heat > maxoverheat and not is_equal_approx(new_heat, maxoverheat):
 		return false
-	_spend_secondary_energy(Secondary.ANCHOR_ENERGY_COST)
+	_spend_secondary_energy(_anchor_energy_cost())
 	var target: Vector2 = secondary_destination(cursor_position, fraction, Modecontrol.MODE2)
 	var launch_direction: Vector2 = charge_ball.global_position.direction_to(target)
 	if launch_direction.is_zero_approx():
@@ -598,7 +606,7 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 	)
 	charge_ball.hide()
 	add_child(gravity_anchor)
-	gravity_cooldown = Secondary.ANCHOR_COOLDOWN
+	gravity_cooldown = Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("anchor_cooldown", 0.1)
 	velocity -= launch_direction * ANCHOR_RECOIL_SPEED
 	laser_heat = minf(maxoverheat, new_heat)
 	anchor_heat_added = true
@@ -607,9 +615,21 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 		_enter_overheat()
 	return true
 
-## Apply the named ship upgrade to live stats, maintaining death and shield state.
+## Apply a purchased upgrade to the live player; other tracks use catalogue values at activation.
 func _on_ship_upgraded(id: String) -> void:
 	match id:
+		"unlock_shield":
+			_on_shield()
+		"move_speed":
+			max_speed = 450.0 * Shopcontrol.increase(id, 0.08)
+		"acceleration":
+			acceleration = PlayerControlsScript.GLIDE_ACCELERATION * Shopcontrol.increase(id, 0.12)
+		"hull_regen":
+			healing_timer.wait_time = healdelay / Shopcontrol.increase(id, 0.15)
+		"heat_capacity":
+			maxoverheat = 3.0 * Shopcontrol.increase(id, 0.1)
+		"laser_range", "laser_width":
+			_refresh_laser_geometry()
 		"hull":
 			max_health += 10
 			health += 10
@@ -621,9 +641,14 @@ func _on_ship_upgraded(id: String) -> void:
 
 ## Activate the purchased shield configuration once when available.
 func _on_shield() -> void:
-	if Shopcontrol.bought_shield and !shield_conf:
+	if Shopcontrol.bought_shield and not shield_conf:
 		shield_conf = true
+		max_shield = 25 + 5 * Shopcontrol.upgrade_level("shield")
+		shield = max_shield
+		shield_skin.show()
 		_shield_act()
+	elif not Shopcontrol.bought_shield:
+		shield_skin.hide()
 
 ## Deactivate an active nonempty shield and play its animation.
 func _shield_deact() -> void:
@@ -666,7 +691,7 @@ func damage_taken(type: int) -> void:
 	var damage: int = rdtype[type]["damage"]
 	if shield > 0 and shield_act:
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
-		shield_regen_timer.start()
+		shield_regen_timer.start(15.0 * Shopcontrol.reduction("shield_delay", 0.1))
 		if shield == 0:
 			shield_act = false
 			shield_skin.play()
@@ -763,11 +788,16 @@ func _on_healing_timer_timeout() -> void:
 
 ## Regenerate shield toward max_shield, stop the timer at capacity and attempt activation.
 func _on_shield_regen_timeout() -> void:
+	if not shield_conf:
+		shield_regen_timer.stop()
+		return
 	if shield < max_shield:
 		shield += 5
 	if shield >= max_shield:
 		shield = max_shield
 		shield_regen_timer.stop()
+	else:
+		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
@@ -785,10 +815,10 @@ func handle_rotation(delta: float) -> void:
 		# Keep the laser's deliberately heavy turning during charge and fire.
 		laser_aim_recovering = true
 		laser_release_elapsed = 0.0
-		var charge_fraction: float = charge_time_m2 / LASER_CHARGE_TIME
+		var charge_fraction: float = charge_time_m2 / _laser_charge_seconds()
 		var max_turn_rate: float = PlayerControlsScript.laser_turn_rate(
 			charge_fraction
-		)
+		) * Shopcontrol.increase("laser_turn", 0.1)
 		global_rotation = PlayerControlsScript.capped_aim_rotation(
 			global_rotation, cursor_heading, max_turn_rate, delta
 		)
@@ -931,11 +961,13 @@ func _advance_shield_recovery(delta: float) -> void:
 ## Ending lockout immediately unlocks weapons, but shield recovery takes another 1.5 seconds.
 func _update_laser_heat(delta: float) -> void:
 	if laser_fired_this_tick:
-		laser_heat = minf(maxoverheat, laser_heat + LASER_HEAT_PER_SECOND * delta)
+		var heat_rate: float = LASER_HEAT_PER_SECOND * Shopcontrol.reduction("heat_generation", 0.08)
+		laser_heat = minf(maxoverheat, laser_heat + heat_rate * delta)
 		if laser_heat >= maxoverheat:
 			_enter_overheat()
 	elif not anchor_heat_added:
-		laser_heat = maxf(0.0, laser_heat - LASER_COOL_PER_SECOND * delta)
+		var cooling_rate: float = LASER_COOL_PER_SECOND * Shopcontrol.increase("cooling", 0.12)
+		laser_heat = maxf(0.0, laser_heat - cooling_rate * delta)
 	anchor_heat_added = false
 	if m2_kill and laser_heat <= 0.0:
 		m2_kill = false
@@ -955,12 +987,12 @@ func mode2_control(delta: float) -> void:
 	if fire_held:
 		if shield > 0:
 			_shield_deact()
-		charge_time_m2 = minf(LASER_CHARGE_TIME, charge_time_m2 + delta)
+		charge_time_m2 = minf(_laser_charge_seconds(), charge_time_m2 + delta)
 		frameindex_m2 = mini(laser_last_frame,
-			roundi(charge_time_m2 / LASER_CHARGE_TIME * float(laser_last_frame)))
+			roundi(charge_time_m2 / _laser_charge_seconds() * float(laser_last_frame)))
 		if !firing_m2:
 			player_skin.frame = frameindex_m2
-		if charge_time_m2 >= LASER_CHARGE_TIME:
+		if charge_time_m2 >= _laser_charge_seconds():
 			if !firing_m2:
 				player_skin.play("Stage2_mode2")
 			firing_m2 = true
@@ -981,12 +1013,12 @@ var charge_time_m1: float = 0.0
 ## Advance wave-shot charge using elapsed seconds, update its animation and fire when fully charged and allowed.
 func mode1_control(delta: float) -> void:
 	if fire_held:
-		charge_time_m1 = minf(MODE1_CHARGE_TIME, charge_time_m1 + delta)
+		charge_time_m1 = minf(_wave_charge_seconds(), charge_time_m1 + delta)
 		frameindex_m1 = mini(wave_last_frame,
-			roundi(charge_time_m1 / MODE1_CHARGE_TIME * float(wave_last_frame)))
+			roundi(charge_time_m1 / _wave_charge_seconds() * float(wave_last_frame)))
 		player_skin.frame = frameindex_m1
 		# Fire based on elapsed time, never on an animation frame index.
-		if charge_time_m1 >= MODE1_CHARGE_TIME and fire():
+		if charge_time_m1 >= _wave_charge_seconds() and fire():
 			velocity += Vector2.DOWN.rotated(global_rotation) * WAVE_RECOIL_SPEED
 			charge_time_m1 = 0.0
 			frameindex_m1 = 0
@@ -999,17 +1031,64 @@ func mode1_control(delta: float) -> void:
 
 var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
-## Attempt a shot when cooldown and energy permit; returns false on either restriction, otherwise consumes energy, starts cooldown and signals a shot.
+## Attempt a permitted shot, spending energy and starting cooldown only on success.
+## Locked modes, insufficient energy, and unfinished cooldown return false.
 func fire() -> bool:
-	if !shot_timer.is_ready():
+	if not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
 	if energy < energy_cost:
 		Signalbus.energy_low.emit()
 		return false
 	energy -= energy_cost
 	var cooldown: float = delay
-	if Modecontrol.mode != Modecontrol.MODE2:
-		cooldown *= Shopcontrol.firerate_multi
+	if Modecontrol.mode == Modecontrol.DEFAULT:
+		cooldown *= 0.05 / Shopcontrol.increase("fire_rate", 0.1)
+	elif Modecontrol.mode == Modecontrol.MODE1:
+		cooldown *= 0.05
 	shot_timer.start(cooldown)
 	Signalbus.shot.emit()
 	return true
+
+
+## Return whether the requested combat configuration has been unlocked for this run.
+func _mode_unlocked(mode: int) -> bool:
+	return (mode == Modecontrol.DEFAULT or (mode == Modecontrol.MODE1 and Shopcontrol.bought_mode1)
+		or (mode == Modecontrol.MODE2 and Shopcontrol.bought_mode2))
+
+## Return the full-charge time of the current dash or anchor, including upgrades.
+func _secondary_charge_seconds() -> float:
+	var track: String = "anchor_charge" if secondary_mode == Modecontrol.MODE2 else "dash_charge"
+	return Secondary.CHARGE_SECONDS / Shopcontrol.increase(track, 0.12)
+
+## Return the upgraded dash speed; its travel distance is separately controlled.
+func _dash_speed() -> float:
+	return DASH_SPEED * Shopcontrol.increase("dash_speed", 0.1)
+
+## Return the upgraded wave primary charge time in seconds.
+func _wave_charge_seconds() -> float:
+	return MODE1_CHARGE_TIME / Shopcontrol.increase("wave_charge", 0.12)
+
+## Return the upgraded laser primary charge time in seconds.
+func _laser_charge_seconds() -> float:
+	return LASER_CHARGE_TIME / Shopcontrol.increase("laser_charge", 0.12)
+
+## Return required energy for a pulse; reductions never make the activation free.
+func _pulse_energy_cost() -> int:
+	return maxi(1, Secondary.PULSE_ENERGY_COST - Shopcontrol.upgrade_level("stun_energy"))
+
+## Return required energy for a gravity well, bounded below by one unit.
+func _anchor_energy_cost() -> int:
+	return maxi(1, Secondary.ANCHOR_ENERGY_COST - Shopcontrol.upgrade_level("anchor_energy"))
+
+## Match the continuous beam and its particles to the purchased range and width.
+func _refresh_laser_geometry() -> void:
+	var length: float = Shopcontrol.projectile_range(Modecontrol.MODE2)
+	var width: float = Shopcontrol.projectile_width(Modecontrol.MODE2)
+	var base_widths: Dictionary = {"OuterGlow": 46.0, "BlueBand": 24.0, "Core": 10.0}
+	for part_name: String in base_widths:
+		var part: Line2D = laser_beam.get_node(part_name)
+		part.set_point_position(1, Vector2(0, -length))
+		part.width = float(base_widths[part_name]) * width
+	var pixels: Node2D = laser_beam.get_node("BeamPixels")
+	pixels.beam_length = length
+	pixels.beam_width = 24.0 * width

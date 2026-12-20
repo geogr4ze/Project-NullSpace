@@ -32,8 +32,9 @@ func _run() -> void:
 		and not buttons.tab_shown[buttons.get_node("Play_PauseTab")]
 		and not buttons.tab_shown[buttons.get_node("AutoPlayTab")]
 		and buttons.shop_available, "campaign autoplay is disabled but shop is available")
-	_check(Shopcontrol.bought_mode1 and Shopcontrol.bought_mode2 and Shopcontrol.bought_shield
-		and sandbox.ship.energy == Sandbox.STARTING_ENERGY, "all weapons and energy available")
+	_check(not Shopcontrol.bought_mode1 and not Shopcontrol.bought_mode2
+		and not Shopcontrol.bought_shield and not Shopcontrol.bought_blades
+		and sandbox.ship.energy == Sandbox.STARTING_ENERGY, "stock loadout and test energy")
 	_check(panel.enemy_selector.item_count == Wavecontrol.enemies.size(),
 		"enemy selector follows the enemy registry")
 
@@ -112,6 +113,9 @@ func _run() -> void:
 
 	sandbox._spawn_selected(Wavecontrol.BASIC, 1, center)
 	var ship_position: Vector2 = sandbox.ship.position
+	Shopcontrol.bought_mode2 = true
+	Shopcontrol.bought_shield = true
+	sandbox.ship._on_shield()
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	sandbox.ship.health = 0
 	sandbox.ship._check_hull_death()

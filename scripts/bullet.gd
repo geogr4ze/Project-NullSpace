@@ -18,6 +18,8 @@ var pierce: int = 1
 var hit_targets: Dictionary = {}
 var previous_position: Vector2 = Vector2.ZERO
 var cleanup_radius: float = 32.0
+var launch_position: Vector2
+var travel_limit: float
 # All wave instances share the same immutable artwork geometry.
 static var cached_wave_sources: Array[Rect2] = []
 var wave_sources: Array[Rect2] = []
@@ -33,7 +35,8 @@ var wave_query_shape: RectangleShape2D = RectangleShape2D.new()
 func configure_mode(mode: int) -> void:
 	weapon_mode = mode
 
-## Initialize damage, pierce count, skin and effects using the configured weapon mode; defaults to the current player mode.
+## Initialize purchased damage, pierce, range, geometry and effects for the configured mode.
+## If no mode was specified, snapshot the current player mode.
 func _ready() -> void:
 	if weapon_mode < 0:
 		weapon_mode = Modecontrol.mode
@@ -43,6 +46,14 @@ func _ready() -> void:
 	damage = mode_data["damage"]
 	if weapon_mode == Modecontrol.DEFAULT:
 		damage += Shopcontrol.upgrade_level("weapon")
+		pierce += Shopcontrol.upgrade_level("bullet_pierce")
+	elif weapon_mode == Modecontrol.MODE1:
+		damage += Shopcontrol.upgrade_level("wave_damage")
+		pierce += 2 * Shopcontrol.upgrade_level("wave_pierce")
+	else:
+		damage += Shopcontrol.upgrade_level("laser_damage")
+	launch_position = global_position
+	travel_limit = Shopcontrol.projectile_range(weapon_mode)
 	# The one continuous laser visual is on Player. Keep moving laser
 	# projectiles and all their collisions, damage and pierce, but hide their
 	# individual sprites so the beam has no visible gaps or repeated tips.
@@ -79,6 +90,15 @@ func _ready() -> void:
 	# Copy the full local transform, not just the Shape2D resource.
 	$CollisionShape2D.shape = authored_shape.shape
 	$CollisionShape2D.transform = authored_shape.transform
+	# Scale the rendered and physical geometry together without modifying shared resources.
+	var width: float = Shopcontrol.projectile_width(weapon_mode)
+	var size_factor: Vector2 = Vector2(width, width if weapon_mode == Modecontrol.DEFAULT else 1.0)
+	$CollisionShape2D.transform = $CollisionShape2D.transform.scaled(size_factor)
+	$Skin.scale *= size_factor
+	projectile_glow.scale *= size_factor
+	projectile_glow.position *= size_factor
+	if weapon_mode == Modecontrol.MODE1:
+		wave_trail.emission_rect_extents.x *= width
 	if weapon_mode == Modecontrol.MODE1:
 		_initialize_wave()
 	previous_position = global_position
@@ -301,11 +321,12 @@ func is_outside_playfield() -> bool:
 # Area2D enter events can miss a fast projectile that crosses an entire
 # tank in one physics step. Sweep its travel segment against enemy areas
 # as a fallback; the tank handles its own shield/hull precedence.
-## Remove off-screen shots and sweep the previous-to-current travel segment to catch missed fast collisions; updates position history and may damage enemies.
+## Remove shots beyond the viewport or purchased travel limit; sweep the previous-to-current
+## segment to catch missed fast collisions, update position history and damage enemies.
 func _physics_process(_delta: float) -> void:
 	if is_queued_for_deletion():
 		return
-	if is_outside_playfield():
+	if is_outside_playfield() or global_position.distance_to(launch_position) >= travel_limit:
 		queue_free()
 		return
 	var current_position: Vector2 = global_position

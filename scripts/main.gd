@@ -80,7 +80,7 @@ func _on_energy_low() -> void:
 ## Apply the reward multiplier, increase shared shop money and refresh HUD.
 func _on_money(reward_amount: int) -> void:
 	Shopcontrol.shopmoney += reward_amount * Shopcontrol.money_multi
-	_refresh_money()
+	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
 func _refresh_money() -> void:
@@ -121,7 +121,12 @@ func _on_shot() -> void:
 		direction += randf_range(-Shopcontrol.spread, Shopcontrol.spread)
 	bullet.position = muzzle.global_position
 	bullet.rotation = direction
-	var velocity_bullet: Vector2 = Vector2(0, bullet_speed)
+	var speed: float = bullet_speed
+	if Modecontrol.mode == Modecontrol.DEFAULT:
+		speed *= Shopcontrol.increase("bullet_speed", 0.1)
+	elif Modecontrol.mode == Modecontrol.MODE1:
+		speed *= Shopcontrol.increase("wave_speed", 0.1)
+	var velocity_bullet: Vector2 = Vector2(0, speed)
 	bullet.linear_velocity = velocity_bullet.rotated(direction)
 	add_child(bullet)
 

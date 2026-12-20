@@ -60,12 +60,13 @@ func _run() -> void:
 		"shop state reset"
 	)
 	_check(
-		Shopcontrol.autofire
-		and Shopcontrol.bought_mode1
-		and Shopcontrol.bought_mode2
-		and Shopcontrol.bought_shield,
-		"original unlocks preserved"
+		not Shopcontrol.bought_mode1
+		and not Shopcontrol.bought_mode2
+		and not Shopcontrol.bought_shield
+		and not Shopcontrol.bought_blades,
+		"stock loadout restored"
 	)
+	Shopcontrol.bought_mode2 = true
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	Modecontrol.reset_run()
 	_check(Modecontrol.mode == Modecontrol.DEFAULT, "weapon resets")

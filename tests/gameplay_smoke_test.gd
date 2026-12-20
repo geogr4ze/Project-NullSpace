@@ -23,7 +23,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	var player: CharacterBody2D = main.get_node("Player")
 	var buttons: Node2D = main.get_node("UI/Buttons")
-	_check(int(player.get("health")) == 50 and int(player.get("shield")) == 25, "initial player stats")
+	_check(int(player.get("health")) == 50 and int(player.get("shield")) == 0, "initial player stats")
 	buttons.call("play_pause_control")
 	_check(Wavecontrol.wave_active, "manual Play starts a wave")
 	buttons.call("shop_control")

@@ -45,6 +45,9 @@ func _load_scene(scene_path: String) -> void:
 		var scene: PackedScene = ResourceLoader.load_threaded_get(scene_path) as PackedScene
 		if scene != null:
 			loading_bar.value = loading_bar.max_value
+			Wavecontrol.reset_run()
+			Modecontrol.reset_run()
+			Shopcontrol.reset_run()
 			if get_tree().change_scene_to_packed(scene) == OK:
 				return
 

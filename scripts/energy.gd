@@ -11,6 +11,8 @@ var previous_freeze: bool = false
 ## Start lifetime and spawn animation; play decay if the pickup is still alive.
 func _ready() -> void:
 	add_to_group("energy_pickups")
+	Signalbus.ship_upgraded.connect(_on_ship_upgraded)
+	_refresh_collection_range()
 	$KillTimer.start()
 	$AnimatedSprite2D.play("Spawn")
 	var decay_delay: float = maxf(0.0, $KillTimer.wait_time - 10.0)
@@ -86,3 +88,21 @@ func _on_kill_timer_timeout() -> void:
 	$AnimatedSprite2D.play("Dead")
 	await get_tree().create_timer(5).timeout
 	queue_free()
+
+
+## Resize a private copy of the existing pickup sensor; claimed Harvester pickups remain protected.
+func _refresh_collection_range() -> void:
+	var collider: CollisionShape2D = $PickupArea/CollisionShape2D
+	if not collider.has_meta("base_shape"):
+		collider.set_meta("base_shape", collider.shape)
+	var base: CapsuleShape2D = collider.get_meta("base_shape")
+	var shape: CapsuleShape2D = base.duplicate()
+	var factor: float = Shopcontrol.increase("collection", 0.2)
+	shape.height = base.height * factor
+	shape.radius = base.radius * factor
+	collider.set_deferred("shape", shape)
+
+## Apply collection upgrades to already spawned pickups without changing their availability.
+func _on_ship_upgraded(id: String) -> void:
+	if id == "collection":
+		_refresh_collection_range()
