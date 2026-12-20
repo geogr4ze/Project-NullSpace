@@ -4,6 +4,7 @@ const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerProjectileScript = preload("res://scripts/bullet.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const VoidExplosion = preload("res://scripts/visuals/mine_void_explosion.gd")
+const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 const GRAVITY_RESPONSE: float = 6.0
 const BLAST_HOLD_SECONDS: float = 1.0
 const BLAST_COLLAPSE_SECONDS: float = 0.97
@@ -27,12 +28,15 @@ func _ready():
 	$Skin.play("default")
 	mine_glow.match_sprite($Skin)
 	hpbar = get_node("%Healthbar") as ProgressBar
+	hpbar.step = 0.0
 	hpbar.max_value = health
 	hpbar.value = health
 
-## Keep the health display upright and advance its visibility/fade timer.
+## Keep the display upright, animate its armed-mine hull fill and advance the fade timer.
 func _process(delta: float) -> void:
 	$Node2D.global_rotation = 0
+	if primed and not is_equal_approx(hpbar.value, float(health)):
+		hpbar.ratio = HealthBarMotion.advance(hpbar.ratio, health, hpbar.max_value, delta)
 	if hpvis_time > 0.0:
 		hpvis_time = maxf(0.0, hpvis_time - delta)
 	elif hpbar.self_modulate.a > 0.0:
@@ -135,6 +139,5 @@ func intercept_projectile(projectile: PlayerProjectileScript) -> void:
 	if primed and projectile.register_hit(self):
 		health = maxi(0, health - projectile.damage)
 		_show_health_bar()
-		hpbar.value = health
 		if health == 0:
 			explosion()

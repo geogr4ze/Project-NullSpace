@@ -11,6 +11,7 @@ const RailgunMuzzleFlash = preload("res://scripts/visuals/railgun_muzzle_flash.g
 const Harvester = preload("res://scripts/ai/harvester.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enhanced_tank_shield.gd")
 const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd")
+const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 
 const ENHANCEMENT_SECONDS: float = 15.0
 const ENHANCEMENT_TRANSITION: float = 0.75
@@ -197,6 +198,7 @@ func _apply_enemy_stats(enemy: int) -> void:
 	score_amount = Wavecontrol.enemies[enemy]["score"]
 	reward_amount = Wavecontrol.enemies[enemy]["reward"]
 	health = Wavecontrol.enemies[enemy]["health"]
+	hpbar.step = 0.0
 	hpbar.max_value = health
 	hpbar.value = health
 	speed = (Wavecontrol.enemies[enemy]["enemy_speed"] + randf_range(0.01, 0.3)) * 60.0
@@ -602,8 +604,11 @@ func _movement_goal() -> Vector2:
 		_:
 			return player.global_position
 
-## Advance health-bar visibility timer and fade the bar after its display period.
+## Ease the displayed hull fill toward real HP and preserve the original visibility timer.
+## The bar's maximum remains the immediate gameplay capacity.
 func _process(delta: float) -> void:
+	if not is_equal_approx(hpbar.value, float(health)):
+		hpbar.ratio = HealthBarMotion.advance(hpbar.ratio, health, hpbar.max_value, delta)
 	if hpvis_time > 0.0:
 		hpvis_time = maxf(0.0, hpvis_time - delta)
 	elif hpbar.self_modulate.a > 0.0:
@@ -762,7 +767,6 @@ func _heal_support_allies(
 		if healed_hp > 0:
 			ally.health += healed_hp
 			ally._show_health_bar()
-			ally.hpbar.value = ally.health
 		if (ally.health < int(ally.hpbar.max_value)
 			and required <= support_radius_multiplier(support_resize_progress)):
 			next_progress[ally_id] = maxf(0.0, progress - float(pulses) * interval)
@@ -865,13 +869,12 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 		$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
 		shield_flash.tween_property($%Shield, "self_modulate", Color(1.0, 1.0, 1.0, 0.3), 0.1)
 
-## Reduce live enemy health by nonnegative damage, update bar and hit effects, and handle lethal damage.
+## Reduce live enemy health immediately, refresh the visual bar and hit effects, and handle death.
 func _take_damage(amount: int) -> void:
 	if !alive:
 		return
 	health = maxi(0, health - maxi(0, amount))
 	_show_health_bar()
-	hpbar.value = health
 	if hit_flash != null and hit_flash.is_valid():
 		hit_flash.kill()
 	skin.self_modulate = Color(4.0, 4.0, 4.0)
@@ -1130,14 +1133,16 @@ func apply_harvester_enhancement() -> bool:
 	return true
 
 
-## Set a living enemy's positive maximum HP and update its health bar immediately.
+## Set a living enemy's positive maximum HP immediately and ease its displayed fill.
 ## Restore full HP on enhancement when requested; otherwise preserve its current fraction
 ## with a minimum of one HP. The caller must not invoke this for a dead enemy.
 func _set_enhanced_max_health(maximum: int, restore_full: bool = false) -> void:
 	var fraction: float = float(health) / hpbar.max_value
+	var displayed_fraction: float = hpbar.ratio
 	hpbar.max_value = maximum
 	health = maximum if restore_full else clampi(roundi(fraction * maximum), 1, maximum)
-	hpbar.value = health
+	# Retain the visible fraction across changes of capacity; only the true HP is instant.
+	hpbar.ratio = displayed_fraction
 	_show_health_bar()
 
 

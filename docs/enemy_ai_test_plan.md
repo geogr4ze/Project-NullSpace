@@ -159,3 +159,19 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
 ## Limits
 
 The AI is deterministic steering, not a navigation-mesh/pathfinding system. It doesn't route around arbitrary static obstacles and doesn't change projectile damage. The values are initial gameplay tuning parameters; validate visually before merging.
+
+## Health bar and Harvester bubble visuals
+
+- Enemy hull and armed mine HP bars ease toward actual HP on damage and healing
+  (roughly 0.2 s to settle), using one continuously retargeted display fraction.
+  Existing visibility and fade timers remain intact. Enhancement and expiry change
+  maximum and actual HP immediately while retaining the displayed fill fraction.
+  Death, mine detonation and all other health-dependent mechanics remain immediate.
+- The Harvester's pickup shield is fully protective as its 0.20 s pixel assembly
+  plays. Its purple damage-only HP indicator uses the same easing. On break, a
+  detached 0.32 s outward shatter plays; interruption and absorption instead
+  produce a 0.20 s inward retraction. Gameplay ownership and release cooldown
+  are unchanged; the effects cannot block a projectile or pickup.
+- Run `tests/health_bubble_visuals_test.gd` through the headless test runner to
+  verify display retargeting, healing, enhancement, immediate lethal damage,
+  protection during formation, and detached effect lifetime and direction.

@@ -22,11 +22,18 @@ See [wave_campaign.md](wave_campaign.md) for exact rosters.
   degrees of the target it finishes turning, claims and freezes the pickup in a
   10 HP purple bubble, and draws it in at 75 px/s. The bubble uses a pixelated
   tank-shield palette, and a stepped purple tether animates toward the Harvester.
+  The shield assembles around the pickup over 0.20 s; the full-size collider and
+  pickup reservation are active immediately. A compact purple HP bar appears
+  when the shield is damaged and smoothly follows its actual remaining HP.
 - All projectile types can break the bubble. The pickup cannot be collected by the
   player or another Harvester while reserved. Destroying the bubble or stunning,
   destroying, or clearing its owner releases the pickup and resumes its timer.
   Projectile destruction of a bubble starts a three-second owner-wide harvesting
   cooldown immediately. The player can collect the released pickup during it.
+  A projectile break scatters fading shield pixels outward over 0.32 s. A stun,
+  owner death or successful absorption retracts the shield inward over 0.20 s.
+  Both effects are detached, non-colliding visuals; neither delays the pickup's
+  availability or consumption.
 - Each successful absorption illuminates one cell. The prongs open when pulling,
   close on absorption, and pulse purple during a 3.5-second laser warning. A growing pixel-art energy ball
   and inward purple particles form near the muzzle while turn response gradually

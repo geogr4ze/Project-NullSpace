@@ -154,8 +154,8 @@ func _run() -> void:
 	ai.tick(0.01)
 	_check(tank.enhancement_active and not support.enhancement_active and ai.stored == 0,
 		"Low hull Harvester boosts the highest-priority wounded ally instead of firing")
-	_check(tank.health == int(tank.hpbar.max_value) and tank.health == 113
-		and tank.hpbar.value == 113, "Enhancement instantly restores the new maximum HP")
+	_check(tank.health == int(tank.hpbar.max_value) and tank.health == 113,
+		"Enhancement instantly restores the real maximum HP independent of bar animation")
 	_check(ai._strongest_ally() == support, "Already enhanced ally is excluded from targeting")
 	await _verify_tank_enhancement(tank)
 	_verify_support_enhancement(arena, support, center)
