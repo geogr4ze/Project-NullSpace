@@ -6,6 +6,11 @@ purchased. The latter two are display labels only: original mode IDs and input a
 Both campaign and sandbox have the same unlocks and zero credits. Sandbox retains its 10,000
 starting energy and balance editors. Reset Ship retains purchases; Reset Progression clears
 all purchases, cash, and multipliers, restores test energy and stock stats, and preserves enemies.
+Every sandbox upgrade row also has a Reset button: it refunds all purchased tiers of that track
+at their original prices. Refunding equipment also refunds its dependent tracks, hides locked
+upgrades, and switches an unequipped weapon back to the default gun. Current resources are clamped
+to restored capacities; unrelated upgrades, arena state, existing projectiles, and existing
+ability cooldowns are preserved. Campaign purchases cannot be refunded.
 
 Press the HUD shop button or M between waves to open the solid, screen-space holographic panel.
 The arena keeps running; Play, Autoplay, other panel inputs and fresh combat inputs are locked
@@ -18,9 +23,10 @@ then expands with the same timeline as the heat row.
 
 ## Balance and stats
 
-`Shopcontrol.UPGRADES` is the authoritative item catalogue. Forty-seven repeatable upgrade tracks, a one-time
+`Shopcontrol.UPGRADES` is the authoritative item catalogue. Forty-eight repeatable upgrade tracks, a one-time
 automatic-fire upgrade, and four equipment purchases use base prices and level caps. Most tracks have five levels;
-prices scale by 1, 1.8, 3, 4.5, 6.5 (rounded to whole credits). The purchase is applied only if
+prices scale by 1, 1.5, 2, 3, 4.5 (rounded to whole credits). The money multiplier retains
+its 1, 1.8, 3, 4.5, 6.5 price curve. The purchase is applied only if
 credits cover the price, the shop is open, its equipment is owned, and its cap has not been met.
 Nothing is mutually exclusive. The base gun fires one shot per click, at most twice per second,
 and hits one target.
@@ -33,10 +39,24 @@ dimensions; ability area upgrades (pulse radius and gravity-well radius) remain 
 
 The current roster awards 24,896 base credits before the final wave, excluding multipliers.
 The reward track costs more than ordinary upgrades and adds 10 percentage points per tier,
-up to 1.5x. Even a theoretical full-run 1.5x multiplier yields only 37,344 credits before wave 50;
-the catalogue costs approximately 72,255 credits, so buying everything remains impossible.
-These are initial design balance values, not playtest-proven difficulty settings. Credit rewards
-and wave rosters themselves are unchanged.
+up to 1.5x. With early multiplier purchases between waves, the theoretical available balance
+after the 49th wave is about 32,543 credits (after the cost of the multiplier). The complete
+catalogue costs 54,448 credits, so this represents about 60% of the shop. Credit rewards
+and wave rosters themselves are unchanged. These are initial balance estimates, not playtest results.
+
+Energy pickups grant 40 energy before the pickup multiplier. The laser spends 3, 6, 10, or
+14 energy per projectile depending on the heat immediately before shooting: below 37.5%,
+37.5–50%, 50–75%, and 75% or above, respectively. A stock full firing cycle burns roughly
+1,000 energy at 60 physics ticks per second. Laser efficiency costs 120 base credits, has five
+tiers, and reduces the base projectile cost by 10 percentage points per tier, rounded to the
+nearest whole energy unit (minimum one). Its damage, heat generation and firing cadence are
+unchanged. A railgun impact on a surviving active player shield produces a short purple pixel
+splash without changing damage or the normal shield break effect.
+
+Stationary shop bounds are aligned to display pixels, and the shop and sandbox borders are
+at least two logical pixels and widened if required by the display scale, up to eight logical
+pixels to preserve content in very small windows. HUD gauge and button borders also adapt to scale;
+row expansion and movement are not snapped mid-animation.
 
 ## Verification
 

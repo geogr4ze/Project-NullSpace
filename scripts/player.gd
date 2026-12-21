@@ -21,6 +21,7 @@ var delay: float
 const BASE_HEAT_CAPACITY: float = 3.0
 const BASE_MAX_SPEED: float = 450.0
 const BASE_HULL: int = 50
+const BASE_PICKUP_ENERGY: int = 40
 var maxoverheat: float = BASE_HEAT_CAPACITY
 const DASH_COOLDOWN: float = 3.0
 const DASH_SPEED: float = 900.0
@@ -119,6 +120,7 @@ func _ready():
 	Signalbus.mine_hit.connect(_on_mine)
 	Signalbus.player_shield.connect(_on_shield)
 	Signalbus.ship_upgraded.connect(_on_ship_upgraded)
+	Signalbus.upgrades_reset.connect(_on_upgrades_reset)
 	Signalbus.shop_open_changed.connect(_on_shop_open_changed)
 	Signalbus.enemy_bullet_hit.connect(_on_enemy_bullet_hit)
 	Modecontrol.mode_changed.connect(_change_mode)
@@ -657,6 +659,57 @@ func _on_ship_upgraded(id: String) -> void:
 			shield += 5
 			_shield_act()
 
+## Restore the affected cached live stats after sandbox refunds; preserve unrelated state.
+## Capacity reductions clamp current resources rather than healing or refilling the ship.
+func _on_upgrades_reset(ids: Array[String]) -> void:
+	if "hull" in ids:
+		max_health = BASE_HULL
+		health = mini(health, max_health)
+	if "unlock_shield" in ids:
+		shield_conf = false
+		shield_act = false
+		shield = 0
+		max_shield = 0
+		shield_skin.hide()
+		shield_regen_timer.stop()
+	elif "shield" in ids:
+		max_shield = 25
+		shield = mini(shield, max_shield)
+	if "move_speed" in ids:
+		max_speed = BASE_MAX_SPEED
+	if "acceleration" in ids:
+		acceleration = PlayerControlsScript.GLIDE_ACCELERATION
+	if "hull_regen" in ids:
+		healing_timer.wait_time = healdelay
+		if not healing_timer.is_stopped():
+			healing_timer.start()
+	if "heat_capacity" in ids:
+		maxoverheat = BASE_HEAT_CAPACITY
+		laser_heat = minf(laser_heat, maxoverheat)
+		if laser_heat >= maxoverheat and not m2_kill:
+			_enter_overheat()
+	if "laser_range" in ids:
+		_refresh_laser_geometry()
+	if "unlock_mode1" in ids:
+		pulse_cooldown = 0.0
+		for child: Node in get_children():
+			if child is RepulsionPulse:
+				child.process_mode = Node.PROCESS_MODE_DISABLED
+				child.queue_free()
+	if "unlock_mode2" in ids:
+		gravity_cooldown = 0.0
+		if is_instance_valid(gravity_anchor):
+			gravity_anchor.process_mode = Node.PROCESS_MODE_DISABLED
+			gravity_anchor.queue_free()
+		gravity_anchor = null
+		laser_heat = 0.0
+		m2_kill = false
+		shield_recovery_remaining = 0.0
+		_reset_laser_charge()
+		_shield_act()
+	if "unlock_blades" in ids:
+		dash_blades.end_dash()
+
 ## Activate the purchased shield configuration once when available.
 func _on_shield() -> void:
 	if Shopcontrol.bought_shield and not shield_conf:
@@ -686,7 +739,7 @@ func _shield_act() -> void:
 
 ## Add pickup energy scaled by the current shop energy multiplier.
 func _on_energy() -> void:
-	energy += int(25 * Shopcontrol.energy_multi)
+	energy += int(BASE_PICKUP_ENERGY * Shopcontrol.energy_multi)
 
 ## Apply the basic enemy contact damage type.
 func _on_hit() -> void:
@@ -1071,10 +1124,13 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
-	if energy < energy_cost:
+	var shot_cost: int = energy_cost
+	if Modecontrol.mode == Modecontrol.MODE2:
+		shot_cost = Shopcontrol.laser_energy_cost(laser_heat / maxoverheat)
+	if energy < shot_cost:
 		Signalbus.energy_low.emit()
 		return false
-	energy -= energy_cost
+	energy -= shot_cost
 	var cooldown: float = delay
 	if Modecontrol.mode == Modecontrol.DEFAULT:
 		cooldown /= Shopcontrol.increase("fire_rate", 0.1)

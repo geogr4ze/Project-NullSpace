@@ -106,6 +106,19 @@ func burst(impact: Vector2) -> void:
 	queue_redraw()
 
 
+## Emit a bounded fan of fading pixels from a surface, scattering mostly along its tangent.
+## Impact and the unit outward normal are world-space; no continuing wake is emitted.
+func surface_burst(impact: Vector2, normal: Vector2) -> void:
+	var tangent: Vector2 = normal.rotated(PI * 0.5)
+	for index: int in 12:
+		var pixel: Pixel = Pixel.new()
+		pixel.world_position = impact + tangent * randf_range(-9.0, 9.0)
+		pixel.velocity = tangent * randf_range(-110.0, 110.0) + normal * randf_range(20.0, 75.0)
+		pixel.size = randf_range(3.0, 5.0)
+		pixels.append(pixel)
+	set_process(true)
+	queue_redraw()
+
 ## Draw all active pixels in local coordinates using size and age-dependent opacity.
 func _draw() -> void:
 	for pixel: Pixel in pixels:

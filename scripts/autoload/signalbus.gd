@@ -64,3 +64,6 @@ signal shop_open_changed(open: bool)
 
 @warning_ignore("unused_signal")
 signal progression_reset
+
+@warning_ignore("unused_signal")
+signal upgrades_reset(ids: Array[String])

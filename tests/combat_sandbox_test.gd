@@ -113,9 +113,11 @@ func _run() -> void:
 
 	sandbox._spawn_selected(Wavecontrol.BASIC, 1, center)
 	var ship_position: Vector2 = sandbox.ship.position
-	Shopcontrol.bought_mode2 = true
-	Shopcontrol.bought_shield = true
-	sandbox.ship._on_shield()
+	Shopcontrol.shop_open = true
+	Shopcontrol.shopmoney += 435.0
+	_check(Shopcontrol.buy("unlock_mode2") and Shopcontrol.buy("unlock_shield"),
+		"Purchase equipment for death/reset fixture")
+	Shopcontrol.shop_open = false
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	sandbox.ship.health = 0
 	sandbox.ship._check_hull_death()
@@ -235,6 +237,7 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 			"move_speed", "acceleration", "heat_capacity", "laser_range", "weapon",
 			"autofire", "accuracy", "collection", "energy", "reward"]:
 		_check(Shopcontrol.buy(id), "Reset fixture purchases " + id)
+	await _test_individual_reset(sandbox, shop, pickup)
 	shop._on_button_pressed()
 	await shop.transition.finished
 	await get_tree().process_frame
@@ -286,6 +289,65 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 			child.queue_free()
 	pickup.queue_free()
 
+
+## Verify individual refund buttons, exact prices, dependency removal and live stat rollback.
+## Restore the fixture purchases afterwards so the full reset test still covers all tracks.
+func _test_individual_reset(sandbox: Sandbox, shop, pickup: Pickup) -> void:
+	var ship = sandbox.ship
+	shop._select("Ship")
+	var window: Window = get_window()
+	var original_size: Vector2i = window.size
+	var original_mode: Window.ContentScaleMode = window.content_scale_mode
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	await shop.transition.finished
+	for viewport_size: Vector2i in [Vector2i(640, 360), Vector2i(1280, 720)]:
+		window.size = viewport_size
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var edge: float = shop.scroll.get_v_scroll_bar().get_global_rect().position.x
+		for button: Button in shop.reset_buttons.values():
+			var bounds: Rect2 = button.get_global_rect()
+			_check(bounds.end.x <= edge + 0.5, "Windowed sandbox reset button fits")
+	window.size = original_size
+	window.content_scale_mode = original_mode
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(shop.reset_buttons.has("hull") and not shop.reset_buttons["hull"].disabled
+		and shop.reset_buttons["dash_speed"].disabled, "Owned and unowned reset controls")
+	_check(Shopcontrol.buy("hull"), "Purchase second hull tier")
+	var cash: float = Shopcontrol.shopmoney
+	var paid: int = 0
+	for level: int in Shopcontrol.upgrade_level("hull"):
+		paid += Shopcontrol.tier_cost("hull", level)
+	shop.reset_buttons["hull"].pressed.emit()
+	_check(Shopcontrol.shopmoney == cash + paid and ship.max_health == ship.BASE_HULL
+		and ship.health <= ship.max_health and Shopcontrol.upgrade_level("weapon") > 0
+		and Shopcontrol.upgrade_level("hull") == 0 and shop.reset_buttons["hull"].disabled,
+		"Hull refund restores all tiers without changing other purchases")
+	shop._select("Economy")
+	shop.reset_buttons["collection"].pressed.emit()
+	await get_tree().process_frame
+	var collider: CollisionShape2D = pickup.get_node("PickupArea/CollisionShape2D")
+	var base: CapsuleShape2D = collider.get_meta("base_shape")
+	_check(is_equal_approx(collider.shape.radius, base.radius), "Live pickup range returns to stock")
+	shop.reset_buttons["reward"].pressed.emit()
+	_check(Shopcontrol.money_multi == 1.0, "Money multiplier restores its stock value")
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	shop._select("Equipment")
+	shop.reset_buttons["unlock_mode2"].pressed.emit()
+	_check(Modecontrol.mode == Modecontrol.DEFAULT and not Shopcontrol.bought_mode2
+		and not shop.tab_buttons.has("Heavy Armament")
+		and Shopcontrol.upgrade_level("laser_range") == 0
+		and Shopcontrol.upgrade_level("heat_capacity") == 0
+		and ship.maxoverheat == ship.BASE_HEAT_CAPACITY,
+		"Equipment reset refunds dependents and safely unequips the locked mode")
+	shop.reset_buttons["unlock_shield"].pressed.emit()
+	_check(not ship.shield_act and not ship.shield_conf and ship.max_shield == 0
+		and not ship.shield_skin.visible and Shopcontrol.upgrade_level("shield") == 0,
+		"Shield refund removes capacity and visuals")
+	for id: String in ["hull", "collection", "reward", "unlock_mode2", "laser_range",
+			"heat_capacity", "unlock_shield", "shield"]:
+		_check(Shopcontrol.buy(id), "Re-purchase reset fixture: " + id)
 
 ## Spawn a full capped roster through actual timers, preserve manual spawns,
 ## complete without advancing, then verify repeat selection and cancellation.

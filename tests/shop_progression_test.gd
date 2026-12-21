@@ -8,6 +8,7 @@ const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
 const Pulse = preload("res://scripts/combat/repulsion_pulse.gd")
 const Pickup = preload("res://scripts/energy.gd")
 const Shop = preload("res://scripts/shop.gd")
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const StatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 var failures: int = 0
 
@@ -86,6 +87,8 @@ func _run() -> void:
 	_check(shop.panel.get_rect().size.x <= main.get_viewport_rect().size.x
 		and shop.panel.get_rect().size.y <= main.get_viewport_rect().size.y,
 		"Shop panel fits the gameplay viewport")
+	_check(shop.reset_buttons.is_empty() and not Shopcontrol.can_reset_upgrade("hull"),
+		"Campaign shop does not expose sandbox refunds")
 	_check(shop.tab_buttons.size() == 3 and not shop.tab_buttons.has("Shockwave")
 		and not shop.tab_buttons.has("Heavy Armament"), "Initially only three tabs are present")
 	_check(not shop.upgrade_buttons.has("shield") and not shop.upgrade_buttons.has("dash_damage"),
@@ -137,7 +140,7 @@ func _run() -> void:
 		"Purchased shield and blades reveal their upgrade tracks")
 	shop.upgrade_buttons["hull"].pressed.emit()
 	_check(player.health == 60 and player.max_health == 60
-		and Shopcontrol.upgrade_cost("hull") == 81, "Hull upgrade applies and escalates price")
+		and Shopcontrol.upgrade_cost("hull") == 68, "Hull upgrade applies and escalates price")
 	for id: String in ["shield", "move_speed", "acceleration", "hull_regen", "weapon",
 			"bullet_pierce", "bullet_speed", "bullet_range", "dash_speed",
 			"dash_distance", "dash_charge", "dash_cooldown", "dash_damage", "blade_size",
@@ -215,6 +218,7 @@ func _run() -> void:
 	pickup.free()
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	_check(Modecontrol.mode == Modecontrol.MODE2, "Purchased modes can be selected")
+	_test_laser_cycle(player)
 	main.free()
 	_test_catalogue()
 	Shopcontrol.reset_run()
@@ -268,6 +272,12 @@ func _check_shop_layout(shop: Shop) -> void:
 		window.size = Vector2i(viewport_size)
 		await get_tree().process_frame
 		await get_tree().process_frame
+		var transform: Transform2D = (window.get_final_transform()
+			* shop.layout_frame.get_global_transform_with_canvas())
+		_check(shop.minimum_border == PixelAlignment.border_width(transform)
+			and (shop.minimum_border == 8
+				or shop.minimum_border * PixelAlignment.display_scale(transform) >= 1.499),
+			"Shop borders adapt to display scale without consuming content")
 		_check(shop.overlay.size.is_equal_approx(viewport_size),
 			"Actual window resize updates the shop overlay")
 		for tab: String in Shopcontrol.TABS:
@@ -301,6 +311,9 @@ func _check_shop_layout(shop: Shop) -> void:
 				var effect: Control = details.get_child(1)
 				_check(_bounds(title).end.y <= _bounds(effect).position.y + 0.5,
 					"Title and effect fit in separate rows: " + context)
+			for button: Button in shop.reset_buttons.values():
+				_check(_bounds(button).end.x <= right_edge + 0.5,
+					"Sandbox reset control fits: " + context)
 			for button: Button in shop.tab_buttons.values():
 				_check(tabs_bounds.grow(0.5).encloses(_bounds(button)),
 					"Tabs are fully within their container: " + context)
@@ -327,6 +340,38 @@ func _projectile(main: Main, mode: int) -> Projectile:
 	projectile.set_physics_process(false)
 	return projectile
 
+## Exercise actual shot deductions, heat thresholds, insufficient energy and pickup reward.
+func _test_laser_cycle(player: Player) -> void:
+	for band: Vector2 in [Vector2(0.0, 3), Vector2(0.3749, 3), Vector2(0.375, 6),
+			Vector2(0.4999, 6), Vector2(0.5, 10), Vector2(0.7499, 10),
+			Vector2(0.75, 14), Vector2(1.0, 14)]:
+		_check(Shopcontrol.laser_energy_cost(band.x) == int(band.y), "Laser heat band")
+	# Earlier assertions tested the capacity upgrade; restore stock heat for this cycle.
+	player.maxoverheat = player.BASE_HEAT_CAPACITY
+	player.laser_heat = 0.0
+	player.energy = 5000
+	var shots: int = 0
+	player.shot_timer.remaining = 0.0
+	while not player.m2_kill and shots < 200:
+		player.shot_timer.advance(1.0 / 60.0)
+		player.laser_fired_this_tick = player.fire()
+		player._update_laser_heat(1.0 / 60.0)
+		shots += 1
+	var spent: int = 5000 - player.energy
+	_check(player.m2_kill and spent >= 990 and spent <= 1030,
+		"Stock laser firing cycle costs approximately 1000 energy, actual %d" % spent)
+	player.energy = 13
+	player.shot_timer.remaining = 0.0
+	_check(not player.fire() and player.energy == 13, "Hot laser rejects insufficient energy")
+	player._on_energy()
+	_check(player.energy == 63, "40 pickup energy scales by the purchased 1.25 multiplier")
+	Shopcontrol.shop_open = true
+	for index: int in 5:
+		_check(Shopcontrol.buy("laser_efficiency"), "Laser efficiency tier purchase")
+	_check(Shopcontrol.laser_energy_cost(0.9) == 7 and Shopcontrol.laser_energy_cost(0.0) == 2,
+		"Maximum laser efficiency halves rounded per-projectile cost")
+	Shopcontrol.shop_open = false
+
 ## Enumerate each price and cap using the normal purchase API; compare complete cost to campaign income.
 func _test_catalogue() -> void:
 	Shopcontrol.reset_run()
@@ -346,7 +391,19 @@ func _test_catalogue() -> void:
 	for definition: Dictionary in Wavecontrol.campaign.slice(0, 49):
 		for enemy_type: int in definition["counts"]:
 			earned += definition["counts"][enemy_type] * Wavecontrol.enemies[enemy_type]["reward"]
-	_check(total > earned * 1.5 * 1.8, "Even theoretical max reward cannot buy most of catalogue")
+	_check(total == 54448.0 and earned == 24896.0, "Catalogue and base campaign income")
+	var wallet: float = 0.0
+	var reward_level: int = 0
+	for definition: Dictionary in Wavecontrol.campaign.slice(0, 49):
+		for enemy_type: int in definition["counts"]:
+			wallet += definition["counts"][enemy_type] * Wavecontrol.enemies[enemy_type]["reward"] \
+				* (1.0 + reward_level * 0.1)
+		while reward_level < 5 and wallet >= Shopcontrol.tier_cost("reward", reward_level):
+			wallet -= Shopcontrol.tier_cost("reward", reward_level)
+			reward_level += 1
+	_check(reward_level == 5 and wallet / total >= 0.59 and wallet / total <= 0.61,
+		"Early reward investment leaves around 60 percent of full catalogue cost")
+	_check(not Shopcontrol.reset_upgrade("hull"), "Campaign refunds are rejected")
 	Shopcontrol.reset_run()
 	Shopcontrol.shop_open = true
 	Shopcontrol.shopmoney = 1.0

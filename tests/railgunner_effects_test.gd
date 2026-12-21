@@ -231,6 +231,10 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 		"Wake pixels stay in world space as the projectile moves")
 
 	# Trigger a real player overlap so reparenting is tested during the physics callback.
+	player.max_shield = 50
+	player.shield = 50
+	player.shield_conf = true
+	player.shield_act = true
 	var hits: Array[int] = []
 	var on_hit: Callable = func() -> void:
 		hits.append(1)
@@ -246,6 +250,21 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	Signalbus.enemy_bullet_hit.disconnect(on_hit)
 	_check(hits.size() == 1 and not is_instance_id_valid(id),
 		"Actual projectile overlap hits the player only once and consumes the projectile")
+	var splash: WavePixelTrail = main.get_node_or_null("RailgunShieldImpact")
+	_check(player.shield == 25 and player.shield_act and is_instance_valid(splash),
+		"Surviving shield absorbs damage and leaves a purple impact")
+	if is_instance_valid(splash):
+		_check(splash.pixel_tint.is_equal_approx(Color8(151, 71, 255))
+			and splash.pixels.size() == 12 and not splash.emitting, "Impact is a bounded purple fan")
+		splash._process(splash.lifetime + 0.01)
+		_check(splash.is_queued_for_deletion(), "Shield impact disappears after fading")
+	var breaker: RailgunBullet = load("res://scenes/enemy_bullet.tscn").instantiate()
+	breaker.position = player.position + Vector2.RIGHT * 40
+	main.add_child(breaker)
+	breaker._on_area_2d_body_entered(player)
+	_check(player.shield == 0 and not player.shield_act
+		and main.get_node_or_null("RailgunShieldImpact") == splash,
+		"Shield-breaking impacts do not create an absorption splash")
 	_check(is_instance_valid(trail) and trail.get_parent() == main and not trail.emitting,
 		"Wake detaches and survives projectile deletion")
 	if is_instance_valid(trail):

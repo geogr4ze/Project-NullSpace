@@ -12,6 +12,7 @@ var previous_freeze: bool = false
 func _ready() -> void:
 	add_to_group("energy_pickups")
 	Signalbus.ship_upgraded.connect(_on_ship_upgraded)
+	Signalbus.upgrades_reset.connect(_on_upgrades_reset)
 	Signalbus.progression_reset.connect(_refresh_collection_range)
 	_refresh_collection_range()
 	$KillTimer.start()
@@ -106,4 +107,9 @@ func _refresh_collection_range() -> void:
 ## Apply collection upgrades to already spawned pickups without changing their availability.
 func _on_ship_upgraded(id: String) -> void:
 	if id == "collection":
+		_refresh_collection_range()
+
+## Restore existing pickup sensors when the sandbox collection upgrade is reset.
+func _on_upgrades_reset(ids: Array[String]) -> void:
+	if "collection" in ids:
 		_refresh_collection_range()

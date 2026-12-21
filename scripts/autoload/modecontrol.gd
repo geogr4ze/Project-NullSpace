@@ -165,7 +165,7 @@ var modes: Dictionary = {
 	MODE2: {
 		"delay": 0.005,
 		"bullet_speed": -8000,
-		"energy": 15,
+		"energy": 3,
 		"player_movement": 1.5,
 		"pierce": 1000000,
 		"damage": 1,

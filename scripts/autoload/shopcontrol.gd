@@ -2,7 +2,8 @@ extends Node
 
 # One catalogue drives validation, pricing, the overlay, and the live stat helpers.
 const TABS: Array[String] = ["Ship", "Economy", "Equipment", "Shockwave", "Heavy Armament"]
-const COST_FACTORS: Array[float] = [1.0, 1.8, 3.0, 4.5, 6.5]
+const COST_FACTORS: Array[float] = [1.0, 1.5, 2.0, 3.0, 4.5]
+const REWARD_COST_FACTORS: Array[float] = [1.0, 1.8, 3.0, 4.5, 6.5]
 const UPGRADES: Dictionary = {
 	"unlock_shield": {"tab": "Equipment", "group": "Ship systems", "label": "Shield",
 		"cost": 75, "max": 1, "effect": "Unlocks 25 HP of rechargeable protection", "requires": ""},
@@ -80,6 +81,8 @@ const UPGRADES: Dictionary = {
 		"cost": 80, "max": 5, "effect": "-1 energy per pulse", "requires": "unlock_mode1"},
 	"laser_damage": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser damage",
 		"cost": 150, "max": 5, "effect": "+1 damage per projectile", "requires": "unlock_mode2"},
+	"laser_efficiency": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser efficiency",
+		"cost": 120, "max": 5, "effect": "-10% base energy per projectile", "requires": "unlock_mode2"},
 	"laser_range": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser range",
 		"cost": 85, "max": 5, "effect": "+12% beam range", "requires": "unlock_mode2"},
 	"laser_charge": {"tab": "Heavy Armament", "group": "Laser", "label": "Laser charge speed",
@@ -188,7 +191,27 @@ func upgrade_cost(id: String) -> int:
 	var level: int = upgrade_level(id)
 	if level >= int(UPGRADES[id]["max"]) or (id.begins_with("unlock_") and owns(id)):
 		return 0
-	return roundi(float(UPGRADES[id]["cost"]) * COST_FACTORS[level])
+	return tier_cost(id, level)
+
+## Return the original rounded price of a zero-based tier, independent of current ownership.
+## Unknown IDs and out-of-range tiers return zero; this is also the sandbox refund price.
+func tier_cost(id: String, level: int) -> int:
+	if not UPGRADES.has(id) or level < 0 or level >= int(UPGRADES[id]["max"]):
+		return 0
+	var factors: Array[float] = REWARD_COST_FACTORS if id == "reward" else COST_FACTORS
+	return roundi(float(UPGRADES[id]["cost"]) * factors[level])
+
+## Return the per-projectile energy cost at the current heat fraction, including efficiency.
+## The four stock bands are capped at 14 energy; efficiency rounds to whole energy units.
+func laser_energy_cost(heat_fraction: float) -> int:
+	var base: int = 3
+	if heat_fraction >= 0.75:
+		base = 14
+	elif heat_fraction >= 0.5:
+		base = 10
+	elif heat_fraction >= 0.375:
+		base = 6
+	return maxi(1, roundi(base * reduction("laser_efficiency", 0.1)))
 
 ## Check shop state, equipment prerequisites, level cap, and exact available balance.
 func can_buy(id: String) -> bool:
@@ -221,6 +244,43 @@ func buy(id: String) -> bool:
 			money_multi = increase(id, 0.1)
 	Signalbus.shop_money_changed.emit()
 	Signalbus.ship_upgraded.emit(id)
+	return true
+
+## Check whether an owned upgrade may be reset in the open sandbox shop.
+func can_reset_upgrade(id: String) -> bool:
+	return Wavecontrol.sandbox_mode and shop_open and UPGRADES.has(id) and upgrade_level(id) > 0
+
+## Reset one purchased track or equipment and its dependent tracks in the sandbox only.
+## Refund each originally purchased tier, then notify the live ship and HUD once.
+func reset_upgrade(id: String) -> bool:
+	if not can_reset_upgrade(id):
+		return false
+	var reset_ids: Array[String] = [id]
+	for dependent: String in UPGRADES:
+		if UPGRADES[dependent]["requires"] == id and upgrade_level(dependent) > 0:
+			reset_ids.append(dependent)
+	for reset_id: String in reset_ids:
+		for level: int in upgrade_level(reset_id):
+			shopmoney += tier_cost(reset_id, level)
+		upgrade_levels.erase(reset_id)
+	match id:
+		"unlock_mode1":
+			bought_mode1 = false
+			if Modecontrol.mode == Modecontrol.MODE1:
+				Modecontrol.set_mode(Modecontrol.DEFAULT)
+		"unlock_mode2":
+			bought_mode2 = false
+			if Modecontrol.mode == Modecontrol.MODE2:
+				Modecontrol.set_mode(Modecontrol.DEFAULT)
+		"unlock_shield":
+			bought_shield = false
+		"unlock_blades":
+			bought_blades = false
+	energy_multi = increase("energy", 0.25)
+	money_multi = increase("reward", 0.1)
+	spread = 0.05 * reduction("accuracy", 0.15)
+	Signalbus.upgrades_reset.emit(reset_ids)
+	Signalbus.shop_money_changed.emit()
 	return true
 
 ## Return the finite base travel range for a player projectile, scaled by its upgrade track.

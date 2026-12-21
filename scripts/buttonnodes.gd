@@ -6,6 +6,7 @@ var shop_available: bool = true
 var ended: bool = false
 var click_scale: Vector2 = Vector2(0.005, 0.005)
 const SHOP_SCENE: PackedScene = preload("res://scenes/shop.tscn")
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 const HUD_MARGIN: float = 20.0
 const BUTTON_ICON_SIZE: float = 34.0
@@ -19,6 +20,7 @@ var tab_tweens: Dictionary = {}
 var click_tweens: Dictionary = {}
 var click_bases: Dictionary = {}
 var button_glyphs: Dictionary = {}
+var minimum_border: int = 0
 
 ## Connect wave lifecycle signals and initialize themed, independently moving tabs.
 func _ready() -> void:
@@ -160,6 +162,9 @@ func _hud_height() -> float:
 ## Keep wave controls docked to the bottom-left when the viewport changes size.
 ## They animate only vertically, independent of the counter/shop layout.
 func _reposition_wave_tabs() -> void:
+	_update_button_borders()
+	var transform: Transform2D = (get_viewport().get_final_transform()
+		* get_global_transform_with_canvas())
 	var height: float = _hud_height()
 	var play_tab: Control = $Play_PauseTab
 	var auto_tab: Control = $AutoPlayTab
@@ -168,8 +173,26 @@ func _reposition_wave_tabs() -> void:
 		height - auto_tab.size.y - HUD_MARGIN)
 	for tab: Control in [play_tab, auto_tab]:
 		var base: Vector2 = tab_bases[tab]
-		tab.position.x = base.x
+		tab.position.x = PixelAlignment.snap_point(base, transform).x
 		_move_tab(tab, 0.0)
+	var shop_tab: Control = $ShopTab
+	_move_tab(shop_tab, 0.0)
+
+## Keep authored HUD button borders visible through fractional display scaling.
+## Override private style copies so other scenes and shared resources are unaffected.
+func _update_button_borders() -> void:
+	var transform: Transform2D = (get_viewport().get_final_transform()
+		* get_global_transform_with_canvas())
+	var width: int = PixelAlignment.border_width(transform)
+	if width == minimum_border:
+		return
+	minimum_border = width
+	for button: Button in [$%Button1, $%Button2, $%Button3]:
+		for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var style: StyleBoxFlat = button.get_theme_stylebox(state).duplicate()
+			var authored_width: int = 2 if state == "focus" else 3
+			style.set_border_width_all(maxi(authored_width, width))
+			button.add_theme_stylebox_override(state, style)
 
 ## Set intended visibility and slide the tab only when its state actually changes.
 func _set_shown(tab: Control, shown: bool) -> void:
@@ -197,6 +220,12 @@ func _move_tab(tab: Control, duration: float) -> void:
 		target = -tab.size.x - 4.0 if horizontal else _hud_height() + 4.0
 	elif bool(tab_hovered[tab]):
 		target += HOVER_DISTANCE if horizontal else -HOVER_DISTANCE
+	if bool(tab_shown[tab]):
+		var transform: Transform2D = (get_viewport().get_final_transform()
+			* get_global_transform_with_canvas())
+		var point: Vector2 = Vector2(target, base.y) if horizontal else Vector2(base.x, target)
+		var snapped: Vector2 = PixelAlignment.snap_point(point, transform)
+		target = snapped.x if horizontal else snapped.y
 	if tab_tweens.has(tab):
 		var previous: Tween = tab_tweens[tab]
 		if previous.is_valid():

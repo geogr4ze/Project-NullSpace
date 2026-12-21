@@ -1,5 +1,6 @@
 extends Node2D
 
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const INK := Color("#101318")
 const PANEL := Color("#1c2129")
@@ -12,6 +13,7 @@ const ANIMATION_SECONDS: float = 0.20
 const MIN_PANEL_SIZE := Vector2(860.0, 490.0)
 const COMPACT_WIDTH: float = 1100.0
 
+var minimum_border: int = 2
 var closing: bool = false
 var canvas: CanvasLayer
 var overlay: Control
@@ -26,6 +28,7 @@ var scroll: ScrollContainer
 var active_tab: String = "Ship"
 var tab_buttons: Dictionary = {}
 var upgrade_buttons: Dictionary = {}
+var reset_buttons: Dictionary = {}
 var displayed_levels: Dictionary = {}
 var transition: Tween
 
@@ -99,7 +102,7 @@ func _style(fill: Color, outline: Color, border: int, margin: int = 8) -> StyleB
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = fill
 	style.border_color = outline
-	style.set_border_width_all(border)
+	style.set_border_width_all(maxi(border, minimum_border))
 	style.content_margin_left = margin
 	style.content_margin_right = margin
 	style.content_margin_top = margin
@@ -136,13 +139,22 @@ func _layout_panel() -> void:
 	var available: Vector2 = (overlay.size - Vector2(margin_x, margin_y) * 2.0).max(Vector2.ONE)
 	var fit: float = minf(1.0, minf(available.x / MIN_PANEL_SIZE.x,
 		available.y / MIN_PANEL_SIZE.y))
-	layout_frame.position = Vector2(margin_x, margin_y)
-	layout_frame.size = available / fit
+	var transform: Transform2D = get_viewport().get_final_transform()
+	var bounds: Rect2 = PixelAlignment.snap_rect(
+		Rect2(Vector2(margin_x, margin_y), available), transform)
+	layout_frame.position = bounds.position
+	layout_frame.size = bounds.size / fit
 	layout_frame.scale = Vector2.ONE * fit
 	var next_compact: bool = layout_frame.size.x < COMPACT_WIDTH
-	if next_compact == compact_rows:
+	var border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
+	var border_changed: bool = border != minimum_border
+	if next_compact == compact_rows and not border_changed:
 		return
 	compact_rows = next_compact
+	if border_changed:
+		minimum_border = border
+		panel.theme = _shop_theme()
+		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
 	if not upgrade_buttons.is_empty() and not closing:
 		_rebuild_preserving_scroll()
 
@@ -173,6 +185,11 @@ func _purchase(id: String) -> void:
 		return
 	Shopcontrol.buy(id)
 
+## Refund the selected sandbox track; the balance signal rebuilds the affected rows.
+func _reset_upgrade(id: String) -> void:
+	if not closing:
+		Shopcontrol.reset_upgrade(id)
+
 ## Update live cash/affordability without replacing controls during background income.
 ## Rebuild only when a purchase changes upgrade levels or unlocks categories.
 func _on_balance_changed() -> void:
@@ -199,6 +216,9 @@ func _refresh() -> void:
 	_clear(items)
 	tab_buttons.clear()
 	upgrade_buttons.clear()
+	reset_buttons.clear()
+	if not Shopcontrol.tab_available(active_tab):
+		active_tab = "Equipment"
 	for tab: String in Shopcontrol.TABS:
 		if not Shopcontrol.tab_available(tab):
 			continue
@@ -275,6 +295,16 @@ func _add_item(id: String, item: Dictionary) -> void:
 	button.pressed.connect(_purchase.bind(id))
 	controls.add_child(button)
 	upgrade_buttons[id] = button
+	if Wavecontrol.sandbox_mode:
+		var reset: Button = Button.new()
+		reset.text = "Reset"
+		reset.custom_minimum_size.x = 78.0
+		reset.focus_mode = Control.FOCUS_NONE
+		reset.tooltip_text = "Refund all tiers of this upgrade and any dependent upgrades."
+		reset.disabled = not Shopcontrol.can_reset_upgrade(id)
+		reset.pressed.connect(_reset_upgrade.bind(id))
+		controls.add_child(reset)
+		reset_buttons[id] = reset
 
 ## Consume Escape or the shop hotkey before gameplay can handle the same input.
 func _input(event: InputEvent) -> void:
@@ -291,6 +321,8 @@ func _on_button_pressed() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	exit_button.disabled = true
 	for button: Button in upgrade_buttons.values():
+		button.disabled = true
+	for button: Button in reset_buttons.values():
 		button.disabled = true
 	for button: Button in tab_buttons.values():
 		button.disabled = true

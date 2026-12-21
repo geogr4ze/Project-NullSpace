@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
+var minimum_border: int = 2
+
 signal spawn_requested(enemy_type: int, count: int, viewport_location: Vector2)
 signal energy_requested(count: int, viewport_location: Vector2)
 signal wave_requested(wave_number: int)
@@ -155,7 +158,13 @@ func _layout_panel() -> void:
 	var available_height: float = maxf(1.0, (root.size.y - 2.0 * margin) / fit)
 	panel.size = Vector2(380.0, minf(available_height, desired_height))
 	panel.scale = Vector2.ONE * fit
-	panel.position = Vector2(root.size.x - panel.size.x * fit - margin, margin)
+	var transform: Transform2D = get_viewport().get_final_transform()
+	panel.position = PixelAlignment.snap_point(
+		Vector2(root.size.x - panel.size.x * fit - margin, margin), transform)
+	var border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
+	if border != minimum_border:
+		minimum_border = border
+		root.theme = _build_theme()
 
 
 ## Prevent overlapping wave requests while a selected wave is active.
@@ -189,7 +198,7 @@ func _surface(color: Color, border: Color, padding: float) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = color
 	style.border_color = border
-	style.set_border_width_all(2)
+	style.set_border_width_all(minimum_border)
 	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		style.set_content_margin(side, padding)
 	return style

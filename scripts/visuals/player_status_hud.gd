@@ -1,5 +1,7 @@
 extends Node2D
 
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
+
 const PlayerShip = preload("res://scripts/player.gd")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 
@@ -331,12 +333,19 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		width_fraction: float, opacity: float, trail_fraction: float = 0.0,
 		loss_tint: Color = Color.TRANSPARENT) -> void:
 	var dimensions := Vector2(BAR_SIZES[index].x * width_fraction, BAR_SIZES[index].y)
-	if dimensions.x < 9.0:
+	var transform: Transform2D = (get_viewport().get_final_transform()
+		* get_global_transform_with_canvas())
+	var border: float = minf(PixelAlignment.border_width(transform), dimensions.y * 0.20)
+	if dimensions.x <= border * 4.0 or dimensions.y <= border * 4.0:
 		return
 	var bounds := Rect2(_bar_position(index), dimensions)
+	# Keep the expansion and vertical slide smooth; snap only when both rows have settled.
+	if is_equal_approx(width_fraction, 1.0) and (
+			index != 2 or shield_transition <= 0.0 or shield_transition >= 1.0):
+		bounds = PixelAlignment.snap_rect(bounds, transform)
 	draw_rect(bounds, _alpha(INK, opacity))
-	draw_rect(bounds.grow(-2.0), _alpha(FRAME, opacity))
-	var track: Rect2 = bounds.grow(-4.0)
+	draw_rect(bounds.grow(-border), _alpha(FRAME, opacity))
+	var track: Rect2 = bounds.grow(-2.0 * border)
 	draw_rect(track, _alpha(TRACK, opacity))
 	var solid_width: float = track.size.x * clampf(fraction, 0.0, 1.0)
 	var trail_width: float = track.size.x * clampf(trail_fraction, 0.0, 1.0)
