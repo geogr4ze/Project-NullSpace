@@ -13,6 +13,7 @@ const EnhancedTankShield = preload("res://scripts/visuals/enhanced_tank_shield.g
 const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd")
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 const Impact = preload("res://scripts/visuals/combat_impact.gd")
+const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
 const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
 const HarvesterVisual = preload("res://scripts/visuals/harvester_visual.gd")
 
@@ -45,6 +46,8 @@ var mine_scene: PackedScene = preload("res://scenes/enemy_mine.tscn")
 @onready var player: PlayerShipScript = $"../Player"
 @onready var hpbar: ProgressBar = $Node2D/ProgressBar
 @onready var skin: AnimatedSprite2D = $Skin
+@onready var skin_rest_position: Vector2 = skin.position
+var laser_contact: LaserFeedback
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var warning_sign: AnimatedSprite2D = $%Warning_Sign
 @onready var railgun_muzzle: Marker2D = $RGMuzzle
@@ -610,6 +613,12 @@ func _movement_goal() -> Vector2:
 ## Ease the displayed hull fill toward real HP and preserve the original visibility timer.
 ## The bar's maximum remains the immediate gameplay capacity.
 func _process(delta: float) -> void:
+	if is_instance_valid(laser_contact):
+		var offset: Vector2 = laser_contact.vibration()
+		skin.position = skin_rest_position + offset
+		if is_instance_valid(harvester):
+			harvester.visual.impact_offset = offset
+			harvester.visual.queue_redraw()
 	if not is_equal_approx(hpbar.value, float(health)):
 		hpbar.ratio = HealthBarMotion.advance(hpbar.ratio, health, hpbar.max_value, delta)
 	if hpvis_time > 0.0:
@@ -833,8 +842,36 @@ func intercept_projectile(
 			_segment_crosses_enhanced_shield(projectile.previous_position, point)):
 		_absorb_shield_hit(projectile, impact)
 	elif projectile.register_hit(self):
-		projectile.spawn_hull_impact(point)
-		_take_damage(projectile.damage)
+		var laser_hit: bool = projectile.weapon_mode == Modecontrol.MODE2
+		if laser_hit:
+			_record_laser_hit(projectile, impact, false)
+		else:
+			projectile.spawn_hull_impact(point)
+		_take_damage(projectile.damage, laser_hit)
+
+## Refresh the target-local laser effect after a unique shield or hull hit.
+## Overlap-only hits use the nearest active collider's incoming edge for their hotspot.
+func _record_laser_hit(projectile: PlayerProjectileScript, impact: Vector2, shield: bool) -> void:
+	var point: Vector2 = projectile.global_position if impact == Vector2.INF else impact
+	var direction: Vector2 = projectile.linear_velocity.normalized()
+	if impact == Vector2.INF and not (shield and has_enhanced_shield_geometry()):
+		if shield:
+			point = LaserFeedback.entry_point(point, direction, $%ShieldCollision)
+		else:
+			var nearest: float = INF
+			for child: Node in get_children():
+				if child is CollisionShape2D and not child.disabled:
+					var candidate: Vector2 = LaserFeedback.entry_point(point, direction, child)
+					if candidate != point and candidate.distance_squared_to(point) < nearest:
+						nearest = candidate.distance_squared_to(point)
+						impact = candidate
+			if impact != Vector2.INF:
+				point = impact
+	if not is_instance_valid(laser_contact):
+		laser_contact = LaserFeedback.new()
+		add_child(laser_contact)
+	laser_contact.strike(point, direction, shield)
+
 
 ## Apply a previously deduplicated blade strike to live enemy hulls.
 ## Ordinary active shields preserve their legacy protection; an expanded shield only
@@ -863,7 +900,12 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	var outward: Vector2 = global_position.direction_to(point)
 	if outward.is_zero_approx():
 		outward = -bullet.linear_velocity.normalized()
-	bullet.spawn_shield_impact(point, outward, previous_shield > 0 and tank_shield_hp == 0)
+	var breaking: bool = previous_shield > 0 and tank_shield_hp == 0
+	if bullet.weapon_mode == Modecontrol.MODE2:
+		_record_laser_hit(bullet, impact, true)
+		if not breaking:
+			return
+	bullet.spawn_shield_impact(point, outward, breaking)
 	if shield_flash != null and shield_flash.is_valid():
 		shield_flash.kill()
 	if tank_shield_hp == 0:
@@ -877,18 +919,19 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 		$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
 		shield_flash.tween_property($%Shield, "self_modulate", Color(1.0, 1.0, 1.0, 0.3), 0.1)
 
-## Reduce live enemy health immediately, refresh the visual bar and hit effects, and handle death.
-func _take_damage(amount: int) -> void:
+## Reduce live enemy health immediately, refresh the visual bar and handle death.
+## Laser contacts use continuous local feedback instead of restarting the ordinary hit flash.
+func _take_damage(amount: int, laser_hit: bool = false) -> void:
 	if !alive:
 		return
 	health = maxi(0, health - maxi(0, amount))
 	_show_health_bar()
 	if hit_flash != null and hit_flash.is_valid():
 		hit_flash.kill()
-	skin.self_modulate = Color(4.0, 4.0, 4.0)
+	skin.self_modulate = Color.WHITE if laser_hit else Color(4.0, 4.0, 4.0)
 	if health == 0:
 		alive = false
-		_spawn_destruction()
+		_spawn_destruction(laser_hit)
 		if is_instance_valid(harvester):
 			harvester.interrupt()
 		if type == Wavecontrol.SUPPORT:
@@ -900,24 +943,27 @@ func _take_damage(amount: int) -> void:
 		return
 	if is_instance_valid(harvester):
 		harvester.cancel_laser_if_critical()
-	hit_flash = create_tween()
-	hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
+	if not laser_hit:
+		hit_flash = create_tween()
+		hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
 
 ## Capture the currently authored enemy hull before its immediate gameplay removal.
 ## Procedural Harvester artwork is rasterized from the same native hull draw commands.
-func _spawn_destruction() -> void:
+## A lethal laser hit boosts only the cosmetic blast, leaving rewards and death timing unchanged.
+func _spawn_destruction(laser_hit: bool = false) -> void:
 	var drift: Vector2 = motion_velocity + gravity_velocity + repulsion_velocity
 	if is_instance_valid(harvester):
 		var visual: HarvesterVisual = harvester.visual
 		var frame: Texture2D = visual.capture_hull()
 		var pose: Transform2D = visual.global_transform * Transform2D(PI * 0.5,
-			Vector2.ONE * visual.PIXEL, 0.0, Vector2(0.0, -visual.PIXEL * 0.5))
+			Vector2.ONE * visual.PIXEL, 0.0,
+			Vector2(0.0, -visual.PIXEL * 0.5) + visual.impact_offset)
 		Destruction.from_texture(get_parent(), frame, pose,
-			Vector2(visual.SNAPSHOT_ORIGIN), drift, Impact.RAILGUN_VIOLET)
+			Vector2(visual.SNAPSHOT_ORIGIN), drift, Impact.RAILGUN_VIOLET, false, laser_hit)
 	else:
 		var glow_tint: Color = ship_glow.self_modulate
 		var color: Color = Color.from_hsv(glow_tint.h, 0.85, 1.0)
-		Destruction.from_sprite(get_parent(), skin, drift, color)
+		Destruction.from_sprite(get_parent(), skin, drift, color, false, laser_hit)
 
 
 ## Start a guarded mine attack with the original slowdown, windup and recovery timing.

@@ -260,6 +260,8 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 		and not Shopcontrol.bought_blades and Shopcontrol.shopmoney == 0.0
 		and Shopcontrol.money_multi == 1.0 and Shopcontrol.energy_multi == 1.0
 		and is_equal_approx(Shopcontrol.spread, 0.05), "All purchased progression is removed")
+	_check(Shopcontrol.shop_tab == "Ship" and Shopcontrol.shop_scroll_positions.is_empty(),
+		"Full sandbox progression reset also clears remembered shop navigation")
 	_check(Modecontrol.mode == Modecontrol.DEFAULT and ship.health == 50 and ship.max_health == 50
 		and ship.shield == 0 and ship.max_shield == 0 and not ship.shield_conf
 		and not ship.shield_skin.visible and ship.max_speed == ship.BASE_MAX_SPEED
@@ -348,6 +350,14 @@ func _test_individual_reset(sandbox: Sandbox, shop, pickup: Pickup) -> void:
 	for id: String in ["hull", "collection", "reward", "unlock_mode2", "laser_range",
 			"heat_capacity", "unlock_shield", "shield"]:
 		_check(Shopcontrol.buy(id), "Re-purchase reset fixture: " + id)
+	shop._select("Heavy Armament")
+	await get_tree().process_frame
+	Shopcontrol.remember_shop_navigation("Heavy Armament", 80)
+	_check(Shopcontrol.reset_upgrade("unlock_mode2") and shop.active_tab == "Equipment"
+		and not Shopcontrol.shop_scroll_positions.has("Heavy Armament"),
+		"Removing a selected weapon tab falls back to Equipment and discards its scroll")
+	for id: String in ["unlock_mode2", "laser_range", "heat_capacity"]:
+		_check(Shopcontrol.buy(id), "Restore Heavy Armament fixture: " + id)
 
 ## Spawn a full capped roster through actual timers, preserve manual spawns,
 ## complete without advancing, then verify repeat selection and cancellation.

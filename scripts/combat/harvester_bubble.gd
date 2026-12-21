@@ -6,6 +6,7 @@ const MAX_HEALTH: int = 10
 const Projectile = preload("res://scripts/bullet.gd")
 const Pixels = preload("res://scripts/visuals/harvester_pixels.gd")
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
+const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
 const ReleaseVisual = preload("res://scripts/visuals/harvester_bubble_release.gd")
 const FORM_SECONDS: float = 0.20
 const GRID: float = 2.5
@@ -15,6 +16,7 @@ var formation_elapsed: float = 0.0
 var displayed_health: float = 1.0
 var health: int = MAX_HEALTH
 var active: bool = true
+var laser_contact: LaserFeedback
 
 ## Add the full-size shield sensor immediately; the wrapping art forms separately.
 func _ready() -> void:
@@ -45,7 +47,15 @@ func intercept_projectile(projectile: Projectile, impact: Vector2 = Vector2.INF)
 	var outward: Vector2 = global_position.direction_to(point)
 	if outward.is_zero_approx():
 		outward = -projectile.linear_velocity.normalized()
-	projectile.spawn_shield_impact(point, outward, health == 0)
+	if projectile.weapon_mode == Modecontrol.MODE2 and health > 0:
+		if not is_instance_valid(laser_contact):
+			laser_contact = LaserFeedback.new()
+			add_child(laser_contact)
+		if impact == Vector2.INF:
+			point = global_position - projectile.linear_velocity.normalized() * RADIUS
+		laser_contact.strike(point, projectile.linear_velocity, true)
+	else:
+		projectile.spawn_shield_impact(point, outward, health == 0)
 	if projectile.weapon_mode == Modecontrol.DEFAULT:
 		projectile.queue_free()
 	if health <= 0:

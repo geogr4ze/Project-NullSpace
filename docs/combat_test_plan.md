@@ -34,8 +34,17 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
   Standard hull shots emit blue/metallic debris and retain their original damage and pierce.
 - Destroyed ships immediately stop gameplay, award kills/credits once, and leave a detached
   four- or five-piece wreck using the actual sprite frame (including the procedural Harvester).
-  An energy core flash leads into a mini explosion, then fragments spin, inherit last movement
-  momentum and fade over 1.2 seconds. The effects do not collide or cause damage.
+  An energy core flash leads into a mini explosion. Jagged fracture masks use native sprite
+  pixels with no repeated or lost opaque cells; each piece rotates around its own mass centroid.
+  Core-facing force, local inertia and piece mass determine spin and launch speed. A bounded
+  cache varies fractures for repeated sprites; fragments inherit last movement momentum and fade
+  over 1.2 seconds. Effects do not collide or cause damage.
+- Sustained player laser impacts build local blue-white heating, square sparks, and artwork-only
+  vibration on hulls; shields create violet ripples and keep the amplified shield-breaking burst.
+  Each target uses a single refreshed contact with a bounded spark pool and short decay. Overlap
+  contacts use collider geometry to approximate the hit location when no swept point is supplied.
+  A lethal laser hit produces a stronger core breakup. Check both shield and hull against the
+  unmodified laser beam, damage, heat, energy consumption and movement; inspect in crowded waves.
 - Fatal campaign damage stops simulation immediately; only the player destruction presentation
   animates through the pause before the result overlay. Sandbox death does not pause; resetting
   the ship cancels its old wreck and restores the artwork. Test the actual tucked dash sprite.

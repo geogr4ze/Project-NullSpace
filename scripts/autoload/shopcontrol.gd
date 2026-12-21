@@ -123,6 +123,9 @@ var bought_mode2: bool = false
 var bought_shield: bool = false
 var bought_blades: bool = false
 var upgrade_levels: Dictionary = {}
+# Navigation is run-local, not a saved-game purchase or global preference.
+var shop_tab: String = "Ship"
+var shop_scroll_positions: Dictionary[String, int] = {}
 
 ## Change shop visibility and notify live controls without changing scene-tree pause state.
 func set_shop_open(open: bool) -> void:
@@ -143,6 +146,26 @@ func reset_run() -> void:
 	bought_shield = false
 	bought_blades = false
 	upgrade_levels.clear()
+	shop_tab = "Ship"
+	shop_scroll_positions.clear()
+
+## Remember a visible category and its clamped vertical scroll offset for this run.
+func remember_shop_navigation(tab: String, offset: int) -> void:
+	if tab_available(tab):
+		shop_tab = tab
+		shop_scroll_positions[tab] = maxi(0, offset)
+
+## Return the stored category offset, or the top of a previously unvisited category.
+func shop_scroll_position(tab: String) -> int:
+	return shop_scroll_positions.get(tab, 0)
+
+## Discard navigation for refunded equipment; keep a valid category selected.
+func reconcile_shop_navigation() -> void:
+	for tab: String in shop_scroll_positions.keys():
+		if not tab_available(tab):
+			shop_scroll_positions.erase(tab)
+	if not tab_available(shop_tab):
+		shop_tab = "Equipment"
 
 ## Return the purchased level of id, or zero for unknown and unpurchased IDs.
 func upgrade_level(id: String) -> int:
@@ -279,6 +302,7 @@ func reset_upgrade(id: String) -> bool:
 	energy_multi = increase("energy", 0.25)
 	money_multi = increase("reward", 0.1)
 	spread = 0.05 * reduction("accuracy", 0.15)
+	reconcile_shop_navigation()
 	Signalbus.upgrades_reset.emit(reset_ids)
 	Signalbus.shop_money_changed.emit()
 	return true

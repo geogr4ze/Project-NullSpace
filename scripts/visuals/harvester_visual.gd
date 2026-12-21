@@ -19,6 +19,7 @@ const PALETTE: Dictionary = {
 }
 const SNAPSHOT_ORIGIN := Vector2i(-22, -22)
 const SNAPSHOT_SIZE := Vector2i(45, 45)
+var impact_offset: Vector2 = Vector2.ZERO
 var capture_image: Image
 var fill_count: int = 0
 var current_state: int = 0
@@ -64,7 +65,7 @@ func _prong(side: int) -> void:
 ## Draw the original pixel sprite above its collision hull, facing the parent's +X axis.
 ## Offset the pixel centers by half a cell so the mirrored hull spine lies exactly on y = 0.
 func _draw() -> void:
-	draw_set_transform(Vector2(0.0, -PIXEL * 0.5), PI * 0.5)
+	draw_set_transform(Vector2(0.0, -PIXEL * 0.5) + impact_offset, PI * 0.5)
 	_paint_hull()
 
 ## Record the same pixel geometry into a compact image or the ordinary CanvasItem draw list.

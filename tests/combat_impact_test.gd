@@ -4,6 +4,7 @@ const Main = preload("res://scripts/main.gd")
 const Player = preload("res://scripts/player.gd")
 const Sandbox = preload("res://scripts/sandbox/combat_sandbox.gd")
 const Projectile = preload("res://scripts/bullet.gd")
+const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
 
 var failures: int = 0
 
@@ -23,6 +24,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	_test_player_shield(main)
 	_test_blue_hull_hit(main)
+	_test_laser_contact(main)
 	_test_enemy_destruction(main)
 	await get_tree().process_frame
 	await _test_campaign_death(main)
@@ -123,17 +125,117 @@ func _test_enemy_destruction(main: Main) -> void:
 		else:
 			_check(wreck.texture.get_image().get_used_rect().has_area(),
 				"Harvester captures its real procedural pixels")
-		for first: ShipDestruction.Fragment in wreck.fragments:
-			_check(first.region.has_area(), "Fragment uses a valid sprite region")
-			for second: ShipDestruction.Fragment in wreck.fragments:
-				if first != second:
-					_check(not first.region.intersects(second.region), "No overlapping sprite cuts")
+		_check_fragment_art(wreck)
 		var before: Vector2 = wreck.global_position
 		wreck._process(0.2)
 		_check(wreck.global_position.is_equal_approx(before + wreck.momentum * 0.2)
 			and wreck.age > ShipDestruction.FRACTURE_TIME, "Wreck inherits ship momentum")
 		wreck._process(ShipDestruction.DURATION)
 		_check(wreck.is_queued_for_deletion(), "Wreck cleans up after the fade")
+
+
+## Confirm masked fragments reconstruct the exact native pixels, with no duplication.
+## Each piece pivots at its own opaque-pixel centroid and torque follows its impulse arm.
+func _check_fragment_art(wreck: ShipDestruction) -> void:
+	var geometry: Dictionary = ShipDestruction._geometry(wreck.texture)
+	var source: Image = geometry["image"]
+	var atlas: Image = wreck.fragment_atlas.get_image()
+	var grid: int = geometry["grid"]
+	var seen: Dictionary = {}
+	var total: int = 0
+	for fragment: ShipDestruction.Fragment in wreck.fragments:
+		var region := Rect2i(fragment.atlas_region)
+		var source_origin := Vector2i(fragment.region.position / grid)
+		var mass: int = 0
+		var sum: Vector2 = Vector2.ZERO
+		var unique: bool = true
+		for y: int in range(region.size.y):
+			for x: int in range(region.size.x):
+				var offset := Vector2i(x, y)
+				var pixel: Color = atlas.get_pixelv(region.position + offset)
+				if pixel.a <= 0.0:
+					continue
+				var point: Vector2i = source_origin + offset
+				unique = unique and not seen.has(point) and pixel.is_equal_approx(source.get_pixelv(point))
+				seen[point] = true
+				mass += 1
+				sum += Vector2(offset) + Vector2.ONE * 0.5
+		total += mass
+		_check(unique and mass == fragment.mass and mass > 0,
+			"Fragments preserve every assigned color and never duplicate pixels")
+		var centroid: Vector2 = sum / maxf(1.0, mass) * grid * wreck.scale_pixels
+		_check(centroid.is_equal_approx(-fragment.draw_offset),
+			"Fragment pivot is its opaque-pixel center of mass")
+		var torque: float = (fragment.force_point - fragment.center).cross(fragment.velocity)
+		_check(is_zero_approx(torque) or signf(fragment.spin) == signf(torque),
+			"Fragment rotation follows the core pressure torque")
+	var original: int = 0
+	for y: int in source.get_height():
+		for x: int in source.get_width():
+			if source.get_pixel(x, y).a > 0.0:
+				original += 1
+	_check(total == original, "Every visible native sprite pixel belongs to exactly one fragment")
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 724
+	var next: Dictionary = ShipDestruction._choose_pattern(geometry, wreck.fragments.size(), rng)
+	_check(next["atlas"] != wreck.fragment_atlas, "Successive authored fractures vary their masks")
+
+
+## Create a real laser projectile, applying only its registered contact to the target.
+func _laser_shot(main: Main, enemy: EnemyShip, damage: int) -> Projectile:
+	var shot: Projectile = main.bullet_scene.instantiate()
+	shot.configure_mode(Modecontrol.MODE2)
+	main.add_child(shot)
+	shot.set_physics_process(false)
+	shot.linear_velocity = Vector2.RIGHT * 1000.0
+	shot.global_position = enemy.global_position - Vector2.RIGHT * 15.0
+	shot.damage = damage
+	enemy.intercept_projectile(shot, shot.global_position)
+	return shot
+
+
+## Exercise sustained shield and hull contacts without stacking effects or moving the physics hull.
+func _test_laser_contact(main: Main) -> void:
+	main.spawn_enemy(Wavecontrol.TANK)
+	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1]
+	enemy.set_physics_process(false)
+	var original: int = enemy.health
+	var shield: int = enemy.tank_shield_hp
+	var count: int = get_tree().get_nodes_in_group("combat_impact").size()
+	var first: Projectile = _laser_shot(main, enemy, 1)
+	var contact: LaserFeedback = enemy.laser_contact
+	enemy.intercept_projectile(first, first.global_position)
+	first.free()
+	_check(contact != null and contact.shield_hit and enemy.tank_shield_hp == shield - 1
+		and enemy.health == original, "Unique laser hit heats the shield without hull spillover")
+	for tick: int in 5:
+		var shot: Projectile = _laser_shot(main, enemy, 1)
+		shot.free()
+		contact._process(0.08)
+	_check(enemy.laser_contact == contact and contact.intensity > 0.8
+		and contact.sparks.size() <= LaserFeedback.MAX_SPARKS
+		and get_tree().get_nodes_in_group("combat_impact").size() == count,
+		"Sustained shield contact builds heat without per-tick impact objects")
+	var breaker: Projectile = _laser_shot(main, enemy, enemy.tank_shield_hp)
+	breaker.free()
+	_check(enemy.tank_shield_hp == 0 and _latest_impact().breaking,
+		"Laser shield break keeps the discrete amplified burst")
+	var hull_hit: Projectile = _laser_shot(main, enemy, 1)
+	hull_hit.free()
+	contact._process(0.08)
+	var position: Vector2 = enemy.global_position
+	enemy._process(0.08)
+	_check(enemy.health == original - 1 and not contact.shield_hit
+		and enemy.global_position == position and enemy.skin.position != enemy.skin_rest_position,
+		"Laser hull contact vibrates artwork only and preserves actual damage")
+	contact._process(1.0)
+	enemy._process(0.1)
+	_check(not contact.visible and enemy.skin.position == enemy.skin_rest_position,
+		"Contact fades and restores the exact resting artwork")
+	var lethal: Projectile = _laser_shot(main, enemy, enemy.health)
+	lethal.free()
+	var wreck: ShipDestruction = get_tree().get_nodes_in_group("ship_destruction")[-1]
+	_check(wreck.laser_death and not enemy.alive, "Lethal laser hit amplifies the core breakup")
 
 
 ## Verify a fatal campaign hit stops simulation immediately, while its actual player wreck

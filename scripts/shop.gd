@@ -18,6 +18,9 @@ var closing: bool = false
 var canvas: CanvasLayer
 var overlay: Control
 var layout_frame: Control
+var reveal_frame: Control
+var reveal_line: ColorRect
+var reveal_fraction: float = 0.0
 var panel: PanelContainer
 var balance_label: Label
 var exit_button: Button
@@ -31,6 +34,8 @@ var upgrade_buttons: Dictionary = {}
 var reset_buttons: Dictionary = {}
 var displayed_levels: Dictionary = {}
 var transition: Tween
+var restoring_scroll: bool = false
+var restore_generation: int = 0
 
 ## Create the opaque screen-space shop over the live arena without changing gameplay pause state.
 func _ready() -> void:
@@ -41,16 +46,23 @@ func _ready() -> void:
 	canvas.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Scale the independent layout frame to fit short or narrow viewports.
-	# The panel's own transform remains reserved for the hologram animation.
+	# Scale the layout frame for small windows; reveal its contents using an
+	# independent clipping frame, rather than stretching text or buttons.
 	layout_frame = Control.new()
 	layout_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(layout_frame)
+	reveal_frame = Control.new()
+	reveal_frame.clip_contents = true
+	reveal_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout_frame.add_child(reveal_frame)
 	panel = PanelContainer.new()
 	panel.clip_contents = true
 	panel.theme = _shop_theme()
-	layout_frame.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	reveal_frame.add_child(panel)
+	reveal_line = ColorRect.new()
+	reveal_line.color = BLUE
+	reveal_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout_frame.add_child(reveal_line)
 	panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
@@ -87,15 +99,15 @@ func _ready() -> void:
 	gutter.add_child(items)
 	Signalbus.shop_money_changed.connect(_on_balance_changed)
 	Signalbus.game_over.connect(_on_game_over)
+	Shopcontrol.reconcile_shop_navigation()
+	active_tab = Shopcontrol.shop_tab
+	scroll.get_v_scroll_bar().value_changed.connect(_on_scroll_changed)
 	_layout_panel()
 	overlay.resized.connect(_layout_panel)
 	_refresh()
-	# Scale the solid display, not its opacity, for the hologram opening effect.
-	panel.resized.connect(_center_pivot)
-	_center_pivot()
-	panel.scale = Vector2(0.03, 0.04)
+	_set_reveal(0.0)
 	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-	transition.tween_property(panel, "scale", Vector2.ONE, ANIMATION_SECONDS)
+	transition.tween_method(_set_reveal, 0.0, 1.0, ANIMATION_SECONDS)
 
 ## Create a square-edged HUD-style panel with fully opaque fill and uniform margins.
 func _style(fill: Color, outline: Color, border: int, margin: int = 8) -> StyleBoxFlat:
@@ -145,6 +157,8 @@ func _layout_panel() -> void:
 	layout_frame.position = bounds.position
 	layout_frame.size = bounds.size / fit
 	layout_frame.scale = Vector2.ONE * fit
+	panel.size = layout_frame.size
+	_set_reveal(reveal_fraction)
 	var next_compact: bool = layout_frame.size.x < COMPACT_WIDTH
 	var border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
 	var border_changed: bool = border != minimum_border
@@ -153,14 +167,21 @@ func _layout_panel() -> void:
 	compact_rows = next_compact
 	if border_changed:
 		minimum_border = border
+		_set_reveal(reveal_fraction)
 		panel.theme = _shop_theme()
 		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
 	if not upgrade_buttons.is_empty() and not closing:
 		_rebuild_preserving_scroll()
 
-## Center the transform origin after the container lays out or the window resizes.
-func _center_pivot() -> void:
-	panel.pivot_offset = panel.size * 0.5
+## Reveal the fixed-size opaque panel from a stationary, full-width top edge.
+## A bright scan line follows the clipped lower edge; content is never stretched.
+func _set_reveal(fraction: float) -> void:
+	reveal_fraction = clampf(fraction, 0.0, 1.0)
+	var height: float = maxf(minimum_border, layout_frame.size.y * reveal_fraction)
+	reveal_frame.size = Vector2(layout_frame.size.x, height)
+	reveal_line.size = Vector2(layout_frame.size.x, minimum_border)
+	reveal_line.position = Vector2(0.0, height - minimum_border)
+	reveal_line.visible = reveal_fraction < 1.0
 
 ## Remove UI children immediately from layout, deferring instance destruction safely.
 func _clear(container: Control) -> void:
@@ -168,15 +189,15 @@ func _clear(container: Control) -> void:
 		container.remove_child(child)
 		child.queue_free()
 
-## Select an available tab; reset vertical scroll only when changing categories.
+## Select an available tab, preserving the old tab's scroll and restoring the new one.
 func _select(tab: String) -> void:
 	if closing or not Shopcontrol.tab_available(tab):
 		return
 	if tab == active_tab:
 		tab_buttons[tab].set_pressed_no_signal(true)
 		return
+	_save_navigation()
 	active_tab = tab
-	scroll.scroll_vertical = 0
 	_refresh()
 
 ## Attempt the requested purchase, retaining the active tab and scroll position.
@@ -202,14 +223,34 @@ func _on_balance_changed() -> void:
 	for id: String in upgrade_buttons:
 		upgrade_buttons[id].disabled = not Shopcontrol.can_buy(id)
 
+## Record actual user scrolling, ignoring intermediate container reflow during restoration.
+func _on_scroll_changed(_value: float) -> void:
+	_save_navigation()
+
+## Save the selected category's position before switching, closing, or rebuilding.
+func _save_navigation() -> void:
+	if not restoring_scroll:
+		Shopcontrol.remember_shop_navigation(active_tab, scroll.scroll_vertical)
+
+## Restore the remembered offset after container sizes and the scrollbar have settled.
+## A generation guard prevents stale deferred restores from overriding rapid tab switches.
+func _restore_scroll(generation: int, offset: int) -> void:
+	await get_tree().process_frame
+	if generation != restore_generation or closing:
+		return
+	scroll.scroll_vertical = offset
+	restoring_scroll = false
+	_save_navigation()
+
 ## Rebuild the selected category while preserving the current scroll position.
 func _rebuild_preserving_scroll() -> void:
-	var previous_scroll: int = scroll.scroll_vertical
+	_save_navigation()
 	_refresh()
-	scroll.set_deferred("scroll_vertical", previous_scroll)
 
 ## Rebuild available tabs and active categories from the shared catalogue and current credits.
 func _refresh() -> void:
+	restoring_scroll = true
+	restore_generation += 1
 	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
 	displayed_levels = Shopcontrol.upgrade_levels.duplicate()
 	_clear(tab_row)
@@ -217,8 +258,10 @@ func _refresh() -> void:
 	tab_buttons.clear()
 	upgrade_buttons.clear()
 	reset_buttons.clear()
+	Shopcontrol.reconcile_shop_navigation()
 	if not Shopcontrol.tab_available(active_tab):
 		active_tab = "Equipment"
+	Shopcontrol.shop_tab = active_tab
 	for tab: String in Shopcontrol.TABS:
 		if not Shopcontrol.tab_available(tab):
 			continue
@@ -241,6 +284,7 @@ func _refresh() -> void:
 			group = item["group"]
 			items.add_child(_label(group, 24, BLUE))
 		_add_item(id, item)
+	_restore_scroll(restore_generation, Shopcontrol.shop_scroll_position(active_tab))
 
 ## Create an upgrade row with actual level, next increment, price, and purchase availability.
 func _add_item(id: String, item: Dictionary) -> void:
@@ -317,6 +361,7 @@ func _input(event: InputEvent) -> void:
 func _on_button_pressed() -> void:
 	if closing:
 		return
+	_save_navigation()
 	closing = true
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	exit_button.disabled = true
@@ -329,7 +374,7 @@ func _on_button_pressed() -> void:
 	if transition != null and transition.is_valid():
 		transition.kill()
 	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	transition.tween_property(panel, "scale", Vector2(0.03, 0.04), ANIMATION_SECONDS)
+	transition.tween_method(_set_reveal, reveal_fraction, 0.0, ANIMATION_SECONDS)
 	await transition.finished
 	Shopcontrol.set_shop_open(false)
 	queue_free()

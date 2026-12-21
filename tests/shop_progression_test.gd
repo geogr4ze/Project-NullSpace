@@ -61,6 +61,15 @@ func _run() -> void:
 	player.shot_timer.start(1.0)
 	buttons.shop_control()
 	var shop: Shop = main.hud.get_node("Shop")
+	_check(is_zero_approx(shop.reveal_fraction) and shop.reveal_frame.clip_contents
+		and shop.reveal_frame.size.x == shop.panel.size.x
+		and shop.reveal_frame.size.y < shop.panel.size.y,
+		"Opening starts as a full-width top line, with a fixed-size clipped panel")
+	var top: Vector2 = shop.layout_frame.position
+	shop.transition.custom_step(0.05)
+	_check(shop.reveal_fraction > 0.0 and shop.reveal_fraction < 1.0
+		and shop.layout_frame.position == top and shop.panel.scale == Vector2.ONE,
+		"Shop grows down from a stationary top edge without scaling its artwork")
 	await shop.transition.finished
 	await get_tree().process_frame
 	_check(not get_tree().paused and Shopcontrol.shop_open and player.position == stock_position,
@@ -162,6 +171,30 @@ func _run() -> void:
 		and is_equal_approx(beam.width, 24.0), "Laser range changes but beam width remains fixed")
 	_check(is_equal_approx(Shopcontrol.money_multi, 1.1)
 		and is_equal_approx(Shopcontrol.energy_multi, 1.25), "Resource multipliers update")
+	# Let the last purchase's deferred rebuild settle before simulating user scrolling.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	shop.scroll.scroll_vertical = 160
+	var ship_offset: int = shop.scroll.scroll_vertical
+	shop._select("Heavy Armament")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	shop.scroll.scroll_vertical = 120
+	var heavy_offset: int = shop.scroll.scroll_vertical
+	_check(ship_offset > 0 and heavy_offset > 0, "Both upgrade categories have scrollable contents")
+	shop._on_button_pressed()
+	await shop.transition.finished
+	await get_tree().process_frame
+	buttons.shop_control()
+	shop = main.hud.get_node("Shop")
+	await shop.transition.finished
+	await get_tree().process_frame
+	_check(shop.active_tab == "Heavy Armament" and shop.scroll.scroll_vertical == heavy_offset,
+		"Reopening restores the previous active tab and scroll position")
+	shop._select("Ship")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(shop.scroll.scroll_vertical == ship_offset, "Each tab remembers its own scroll position")
 	var old_money: float = Shopcontrol.shopmoney
 	var existing_button: Button = shop.upgrade_buttons["hull"]
 	main._on_money(100)

@@ -16,7 +16,11 @@ Press the HUD shop button or M between waves to open the solid, screen-space hol
 The arena keeps running; Play, Autoplay, other panel inputs and fresh combat inputs are locked
 while the shop is open. The Ship, Economy and Equipment tabs start visible. Mode tabs appear
 on purchase, and shield/blade tracks remain hidden until their equipment is owned. Exit with
-Return to game, Escape or M. The panel retracts without changing scene or recreating the ship.
+Return to game, Escape or M. The opaque panel opens as a full-width line at its top edge,
+then reveals downward without scaling its contents; closing reverses that motion. Each tab
+remembers its scroll position and the last selected tab survives reopening. Refunding its
+required equipment falls back to Equipment and discards that tab's saved scroll. A new run
+or Reset Progression clears all shop navigation. Neither animation recreates the ship.
 Shop rows wrap and stack purchase controls at smaller viewport widths, and the entire layout
 scales within narrow or short windows. The shield HUD row remains absent until unlocked,
 then expands with the same timeline as the heat row.
@@ -65,7 +69,8 @@ row expansion and movement are not snapped mid-animation.
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/shop_progression_test.gd`.
 This checks the starting loadout, locked mode selection, actual overlay purchases and dynamic tabs,
-transaction safety and caps, responsive two-dimensional layouts, live wave/input locks, fixed
+transaction safety and caps, responsive two-dimensional layouts, top-down reveal and remembered
+tab/scroll state, live wave/input locks, fixed
 projectile sizes, representative live stat changes, and economy constraints. Existing
 combat tests equip their fixture's required equipment before exercising upgraded combat systems.
 Manually check presentation, opening/closing, scroll/navigation, and balance with a normal playthrough.
