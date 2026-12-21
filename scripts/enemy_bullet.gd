@@ -54,33 +54,19 @@ func _physics_process(_delta: float) -> void:
 		queue_free()
 
 # Player detection
-## Emit a single enemy bullet hit when contacting the player, then queue deletion.
-## Detach the non-colliding wake so already emitted pixels can finish fading.
+## Deal a single railgun hit. An active shield absorbs the projectile even when broken;
+## an exposed hull lets it continue along its unchanged trajectory without hitting twice.
 func _on_area_2d_body_entered(body: Node2D) -> void:
-	if body is PlayerShipScript and hit:
-		hit = false
+	if not body is PlayerShipScript or not hit or body.death:
+		return
+	hit = false
+	var absorbed: bool = body.shield_act and body.shield > 0
+	var heading: Vector2 = linear_velocity.normalized()
+	if heading.is_zero_approx():
+		heading = Vector2.UP.rotated(global_rotation)
+	Signalbus.emit_contact(Signalbus.enemy_bullet_hit, global_position, heading)
+	if absorbed:
 		trail.emitting = false
 		trail.free_after_burst = true
 		trail.reparent(get_parent(), true)
-		var shield_before: int = body.shield if body.shield_act else 0
-		Signalbus.enemy_bullet_hit.emit()
-		if body.shield_act and body.shield > 0 and body.shield < shield_before:
-			_spawn_shield_impact(body)
 		queue_free()
-
-## Attach a brief purple surface splash to the arena, independent of the deleted projectile.
-## The collision point and outward shield normal determine the scatter direction.
-func _spawn_shield_impact(body: Node2D) -> void:
-	var normal: Vector2 = body.global_position.direction_to(global_position)
-	if normal.is_zero_approx():
-		normal = -linear_velocity.normalized()
-	if normal.is_zero_approx():
-		normal = Vector2.UP
-	var splash: WavePixelTrail = WavePixelTrail.new()
-	splash.name = "RailgunShieldImpact"
-	splash.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	splash.pixel_tint = trail.pixel_tint
-	splash.lifetime = 0.32
-	splash.free_after_burst = true
-	get_parent().add_child(splash)
-	splash.surface_burst(global_position, normal)

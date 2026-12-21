@@ -56,7 +56,8 @@ func _death() -> void:
 	if not run_finished:
 		Signalbus.game_over.emit(false)
 
-## Finish the run once, cancel outstanding energy spawns, stop waves, pause the tree and show the result overlay.
+## Finish the run once, cancel outstanding spawns and pause the gameplay tree immediately.
+## On actual player death, let the detached wreck finish before showing the result overlay.
 func _on_game_over(won: bool) -> void:
 	if run_finished:
 		return
@@ -64,6 +65,9 @@ func _on_game_over(won: bool) -> void:
 	energy_generation += 1
 	Wavecontrol.stop_run()
 	get_tree().paused = true
+	# The defeat is final immediately, but the detached player wreck animates while paused.
+	if not won and is_instance_valid(ship.destruction) and not ship.destruction.is_queued_for_deletion():
+		await ship.destruction.finished
 	var overlay: CanvasLayer = GameOverOverlay.new()
 	add_child(overlay)
 	overlay.call("show_result", won)

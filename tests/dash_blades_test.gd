@@ -115,7 +115,9 @@ func _run() -> void:
 	player.health = 0
 	player._check_hull_death()
 	_check(not player.dash_ship_form.visible and not player.dash_blades.visible
-		and player.player_skin.visible, "Death restores the normal sprite and hides the blades")
+		and not player.player_skin.visible and is_instance_valid(player.destruction)
+		and player.destruction.texture == player.dash_ship_form.texture,
+		"Death hides live dash art and fractures the actual tucked hull")
 	main.free()
 	Shopcontrol.reset_run()
 	_check(not Shopcontrol.bought_blades, "Run reset locks blades again")

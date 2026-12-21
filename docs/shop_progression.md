@@ -50,8 +50,11 @@ Energy pickups grant 40 energy before the pickup multiplier. The laser spends 3,
 1,000 energy at 60 physics ticks per second. Laser efficiency costs 120 base credits, has five
 tiers, and reduces the base projectile cost by 10 percentage points per tier, rounded to the
 nearest whole energy unit (minimum one). Its damage, heat generation and firing cadence are
-unchanged. A railgun impact on a surviving active player shield produces a short purple pixel
-splash without changing damage or the normal shield break effect.
+unchanged. Shield impacts now produce damage-scaled pixel splashes, flashes and ripples.
+Railgun shots scatter violet sparks on an active shield (including a shield-breaking hit)
+and are absorbed. On an exposed hull, they deal damage once and continue through unchanged,
+leaving violet and metallic debris at the exit point. Standard hull impacts use blue particles.
+These effects do not change damage, shield regeneration, projectile size or player aim.
 
 Stationary shop bounds are aligned to display pixels, and the shop and sandbox borders are
 at least two logical pixels and widened if required by the display scale, up to eight logical

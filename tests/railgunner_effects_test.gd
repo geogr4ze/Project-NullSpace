@@ -250,21 +250,43 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	Signalbus.enemy_bullet_hit.disconnect(on_hit)
 	_check(hits.size() == 1 and not is_instance_id_valid(id),
 		"Actual projectile overlap hits the player only once and consumes the projectile")
-	var splash: WavePixelTrail = main.get_node_or_null("RailgunShieldImpact")
+	var splash: CombatImpact = main.get_node_or_null("ShieldImpact")
 	_check(player.shield == 25 and player.shield_act and is_instance_valid(splash),
 		"Surviving shield absorbs damage and leaves a purple impact")
 	if is_instance_valid(splash):
 		_check(splash.pixel_tint.is_equal_approx(Color8(151, 71, 255))
-			and splash.pixels.size() == 12 and not splash.emitting, "Impact is a bounded purple fan")
+			and splash.pixels.size() >= 40 and splash.pixels.size() <= 50 and not splash.emitting,
+			"Railgun absorption emits a heavy purple fan")
 		splash._process(splash.lifetime + 0.01)
 		_check(splash.is_queued_for_deletion(), "Shield impact disappears after fading")
 	var breaker: RailgunBullet = load("res://scenes/enemy_bullet.tscn").instantiate()
 	breaker.position = player.position + Vector2.RIGHT * 40
 	main.add_child(breaker)
 	breaker._on_area_2d_body_entered(player)
-	_check(player.shield == 0 and not player.shield_act
-		and main.get_node_or_null("RailgunShieldImpact") == splash,
-		"Shield-breaking impacts do not create an absorption splash")
+	var break_splash: CombatImpact = get_tree().get_nodes_in_group("combat_impact")[-1]
+	_check(player.shield == 0 and not player.shield_act and breaker.is_queued_for_deletion()
+		and break_splash != splash and break_splash.breaking and break_splash.shield_hit
+		and break_splash.pixels.size() > 48,
+		"Shield-breaking railgun is consumed and creates a larger break splash")
+	var piercing: RailgunBullet = load("res://scenes/enemy_bullet.tscn").instantiate()
+	piercing.position = player.position + Vector2(40, 18)
+	main.add_child(piercing)
+	piercing.linear_velocity = Vector2.LEFT * 1000.0
+	var hull: int = player.health
+	piercing._on_area_2d_body_entered(player)
+	piercing._on_area_2d_body_entered(player)
+	var exit_splash: CombatImpact = get_tree().get_nodes_in_group("combat_impact")[-1]
+	_check(player.health == hull - 25 and not piercing.is_queued_for_deletion()
+		and not piercing.hit and piercing.trail.emitting
+		and piercing.linear_velocity.is_equal_approx(Vector2.LEFT * 1000.0),
+		"Exposed hull takes damage once and the railgun continues through unchanged")
+	_check(not exit_splash.shield_hit and exit_splash.direction == Vector2.LEFT
+		and exit_splash.global_position.x < player.global_position.x
+		and is_equal_approx(exit_splash.global_position.y, piercing.global_position.y),
+		"Hull penetration emits directional debris at the exit side")
+	for pixel in exit_splash.pixels:
+		_check(pixel.velocity.dot(Vector2.LEFT) > 0.0, "Hull debris moves with projectile")
+	piercing.queue_free()
 	_check(is_instance_valid(trail) and trail.get_parent() == main and not trail.emitting,
 		"Wake detaches and survives projectile deletion")
 	if is_instance_valid(trail):

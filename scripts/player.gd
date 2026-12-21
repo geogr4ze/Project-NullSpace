@@ -11,6 +11,9 @@ const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
 const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
 const DashBlades = preload("res://scripts/combat/dash_blades.gd")
 const DashShipForm = preload("res://scripts/visuals/dash_ship_form.gd")
+const Impact = preload("res://scripts/visuals/combat_impact.gd")
+const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
+var destruction: ShipDestruction
 
 # Misc Variables
 var death: bool = false
@@ -743,39 +746,108 @@ func _on_energy() -> void:
 
 ## Apply the basic enemy contact damage type.
 func _on_hit() -> void:
-	damage_taken(BASIC)
+	damage_taken(BASIC, Signalbus.contact_position, Signalbus.contact_direction)
 
 ## Apply railgun projectile damage.
 func _on_enemy_bullet_hit() -> void:
-	damage_taken(RAILGUN)
+	damage_taken(RAILGUN, Signalbus.contact_position, Signalbus.contact_direction)
 
 ## Apply explosive mine damage.
 func _on_mine() -> void:
-	damage_taken(EXPLOSIVE)
+	damage_taken(EXPLOSIVE, Signalbus.contact_position, Signalbus.contact_direction)
 
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
 ## A Harvester laser consumes the entire active shield in its first hit, without spillover.
-## Ignore damage after death; a retracted shield provides no protection.
-func damage_taken(type: int) -> void:
+## Ignore damage after death; a retracted shield provides no protection. Optional world
+## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
+func damage_taken(type: int, source: Vector2 = Vector2.INF,
+		travel: Vector2 = Vector2.ZERO) -> void:
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
 	if shield > 0 and shield_act:
+		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
+		var outward: Vector2 = _impact_normal(source, travel)
+		var color: Color = Impact.SHIELD_BLUE
+		if type in [RAILGUN, EXPLOSIVE, HARVESTER_LASER]:
+			color = Impact.RAILGUN_VIOLET
+		Impact.spawn(get_parent(), _surface_point(outward, 5.0), outward, color,
+			maxi(damage, actual_damage), true, shield == 0, true)
 		shield_regen_timer.start(15.0 * Shopcontrol.reduction("shield_delay", 0.1))
 		if shield == 0:
 			shield_act = false
 			shield_skin.play()
 	else:
 		health = maxi(0, health - damage)
+		if type == RAILGUN:
+			var heading: Vector2 = travel.normalized()
+			if heading.is_zero_approx():
+				heading = -_impact_normal(source, travel)
+			Impact.spawn(get_parent(), _penetration_exit(source, heading), heading,
+				Impact.RAILGUN_VIOLET, damage, false, false, true)
 		hit_timer = maxf(hit_timer, float(rdtype[type]["recov"]))
 		healing_timer.start()
 		_check_hull_death()
 
-## If hull health is depleted, stop active effects and emit player death exactly once.
+## Determine the outward direction from a world damage source, falling back to the
+## incoming trajectory or ship's forward direction when no contact location is available.
+func _impact_normal(source: Vector2, travel: Vector2) -> Vector2:
+	var normal: Vector2 = global_position.direction_to(source) if source.is_finite() else Vector2.ZERO
+	if normal.is_zero_approx():
+		normal = -travel.normalized()
+	return normal if not normal.is_zero_approx() else Vector2.UP.rotated(global_rotation)
+
+
+## Locate the outermost boundary of the current authored hull along a world-space ray.
+## Offset slightly beyond the hull for the shield or penetration exit art, not collision.
+func _surface_point(outward: Vector2, margin: float) -> Vector2:
+	var polygon: PackedVector2Array = Modecontrol.modes[Modecontrol.mode]["collision"]
+	var direction: Vector2 = outward.rotated(-global_rotation)
+	var finish: Vector2 = direction * 200.0
+	var distance: float = 0.0
+	for index: int in polygon.size():
+		var point: Variant = Geometry2D.segment_intersects_segment(Vector2.ZERO, finish,
+			polygon[index], polygon[(index + 1) % polygon.size()])
+		if point != null:
+			distance = maxf(distance, point.length())
+	return global_position + outward * (maxf(12.0, distance) + margin)
+
+
+## Find the furthest hull-boundary intersection on the projectile's actual travel line.
+## A grazing capsule contact may miss the centerline; use the directional hull edge then.
+func _penetration_exit(source: Vector2, travel: Vector2) -> Vector2:
+	if not source.is_finite():
+		return _surface_point(travel, 1.0)
+	var start: Vector2 = to_local(source - travel * 250.0)
+	var finish: Vector2 = to_local(source + travel * 250.0)
+	var polygon: PackedVector2Array = Modecontrol.modes[Modecontrol.mode]["collision"]
+	var exit_point: Vector2 = Vector2.INF
+	var furthest: float = -1.0
+	for index: int in polygon.size():
+		var point: Variant = Geometry2D.segment_intersects_segment(start, finish,
+			polygon[index], polygon[(index + 1) % polygon.size()])
+		if point != null and start.distance_squared_to(point) > furthest:
+			furthest = start.distance_squared_to(point)
+			exit_point = point
+	if exit_point.is_finite():
+		return to_global(exit_point) + travel
+	return _surface_point(travel, 1.0)
+
+
+## If hull health is depleted, snapshot the visible hull, stop active effects and hide its
+## live artwork, then emit player death exactly once. The detached wreck is cosmetic.
 func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
+		if dash_ship_form.visible and dash_ship_form.texture != null:
+			var texture: Texture2D = dash_ship_form.texture
+			var origin: Vector2 = dash_ship_form.offset - texture.get_size() * 0.5
+			destruction = Destruction.from_texture(get_parent(), texture,
+				dash_ship_form.global_transform, origin, velocity, Impact.SHIELD_BLUE, true)
+		else:
+			destruction = Destruction.from_sprite(get_parent(), player_skin, velocity,
+				Impact.SHIELD_BLUE, true)
 		harvester_laser_contacts.clear()
 		harvester_mobility = 1.0
 		_cancel_secondary_charge()
@@ -784,6 +856,12 @@ func _check_hull_death() -> void:
 		_set_crosshair(false)
 		dash_trail.emitting = false
 		laser_beam.visible = false
+		player_skin.hide()
+		ship_glow.hide()
+		shield_skin.hide()
+		dash_ship_form.hide()
+		healing_timer.stop()
+		shield_regen_timer.stop()
 		Signalbus.player_death.emit()
 
 ## Cancel any active gravity well or pulse and release its references, without changing cooldowns.
@@ -813,7 +891,13 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
 ## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
 func reset_for_sandbox(energy_amount: int) -> void:
+	if is_instance_valid(destruction):
+		destruction.queue_free()
+		destruction = null
 	death = false
+	player_skin.show()
+	ship_glow.show()
+	dash_ship_form.set_tucked(false)
 	harvester_laser_contacts.clear()
 	harvester_mobility = 1.0
 	fire_held = false

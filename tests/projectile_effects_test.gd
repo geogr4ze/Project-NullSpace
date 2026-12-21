@@ -199,6 +199,10 @@ func _test_wave_absorption(scene: PackedScene) -> void:
 ## Check regular bullet shield hits produce exactly one independent fading burst.
 ## Sweep through the shield and call the overlap handler again to exercise hit deduplication.
 func _test_regular_shield_impact(scene: PackedScene) -> void:
+	# The preceding wave test now creates its own detached shield impacts.
+	for child: Node in get_children():
+		if child is CombatImpact:
+			child.free()
 	var player: CharacterBody2D = (
 		load("res://scenes/player.tscn") as PackedScene
 	).instantiate()
@@ -232,8 +236,9 @@ func _test_regular_shield_impact(scene: PackedScene) -> void:
 	_check(impacts.size() == 1, "Swept hit and overlap produce one detached burst")
 	if impacts.size() == 1:
 		var impact: WavePixelTrail = impacts[0]
-		_check(impact.pixels.size() == 5 and impact.is_processing() and not impact.emitting,
-			"Impact emits the wave's five fading pixels without a continuous trail")
+		_check(impact is CombatImpact and impact.pixels.size() >= 8
+			and impact.is_processing() and not impact.emitting,
+			"Impact emits a scaled, fading shield splash without a continuous trail")
 		for pixel in impact.pixels:
 			_check(pixel.world_position.y > tank.global_position.y,
 				"Impact particles appear on the entry side, not the projectile endpoint")

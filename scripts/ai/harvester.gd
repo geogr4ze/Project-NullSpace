@@ -448,11 +448,13 @@ func _update_beam_contact(delta: float) -> void:
 	if entered and damage_elapsed + 0.000001 >= LASER_TICK:
 		# The first overlap is known only at this sample, not throughout the previous interval.
 		damage_elapsed = 0.0
-		ship.player.damage_taken(ship.player.HARVESTER_LASER)
+		ship.player.damage_taken(ship.player.HARVESTER_LASER, ship.global_position,
+			Vector2.RIGHT.rotated(ship.global_rotation))
 		return
 	while damage_elapsed + 0.000001 >= LASER_TICK and not ship.player.death:
 		damage_elapsed = maxf(0.0, damage_elapsed - LASER_TICK)
-		ship.player.damage_taken(ship.player.HARVESTER_LASER)
+		ship.player.damage_taken(ship.player.HARVESTER_LASER, ship.global_position,
+			Vector2.RIGHT.rotated(ship.global_rotation))
 
 
 ## Release only this Harvester's contact when firing stops, it is interrupted or it is freed.

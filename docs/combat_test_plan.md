@@ -25,8 +25,25 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - The tank also checks the swept centerline of fast projectiles between physics ticks, including the outer shield sensor (layer 10) and the hull (layer 2), in addition to body-entered events. Test high laser speed and default hits while the tank is moving. Wave uses swept strip collision derived from its visible crest; test partial and full absorption, angles, and enemies behind the gap.
 - Multiple bullets hitting an enemy on the same physics tick must not award money/score/kill count more than once.
 - Enemies stop at zero HP. Player shield and HP do not become negative. Player death pauses the scene exactly once.
-- Enemy railgun bullets disappear after hitting the player once; their short purple wake fades
-  independently. Check the violet muzzle flash and single backward recoil on each shot.
+- Active shields absorb railgun shots, even if broken. A surviving shield produces a strong violet
+  pixel fan, brief flash, expanding ripple, and capped world-only shake; a break intensifies it.
+  Without an active shield, the railgun continues through the hull, damaging once and emitting
+  directional violet/metallic debris on the exit side. Check off-center and repeated contacts.
+- All player shield hits scale their impact intensity by damage; ordinary enemy contact is subtle.
+  Tank and Harvester shields also emit impact effects, without changing their protection rules.
+  Standard hull shots emit blue/metallic debris and retain their original damage and pierce.
+- Destroyed ships immediately stop gameplay, award kills/credits once, and leave a detached
+  four- or five-piece wreck using the actual sprite frame (including the procedural Harvester).
+  An energy core flash leads into a mini explosion, then fragments spin, inherit last movement
+  momentum and fade over 1.2 seconds. The effects do not collide or cause damage.
+- Fatal campaign damage stops simulation immediately; only the player destruction presentation
+  animates through the pause before the result overlay. Sandbox death does not pause; resetting
+  the ship cancels its old wreck and restores the artwork. Test the actual tucked dash sprite.
+- Run `tests/combat_impact_test.gd`, `tests/railgunner_effects_test.gd`, and
+  `tests/projectile_effects_test.gd`. Verify the flash/core locations and relative intensity
+  visually in the sandbox, including crowded battles. Cosmetic impacts and wrecks have bounded
+  active counts to avoid unbounded work.
+- Check the violet muzzle flash and single backward recoil on each enemy railgun shot.
 - Mines can be destroyed with projectiles; an explosion damages the player at most once; explosions finish and despawn.
 - Check that health bars appear on hits, hold for about five seconds, then fade smoothly.
 - Support-area healing must not hang the game when the target is already at full health.

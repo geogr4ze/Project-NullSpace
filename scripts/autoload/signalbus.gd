@@ -67,3 +67,19 @@ signal progression_reset
 
 @warning_ignore("unused_signal")
 signal upgrades_reset(ids: Array[String])
+
+# These values are scoped to synchronous contact notifications, preserving the
+# existing parameterless signals and listeners while carrying the impact location.
+var contact_position: Vector2 = Vector2.INF
+var contact_direction: Vector2 = Vector2.ZERO
+
+## Emit a legacy contact signal with world-space source and travel vector.
+## Restore the previous context even for nested synchronous notifications.
+func emit_contact(event: Signal, point: Vector2, direction: Vector2 = Vector2.ZERO) -> void:
+	var previous_point: Vector2 = contact_position
+	var previous_direction: Vector2 = contact_direction
+	contact_position = point
+	contact_direction = direction
+	event.emit()
+	contact_position = previous_point
+	contact_direction = previous_direction

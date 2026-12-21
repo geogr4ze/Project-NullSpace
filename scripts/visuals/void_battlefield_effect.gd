@@ -75,6 +75,14 @@ func _process(_delta: float) -> void:
 		candidates.append({"data": Vector4(center.x - viewport.position.x,
 			center.y - viewport.position.y, radius, effect.elapsed),
 			"bounds": bounds, "priority": priority})
+	# Weapon hits contribute shake only, with no extra lens or gameplay transform.
+	for impact: Node in get_tree().get_nodes_in_group("combat_impact"):
+		if not get_parent().is_ancestor_of(impact) or impact.is_queued_for_deletion():
+			continue
+		var strength: float = impact.current_shake()
+		if strength > strongest:
+			strongest = strength
+			phase = impact.impact_age
 	candidates.sort_custom(_higher_priority)
 	lens_count = mini(candidates.size(), MAX_LENSES)
 	shake_pixels = (Vector2(sin(phase * TAU * 23.0), cos(phase * TAU * 19.0))

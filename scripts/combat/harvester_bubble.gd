@@ -1,5 +1,6 @@
 extends Area2D
 
+
 const RADIUS: float = 25.0
 const MAX_HEALTH: int = 10
 const Projectile = preload("res://scripts/bullet.gd")
@@ -40,8 +41,12 @@ func intercept_projectile(projectile: Projectile, impact: Vector2 = Vector2.INF)
 		return
 	health = maxi(0, health - projectile.damage)
 	queue_redraw()
+	var point: Vector2 = projectile.global_position if impact == Vector2.INF else impact
+	var outward: Vector2 = global_position.direction_to(point)
+	if outward.is_zero_approx():
+		outward = -projectile.linear_velocity.normalized()
+	projectile.spawn_shield_impact(point, outward, health == 0)
 	if projectile.weapon_mode == Modecontrol.DEFAULT:
-		projectile.spawn_shield_impact(global_position if impact == Vector2.INF else impact)
 		projectile.queue_free()
 	if health <= 0:
 		get_parent().release_harvest(true)

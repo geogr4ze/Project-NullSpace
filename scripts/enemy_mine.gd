@@ -128,7 +128,7 @@ func _on_area_2d_body_entered(body: Node2D) -> void:
 		if !hitflag:
 			return
 		hitflag = false
-		Signalbus.mine_hit.emit()
+		Signalbus.emit_contact(Signalbus.mine_hit, global_position)
 	elif body is PlayerProjectileScript:
 		intercept_projectile(body)
 
@@ -137,6 +137,7 @@ func _on_area_2d_body_entered(body: Node2D) -> void:
 ## Shared by ordinary projectile overlaps and the wave's swept strip collision queries.
 func intercept_projectile(projectile: PlayerProjectileScript) -> void:
 	if primed and projectile.register_hit(self):
+		projectile.spawn_hull_impact(projectile.global_position)
 		health = maxi(0, health - projectile.damage)
 		_show_health_bar()
 		if health == 0:

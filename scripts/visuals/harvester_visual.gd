@@ -17,6 +17,9 @@ const PALETTE: Dictionary = {
 	"p": Color("#6909e8"), "v": Color("#9d49fa"), "V": Color("#c69afa"),
 	"Y": Color("#f5ef42"), "W": Color("#efddff")
 }
+const SNAPSHOT_ORIGIN := Vector2i(-22, -22)
+const SNAPSHOT_SIZE := Vector2i(45, 45)
+var capture_image: Image
 var fill_count: int = 0
 var current_state: int = 0
 var state_time: float = 0.0
@@ -31,13 +34,13 @@ func update_art(cells: int, state: int, elapsed: float, flash: Color) -> void:
 
 ## Draw one integral pixel in the upright sprite coordinate system.
 func _pixel(x: int, y: int, color: Color) -> void:
-	draw_rect(Rect2(Vector2(x, y) * PIXEL, Vector2.ONE * PIXEL), color)
+	_paint_rect(Rect2(Vector2(x, y) * PIXEL, Vector2.ONE * PIXEL), color)
 
 ## Draw a gray-framed energy chamber, lit blue only when it contains a pickup.
 func _cell(center_x: int, top: int, filled: bool) -> void:
-	draw_rect(Rect2(Vector2(center_x - 2, top) * PIXEL, Vector2(5, 7) * PIXEL),
+	_paint_rect(Rect2(Vector2(center_x - 2, top) * PIXEL, Vector2(5, 7) * PIXEL),
 		PALETTE["g"])
-	draw_rect(Rect2(Vector2(center_x - 1, top + 1) * PIXEL, Vector2(3, 5) * PIXEL),
+	_paint_rect(Rect2(Vector2(center_x - 1, top + 1) * PIXEL, Vector2(3, 5) * PIXEL),
 		Color("#0985fa") if filled else Color("#252833"))
 	if filled:
 		_pixel(center_x - 1, top + 2, Color("#d6efff"))
@@ -62,6 +65,31 @@ func _prong(side: int) -> void:
 ## Offset the pixel centers by half a cell so the mirrored hull spine lies exactly on y = 0.
 func _draw() -> void:
 	draw_set_transform(Vector2(0.0, -PIXEL * 0.5), PI * 0.5)
+	_paint_hull()
+
+## Record the same pixel geometry into a compact image or the ordinary CanvasItem draw list.
+func _paint_rect(rect: Rect2, color: Color) -> void:
+	if capture_image != null:
+		var pixels: Rect2i = Rect2i(rect.position / PIXEL - Vector2(SNAPSHOT_ORIGIN),
+			rect.size / PIXEL)
+		capture_image.fill_rect(pixels, color)
+	else:
+		draw_rect(rect, color)
+
+
+## Snapshot the actual current procedural artwork without reading the viewport or changing the hull.
+## Coordinates remain on the same native pixel grid used for normal rendering.
+func capture_hull() -> Texture2D:
+	capture_image = Image.create(SNAPSHOT_SIZE.x, SNAPSHOT_SIZE.y, false, Image.FORMAT_RGBA8)
+	capture_image.fill(Color.TRANSPARENT)
+	_paint_hull()
+	var texture: Texture2D = ImageTexture.create_from_image(capture_image)
+	capture_image = null
+	return texture
+
+
+## Draw or record all hull rows, prongs and current energy cells using the same geometry.
+func _paint_hull() -> void:
 	for row: int in HULL_ROWS.size():
 		var half: String = HULL_ROWS[row]
 		for x: int in half.length():

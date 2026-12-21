@@ -12,6 +12,9 @@ const Harvester = preload("res://scripts/ai/harvester.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enhanced_tank_shield.gd")
 const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd")
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
+const Impact = preload("res://scripts/visuals/combat_impact.gd")
+const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
+const HarvesterVisual = preload("res://scripts/visuals/harvester_visual.gd")
 
 const ENHANCEMENT_SECONDS: float = 15.0
 const ENHANCEMENT_TRANSITION: float = 0.75
@@ -781,7 +784,7 @@ func detect_player() -> void:
 	contact_damage_active = true
 	while alive and is_instance_valid(player) and overlaps_body(player):
 		if not is_stunned():
-			Signalbus.hit.emit()
+			Signalbus.emit_contact(Signalbus.hit, global_position)
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
@@ -830,6 +833,7 @@ func intercept_projectile(
 			_segment_crosses_enhanced_shield(projectile.previous_position, point)):
 		_absorb_shield_hit(projectile, impact)
 	elif projectile.register_hit(self):
+		projectile.spawn_hull_impact(point)
 		_take_damage(projectile.damage)
 
 ## Apply a previously deduplicated blade strike to live enemy hulls.
@@ -844,18 +848,22 @@ func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
 
 ## Consume a unique shield hit; only lasers can damage the ordinary shield HP.
 ## The enhanced arc is indestructible while enhanced; stun and expiry still suppress it.
-## Regular bullets emit impact pixels and intersecting wave strips are removed by their routine.
+## Registered strikes emit scaled impacts; wave strips retain their separate absorption routine.
 func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void:
 	if not is_tank_shield_active() or not bullet.register_hit(self):
 		return
+	var previous_shield: int = tank_shield_hp
 	if bullet.weapon_mode == Modecontrol.MODE2:
 		if not (enhancement_active and has_enhanced_shield_geometry()):
 			tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
 	elif bullet.weapon_mode == Modecontrol.DEFAULT:
 		# The registered hit may already have queued the regular shot for deletion.
-		# Spawn independently so the impact fades after the bullet disappears.
-		bullet.spawn_shield_impact(bullet.global_position if impact == Vector2.INF else impact)
 		bullet.queue_free()
+	var point: Vector2 = bullet.global_position if impact == Vector2.INF else impact
+	var outward: Vector2 = global_position.direction_to(point)
+	if outward.is_zero_approx():
+		outward = -bullet.linear_velocity.normalized()
+	bullet.spawn_shield_impact(point, outward, previous_shield > 0 and tank_shield_hp == 0)
 	if shield_flash != null and shield_flash.is_valid():
 		shield_flash.kill()
 	if tank_shield_hp == 0:
@@ -880,6 +888,7 @@ func _take_damage(amount: int) -> void:
 	skin.self_modulate = Color(4.0, 4.0, 4.0)
 	if health == 0:
 		alive = false
+		_spawn_destruction()
 		if is_instance_valid(harvester):
 			harvester.interrupt()
 		if type == Wavecontrol.SUPPORT:
@@ -893,6 +902,23 @@ func _take_damage(amount: int) -> void:
 		harvester.cancel_laser_if_critical()
 	hit_flash = create_tween()
 	hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
+
+## Capture the currently authored enemy hull before its immediate gameplay removal.
+## Procedural Harvester artwork is rasterized from the same native hull draw commands.
+func _spawn_destruction() -> void:
+	var drift: Vector2 = motion_velocity + gravity_velocity + repulsion_velocity
+	if is_instance_valid(harvester):
+		var visual: HarvesterVisual = harvester.visual
+		var frame: Texture2D = visual.capture_hull()
+		var pose: Transform2D = visual.global_transform * Transform2D(PI * 0.5,
+			Vector2.ONE * visual.PIXEL, 0.0, Vector2(0.0, -visual.PIXEL * 0.5))
+		Destruction.from_texture(get_parent(), frame, pose,
+			Vector2(visual.SNAPSHOT_ORIGIN), drift, Impact.RAILGUN_VIOLET)
+	else:
+		var glow_tint: Color = ship_glow.self_modulate
+		var color: Color = Color.from_hsv(glow_tint.h, 0.85, 1.0)
+		Destruction.from_sprite(get_parent(), skin, drift, color)
+
 
 ## Start a guarded mine attack with the original slowdown, windup and recovery timing.
 ## A single cancellable tween prevents a pending deployment from firing after a stun.

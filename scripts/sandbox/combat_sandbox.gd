@@ -202,7 +202,8 @@ func clear_combatants() -> void:
 		if child is EnemyShipScript:
 			child.alive = false
 		elif not (child is PlayerProjectileScript or child is EnemyBullet or child is EnemyMine
-				or child is RailgunFlash or child is PixelTrail or child is Portal):
+				or child is RailgunFlash or child is PixelTrail or child is Portal
+				or child is ShipDestruction):
 			continue
 		child.process_mode = Node.PROCESS_MODE_DISABLED
 		child.queue_free()
