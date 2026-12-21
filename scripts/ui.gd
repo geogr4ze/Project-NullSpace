@@ -2,6 +2,8 @@ extends CanvasLayer
 
 const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerStatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
+const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
+var settings_menu: SettingsMenu
 const MIN_HUD_VIEWPORT := Vector2(1400.0, 700.0)
 var status_hud: PlayerStatusHUD
 
@@ -22,6 +24,10 @@ func _ready() -> void:
 	)
 	get_viewport().size_changed.connect(_layout_hud)
 	_layout_hud()
+	settings_menu = SettingsMenu.new()
+	settings_menu.name = "SettingsMenu"
+	settings_menu.in_game = true
+	add_child(settings_menu)
 
 ## Scale the HUD as one unit when a short or narrow viewport cannot fit its normal footprint.
 ## Recenter the wave label and keep wave controls docked to the actual visible bottom edge.

@@ -40,7 +40,7 @@ static func draw_stream(
 	canvas: CanvasItem, start: Vector2, length: float, width: float, time: float,
 	light: Color, bright: Color
 ) -> void:
-	for index: int in maxi(1, roundi(length / 15.0)):
+	for index: int in Settingscontrol.particle_count(maxi(1, roundi(length / 15.0))):
 		var rect: Rect2 = particle_rect(index, length, width, time)
 		rect.position += start
 		var opacity: float = 0.55 + 0.4 * absf(sin(time * 21.0 + float(index)))

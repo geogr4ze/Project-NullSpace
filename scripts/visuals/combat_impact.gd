@@ -53,7 +53,7 @@ static func spawn(parent: Node, point: Vector2, heading: Vector2, tint: Color,
 ## Create square debris in a fan. High damage produces more and faster particles;
 ## smaller pieces travel further. Shield break adds extra energetic fragments.
 func _emit_particles(point: Vector2) -> void:
-	var count: int = clampi(roundi(5.0 + 43.0 * strength), 8, 65)
+	var count: int = Settingscontrol.particle_count(clampi(roundi(5.0 + 43.0 * strength), 8, 65))
 	var tangent: Vector2 = direction.orthogonal()
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.randomize()
@@ -73,7 +73,10 @@ func _emit_particles(point: Vector2) -> void:
 ## Advance the flash/ripple and inherited world-space fading particles together.
 func _process(delta: float) -> void:
 	impact_age += delta
-	super._process(delta)
+	advance(delta)
+	queue_redraw()
+	if impact_age >= lifetime:
+		queue_free()
 
 
 ## Return a sharp, nonstacking camera-shake contribution that decays to zero.

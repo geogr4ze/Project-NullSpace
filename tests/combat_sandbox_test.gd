@@ -489,6 +489,9 @@ func _test_navigation() -> void:
 		return
 	var sandbox: Sandbox = tree.current_scene as Sandbox
 	sandbox.sandbox_panel.exit_requested.emit()
+	_check(sandbox.hud.settings_menu.confirming and tree.paused,
+		"Sandbox return action requires confirmation")
+	sandbox.hud.settings_menu._confirm_home()
 	var returned: bool = await _wait_for_scene("res://scenes/start_page.tscn")
 	_check(returned and Wavecontrol.can_start_wave(), "return action restores the main menu")
 	if not returned:

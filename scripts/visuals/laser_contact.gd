@@ -45,7 +45,7 @@ func strike(point: Vector2, direction: Vector2, shield: bool) -> void:
 	if not direction.is_zero_approx():
 		travel = direction.normalized()
 	if remaining <= 0.0:
-		emission = 1.0
+		emission = Settingscontrol.factor("particles")
 	remaining = HOLD_SECONDS
 	intensity = maxf(intensity, 0.25)
 	show()
@@ -100,7 +100,7 @@ func _process(delta: float) -> void:
 	var live: float = minf(delta, remaining)
 	remaining = maxf(0.0, remaining - delta)
 	intensity = clampf(intensity + live * 2.2 - (delta - live) / FADE_SECONDS, 0.0, 1.0)
-	emission += live * lerpf(12.0, 32.0, intensity)
+	emission += live * lerpf(12.0, 32.0, intensity) * Settingscontrol.factor("particles")
 	while emission >= 1.0:
 		emission -= 1.0
 		if sparks.size() < MAX_SPARKS:

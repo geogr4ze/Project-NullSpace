@@ -7,6 +7,9 @@ const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const Secondary = preload("res://scripts/combat/secondary_ability.gd")
 const GravityAnchor = preload("res://scripts/combat/gravity_anchor.gd")
 const RepulsionPulse = preload("res://scripts/combat/repulsion_pulse.gd")
+const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
+var damage_readout: Node2D
+var dash_particles_default: int = 32
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
 const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
 const DashBlades = preload("res://scripts/combat/dash_blades.gd")
@@ -153,7 +156,21 @@ func _ready():
 	dash_blades_rest_position = dash_blades.position
 	crosshair = AimIndicator.crosshair_texture()
 	alternate_crosshair = AimIndicator.crosshair_texture(true)
+	dash_particles_default = dash_trail.amount
+	Settingscontrol.changed.connect(_refresh_visual_preferences)
+	_refresh_visual_preferences("particles")
 	_set_crosshair(true)
+
+
+## Refresh cosmetic cursor and dash-trail preferences; never change gameplay or input.
+func _refresh_visual_preferences(key: String) -> void:
+	if key in ["crosshair", "all"]:
+		_set_crosshair(not death and not get_tree().paused and not Shopcontrol.shop_open)
+	if key in ["particles", "all"]:
+		var count: int = Settingscontrol.particle_count(dash_particles_default)
+		dash_trail.amount = maxi(1, count)
+		dash_trail.visible = count > 0
+
 
 ## Return the prebuilt crosshair for the selected primary or charged alternate firing mode.
 func _selected_crosshair() -> ImageTexture:
@@ -163,7 +180,7 @@ func _selected_crosshair() -> ImageTexture:
 func _set_crosshair(enabled: bool) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	if enabled:
+	if enabled and Settingscontrol.value("crosshair"):
 		Input.set_custom_mouse_cursor(
 			_selected_crosshair(), Input.CURSOR_ARROW, AimIndicator.CURSOR_HOTSPOT
 		)
@@ -768,6 +785,7 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
+		damage_readout = DamageNumber.record(self, damage_readout, actual_damage, true)
 		var outward: Vector2 = _impact_normal(source, travel)
 		var color: Color = Impact.SHIELD_BLUE
 		if type in [RAILGUN, EXPLOSIVE, HARVESTER_LASER]:
@@ -779,7 +797,9 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 			shield_act = false
 			shield_skin.play()
 	else:
+		var previous_health: int = health
 		health = maxi(0, health - damage)
+		damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 		if type == RAILGUN:
 			var heading: Vector2 = travel.normalized()
 			if heading.is_zero_approx():

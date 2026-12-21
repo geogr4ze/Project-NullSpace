@@ -10,10 +10,8 @@ const Portal = preload("res://scripts/portal.gd")
 const STARTING_ENERGY: int = 10000
 const SPAWN_MARGIN: float = 75.0
 const FORMATION_SPACING: float = 115.0
-const MENU_SCENE: String = "res://scenes/start_page.tscn"
 
 var sandbox_panel: SandboxPanel
-var leaving: bool = false
 
 
 ## Establish fresh sandbox-only global state before the inherited arena/player enters the tree.
@@ -71,7 +69,7 @@ func _on_game_over(_won: bool) -> void:
 ## Start the selected roster through the ordinary wave scheduler without automatic advancement.
 ## A second wave is rejected until the active one finishes or the arena is cleared.
 func _start_selected_wave(wave_number: int) -> void:
-	if leaving or Shopcontrol.shop_open:
+	if hud.settings_menu.open or Shopcontrol.shop_open:
 		return
 	if not Wavecontrol.start_sandbox_wave(wave_number):
 		sandbox_panel.set_notice("Finish or clear the active wave first.")
@@ -149,7 +147,7 @@ func _formation_positions(center: Vector2, count: int) -> Array[Vector2]:
 ## Spawn the requested registered enemy type, up to the panel limit, independently of waves.
 ## A non-finite viewport location selects random arena edges; finite clicks place a spaced group.
 func _spawn_selected(enemy_type: int, count: int, viewport_location: Vector2) -> void:
-	if leaving or not Wavecontrol.enemies.has(enemy_type) or count <= 0:
+	if hud.settings_menu.open or not Wavecontrol.enemies.has(enemy_type) or count <= 0:
 		return
 	count = mini(count, SandboxPanel.MAX_QUANTITY)
 	var positions: Array[Vector2] = []
@@ -171,7 +169,7 @@ func _spawn_selected(enemy_type: int, count: int, viewport_location: Vector2) ->
 ## Spawn ordinary animated portals. A finite click chooses a spaced formation;
 ## an infinite location uses random in-arena positions like campaign portals.
 func _spawn_portals(count: int, viewport_location: Vector2) -> void:
-	if leaving or count <= 0:
+	if hud.settings_menu.open or count <= 0:
 		return
 	count = mini(count, SandboxPanel.MAX_QUANTITY)
 	var positions: Array[Vector2] = []
@@ -222,7 +220,7 @@ func reset_ship() -> void:
 ## Clear purchased progression and old player projectiles, reset live stats and resource fields.
 ## Keep enemy test setups, selected waves, pickups and the player's position intact.
 func reset_progression() -> void:
-	if leaving or Shopcontrol.shop_open:
+	if hud.settings_menu.open or Shopcontrol.shop_open:
 		return
 	Shopcontrol.reset_run()
 	ship.reset_progression_for_sandbox(STARTING_ENERGY)
@@ -236,17 +234,8 @@ func reset_progression() -> void:
 	sandbox_panel.configure(STARTING_ENERGY, 0)
 	sandbox_panel.set_notice("Progression reset to stock loadout.")
 
-## Leave the sandbox by deferring the scene change outside the UI input callback.
+## Route the existing sandbox exit button through the shared destructive-action confirmation.
 func _leave() -> void:
-	if leaving:
-		return
-	leaving = true
-	_leave_to_menu.call_deferred()
-
-
-## Change back to the main menu; if loading fails, restore the panel so exit can be retried.
-func _leave_to_menu() -> void:
-	var error: Error = get_tree().change_scene_to_file(MENU_SCENE)
-	if error != OK:
-		leaving = false
-		sandbox_panel.set_notice("Could not return to the menu.")
+	hud.settings_menu.show_menu()
+	if hud.settings_menu.open:
+		hud.settings_menu._ask_home()

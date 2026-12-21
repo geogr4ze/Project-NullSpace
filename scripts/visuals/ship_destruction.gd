@@ -184,7 +184,7 @@ func _fracture(origin: Vector2, player_death: bool) -> void:
 		var inertia: float = maxf(1.0, variance.dot(pixel_size * pixel_size))
 		fragment.spin = clampf(arm.cross(fragment.velocity) / inertia, -3.2, 3.2)
 		fragments.append(fragment)
-	for index: int in clampi(roundi(blast_size * 0.9), 12, 50):
+	for index: int in Settingscontrol.particle_count(clampi(roundi(blast_size * 0.9), 12, 50)):
 		var spark: Spark = Spark.new()
 		var boost: float = 1.25 if laser_death else 1.0
 		spark.velocity = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(48.0, 155.0) * boost

@@ -9,6 +9,18 @@ static var cached_hues: Dictionary = {}
 
 @export_range(0.0, 1.0, 0.01) var intensity: float = 0.23
 
+## Subscribe to visual preferences, preserving authored tint and visibility.
+func _ready() -> void:
+	Settingscontrol.changed.connect(_refresh_intensity)
+	_refresh_intensity("glow")
+
+
+## Scale only the visual halo alpha; never hide or recolor the actual ship.
+func _refresh_intensity(key: String) -> void:
+	if key in ["glow", "all"]:
+		modulate.a = Settingscontrol.factor("glow")
+
+
 ## Update glow to match the supplied animated sprite's current animation, using its first frame as the visual reference. Ignores missing sprite/frame data.
 func match_sprite(skin: AnimatedSprite2D) -> void:
 	if skin == null or skin.sprite_frames == null:

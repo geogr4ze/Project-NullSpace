@@ -1,0 +1,500 @@
+extends CanvasLayer
+
+const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
+const INK := Color("#101318")
+const PANEL := Color("#1c2129")
+const FRAME := Color("#747b86")
+const BLUE := Color("#499bff")
+const TEXT := Color("#e9edf3")
+const MUTED := Color("#aeb8c5")
+const PANEL_SIZE := Vector2(880, 610)
+const SECONDS: float = 0.20
+const TABS: Array[String] = ["Audio", "Display", "Graphics", "Gameplay", "Controls"]
+
+var in_game: bool = false
+var blocked: bool = false
+var open: bool = false
+var closing: bool = false
+var confirming: bool = false
+var previous_pause: bool = false
+var active_tab: String = "Audio"
+var capture_action: String = ""
+var root: Control
+var launch_button: Button
+var fps_label: Label
+var modal: Control
+var frame: Control
+var reveal: Control
+var line: ColorRect
+var panel: PanelContainer
+var tabs: HBoxContainer
+var rows: VBoxContainer
+var scroll: ScrollContainer
+var footer: HBoxContainer
+var notice: Label
+var transition: Tween
+var fraction: float = 0.0
+var border_width: int = 2
+var tab_buttons: Dictionary = {}
+var setting_controls: Dictionary = {}
+var fps_clock: float = 0.0
+
+
+## Attach the shared settings surface in a home or gameplay screen.
+## Its input and animation remain active while the arena's scene tree is paused.
+func _ready() -> void:
+	layer = 30
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	root = Control.new()
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _theme()
+	if in_game:
+		launch_button = _button("Settings", show_menu)
+		root.add_child(launch_button)
+		fps_label = _label("", 18, MUTED)
+		fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(fps_label)
+		Signalbus.shop_open_changed.connect(_on_shop_changed)
+		Signalbus.game_over.connect(_on_game_over)
+	_build_menu()
+	root.resized.connect(_layout)
+	Settingscontrol.changed.connect(_settings_changed)
+	_layout()
+	_settings_changed("all")
+
+
+## Build square borders, text, sliders and buttons matching the shop's authored palette.
+func _theme() -> Theme:
+	var theme: Theme = Theme.new()
+	theme.default_font = FONT
+	theme.default_font_size = 22
+	theme.set_color("font_color", "Button", TEXT)
+	theme.set_color("font_disabled_color", "Button", MUTED)
+	for type: String in ["Button", "OptionButton", "CheckButton"]:
+		theme.set_stylebox("normal", type, _style(PANEL, FRAME))
+		theme.set_stylebox("hover", type, _style(Color("#253747"), BLUE))
+		theme.set_stylebox("pressed", type, _style(Color("#20394c"), BLUE))
+		theme.set_stylebox("disabled", type, _style(INK, FRAME))
+		theme.set_stylebox("focus", type, _style(Color.TRANSPARENT, BLUE))
+	theme.set_stylebox("slider", "HSlider", _style(PANEL, FRAME, 0))
+	theme.set_stylebox("grabber_area", "HSlider", _style(BLUE, BLUE, 0))
+	theme.set_stylebox("grabber_area_highlight", "HSlider", _style(BLUE.lightened(0.2), BLUE, 0))
+	return theme
+
+
+## Make a solid rectangular border and uniform content margins without rounded corners.
+func _style(fill: Color, outline: Color, margin: int = 8) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = outline
+	style.set_border_width_all(border_width)
+	style.content_margin_left = margin
+	style.content_margin_right = margin
+	style.content_margin_top = margin
+	style.content_margin_bottom = margin
+	return style
+
+
+## Create a themed label with a specific readable size and tint.
+func _label(title: String, size: int = 22, tint: Color = TEXT) -> Label:
+	var label: Label = Label.new()
+	label.text = title
+	label.add_theme_color_override("font_color", tint)
+	label.add_theme_font_size_override("font_size", size)
+	return label
+
+
+## Build a focusable button with a single routing callback.
+func _button(title: String, callback: Callable) -> Button:
+	var button: Button = Button.new()
+	button.text = title
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(callback)
+	return button
+
+
+## Construct a fixed logical panel and separate clipping frame for the top-down reveal.
+func _build_menu() -> void:
+	modal = Control.new()
+	root.add_child(modal)
+	modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal.hide()
+	frame = Control.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modal.add_child(frame)
+	reveal = Control.new()
+	reveal.clip_contents = true
+	reveal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(reveal)
+	panel = PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 18))
+	reveal.add_child(panel)
+	line = ColorRect.new()
+	line.color = BLUE
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(line)
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	panel.add_child(content)
+	var header: HBoxContainer = HBoxContainer.new()
+	content.add_child(header)
+	var heading: Label = _label("SETTINGS", 34)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(heading)
+	header.add_child(_button("Resume game" if in_game else "Back", close_menu))
+	tabs = HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	content.add_child(tabs)
+	for tab: String in TABS:
+		var button: Button = _button(tab, _select_tab.bind(tab))
+		button.toggle_mode = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tabs.add_child(button)
+		tab_buttons[tab] = button
+	scroll = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(scroll)
+	rows = VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 12)
+	scroll.add_child(rows)
+	notice = _label("", 18, MUTED)
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice.custom_minimum_size.y = 27
+	content.add_child(notice)
+	footer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
+	content.add_child(footer)
+	_populate()
+
+
+## Position the button clear of HUD and sandbox controls and fit the menu to small windows.
+## Border thickness follows the final display scale; content remains fixed during reveal.
+func _layout() -> void:
+	var size: Vector2 = root.size
+	var fit: float = clampf(minf((size.x - 24.0) / PANEL_SIZE.x,
+		(size.y - 24.0) / PANEL_SIZE.y), 0.01, 1.0)
+	var transform: Transform2D = get_viewport().get_final_transform()
+	frame.position = PixelAlignment.snap_point((size - PANEL_SIZE * fit) * 0.5, transform)
+	frame.size = PANEL_SIZE
+	frame.scale = Vector2.ONE * fit
+	panel.size = PANEL_SIZE
+	var next_border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
+	if next_border != border_width:
+		border_width = next_border
+		root.theme = _theme()
+		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 18))
+	_set_reveal(fraction)
+	if in_game:
+		var button_fit: float = clampf(minf(size.x / 1400.0, size.y / 700.0), 0.35, 1.0)
+		launch_button.size = Vector2(144, 46)
+		launch_button.scale = Vector2.ONE * button_fit
+		launch_button.position = PixelAlignment.snap_point(
+			Vector2((size.x - 144 * button_fit) * 0.5,
+				size.y - 66 * button_fit), transform)
+		fps_label.position = launch_button.position - Vector2(0, 26 * button_fit)
+		fps_label.scale = Vector2.ONE * button_fit
+
+
+## Animate a full-width line downward; content remains clipped and never stretched.
+func _set_reveal(progress: float) -> void:
+	fraction = clampf(progress, 0.0, 1.0)
+	var height: float = maxf(border_width, PANEL_SIZE.y * fraction)
+	reveal.size = Vector2(PANEL_SIZE.x, height)
+	line.size = Vector2(PANEL_SIZE.x, border_width)
+	line.position = Vector2(0, height - border_width)
+	line.visible = fraction < 1.0
+
+
+## Pause only active gameplay, and prevent settings opening on top of the shop or result.
+func show_menu() -> void:
+	if open or closing or blocked or (in_game and (Shopcontrol.shop_open or get_tree().paused)):
+		return
+	open = true
+	previous_pause = get_tree().paused
+	if in_game:
+		get_tree().paused = true
+		launch_button.hide()
+	modal.show()
+	_populate()
+	_set_reveal(0.0)
+	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	transition.tween_method(_set_reveal, 0.0, 1.0, SECONDS)
+
+
+## Retract the modal, restoring the prior pause state only after its input barrier closes.
+func close_menu() -> void:
+	if not open or closing:
+		return
+	if confirming:
+		_cancel_home()
+		return
+	capture_action = ""
+	closing = true
+	if transition != null and transition.is_valid():
+		transition.kill()
+	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	transition.tween_method(_set_reveal, fraction, 0.0, SECONDS)
+	await transition.finished
+	open = false
+	closing = false
+	modal.hide()
+	if in_game:
+		if not blocked:
+			get_tree().paused = previous_pause
+		launch_button.visible = not blocked and not Shopcontrol.shop_open
+
+
+## Consume Escape while the modal is open, or open it when the shop does not own Escape.
+## Capture the next explicit press while rebinding, with Escape reserved for cancellation.
+func _input(event: InputEvent) -> void:
+	if event.is_echo():
+		return
+	if not capture_action.is_empty():
+		if event.is_action_pressed("ui_cancel"):
+			capture_action = ""
+			notice.text = ""
+		elif event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton):
+			var message: String = Settingscontrol.rebind(capture_action, event)
+			capture_action = ""
+			_populate()
+			notice.text = message
+		else:
+			return
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_cancel"):
+		if in_game and Shopcontrol.shop_open and not open:
+			return
+		if open:
+			close_menu()
+		elif not blocked:
+			show_menu()
+		else:
+			return
+		get_viewport().set_input_as_handled()
+
+
+## Hide the gameplay launcher during shopping, letting the existing shop own its inputs.
+func _on_shop_changed(shop_open: bool) -> void:
+	if in_game:
+		launch_button.visible = not shop_open and not blocked and not open
+
+
+## Disable settings access once the run's result sequence owns the paused scene.
+func _on_game_over(_won: bool) -> void:
+	blocked = true
+	capture_action = ""
+	if transition != null and transition.is_valid():
+		transition.kill()
+	open = false
+	closing = false
+	modal.hide()
+	if in_game:
+		launch_button.hide()
+
+
+## Refresh live FPS visibility and reflect changes made outside this menu.
+func _settings_changed(key: String) -> void:
+	if in_game:
+		fps_label.visible = bool(Settingscontrol.value("show_fps"))
+	if key == "all" and open:
+		_populate()
+
+
+## Update the optional FPS counter at four samples per second, including while paused.
+func _process(delta: float) -> void:
+	if not in_game or not fps_label.visible:
+		return
+	fps_clock += delta
+	if fps_clock >= 0.25:
+		fps_clock = 0.0
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+
+
+## Switch category without changing the pause state; clear unfinished rebind attempts.
+func _select_tab(tab: String) -> void:
+	if closing or confirming:
+		return
+	active_tab = tab
+	capture_action = ""
+	_populate()
+
+
+## Remove previous rows immediately from layout and defer safe deletion.
+func _clear(container: Control) -> void:
+	for child: Node in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
+
+## Rebuild current settings from the authoritative preference values.
+func _populate() -> void:
+	_clear(rows)
+	_clear(footer)
+	setting_controls.clear()
+	notice.text = ""
+	for tab: String in TABS:
+		tab_buttons[tab].set_pressed_no_signal(tab == active_tab)
+		tab_buttons[tab].disabled = confirming
+	if confirming:
+		var warning: Label = _label("End this run and return to the main menu?", 28)
+		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rows.add_child(warning)
+		rows.add_child(_label("All progress in this run will be lost."))
+		footer.add_child(_button("Cancel", _cancel_home))
+		footer.add_child(_button("Return to main menu", _confirm_home))
+		return
+	match active_tab:
+		"Audio":
+			_slider("master", "Master volume")
+			_slider("music", "Music volume")
+			_slider("sfx", "Sound effects volume")
+		"Display":
+			_toggle("fullscreen", "Fullscreen")
+			var sizes: Array[String] = []
+			for size: Vector2i in Settingscontrol.RESOLUTIONS:
+				sizes.append("%d × %d" % [size.x, size.y])
+			_options("resolution", "Window resolution", sizes, Settingscontrol.RESOLUTIONS)
+			_toggle("vsync", "VSync")
+			_options("fps_limit", "FPS limit", ["Unlimited", "30", "60", "120", "144", "165", "240"],
+				Settingscontrol.FPS_LIMITS)
+		"Graphics":
+			_slider("particles", "Combat particle density")
+			_slider("glow", "Ship glow intensity")
+			_slider("shake", "Screen shake intensity")
+		"Gameplay":
+			_toggle("show_fps", "Show FPS")
+			_toggle("damage_numbers", "Damage numbers")
+			_toggle("crosshair", "Custom crosshair")
+		"Controls":
+			for action: String in Settingscontrol.ACTIONS:
+				var row: HBoxContainer = _row(Settingscontrol.ACTIONS[action])
+				var button: Button = _button(Settingscontrol.binding_name(action),
+					_begin_capture.bind(action))
+				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				row.add_child(button)
+				setting_controls[action] = button
+			notice.text = "Select a binding, then press a key or mouse button. Escape cancels."
+	var reset: Button = _button("Reset settings", Settingscontrol.reset_defaults)
+	footer.add_child(reset)
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(spacer)
+	if in_game:
+		var home: Button = _button("Return to main menu", _ask_home)
+		home.add_theme_color_override("font_color", Color("#f09494"))
+		footer.add_child(home)
+
+
+## Create a consistent horizontal label/control row with space for the longest label.
+func _row(title: String) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	rows.add_child(row)
+	var label: Label = _label(title)
+	label.custom_minimum_size.x = 280
+	row.add_child(label)
+	return row
+
+
+## Create a live percentage slider and numeric value, persisted by Settingscontrol.
+func _slider(key: String, title: String) -> void:
+	var row: HBoxContainer = _row(title)
+	var slider: HSlider = HSlider.new()
+	slider.min_value = 0
+	slider.max_value = 100
+	slider.step = 1
+	slider.value = Settingscontrol.value(key)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.custom_minimum_size.y = 36
+	row.add_child(slider)
+	var amount: Label = _label("%d%%" % slider.value, 20)
+	amount.custom_minimum_size.x = 65
+	amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(amount)
+	slider.value_changed.connect(_slider_changed.bind(key, amount))
+	setting_controls[key] = slider
+
+
+## Update the percentage and propagate a real slider adjustment to the engine.
+func _slider_changed(value: float, key: String, amount: Label) -> void:
+	amount.text = "%d%%" % value
+	Settingscontrol.set_value(key, value)
+
+
+## Create an enabled/disabled toggle using the current validated setting.
+func _toggle(key: String, title: String) -> void:
+	var row: HBoxContainer = _row(title)
+	var toggle: CheckButton = CheckButton.new()
+	toggle.button_pressed = bool(Settingscontrol.value(key))
+	toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toggle.toggled.connect(_toggle_changed.bind(key))
+	row.add_child(toggle)
+	setting_controls[key] = toggle
+
+
+## Propagate a user toggle to its bound preference.
+func _toggle_changed(enabled: bool, key: String) -> void:
+	Settingscontrol.set_value(key, enabled)
+
+
+## Map a dropdown's displayed options to validated engine values.
+func _options(key: String, title: String, labels: Array, choices: Array) -> void:
+	var row: HBoxContainer = _row(title)
+	var select: OptionButton = OptionButton.new()
+	select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for label: String in labels:
+		select.add_item(label)
+	select.select(choices.find(Settingscontrol.value(key)))
+	select.item_selected.connect(_option_changed.bind(key, choices))
+	row.add_child(select)
+	setting_controls[key] = select
+
+
+## Apply the selected option's backing value.
+func _option_changed(index: int, key: String, choices: Array) -> void:
+	Settingscontrol.set_value(key, choices[index])
+
+
+## Arm capture for exactly one action and display its pending prompt.
+func _begin_capture(action: String) -> void:
+	capture_action = action
+	notice.text = "Press a key or mouse button for " + Settingscontrol.ACTIONS[action]
+
+
+## Present a destructive-action confirmation within the same paused modal.
+func _ask_home() -> void:
+	confirming = true
+	_populate()
+
+
+## Cancel leaving the run, keeping the settings modal and game pause intact.
+func _cancel_home() -> void:
+	confirming = false
+	_populate()
+
+
+## Defer the scene change outside the input event; prevent repeated confirmation clicks.
+func _confirm_home() -> void:
+	if closing:
+		return
+	closing = true
+	_go_home.call_deferred()
+
+
+## Switch to the existing home scene; if loading fails, leave the run safely paused.
+func _go_home() -> void:
+	if transition != null and transition.is_valid():
+		transition.kill()
+	var error: Error = Settingscontrol.return_home(get_tree())
+	if error != OK:
+		closing = false
+		confirming = false
+		_populate()
+		notice.text = "Unable to return to main menu."

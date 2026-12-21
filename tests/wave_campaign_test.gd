@@ -70,8 +70,8 @@ func _run() -> void:
 			"Wave %d valid simultaneous-enemy cap" % number)
 		if number <= 3:
 			_check(Wavecontrol.max_alive == total, "Opening wave allows all Basic ships")
-		_check(Wavecontrol.spawnrate >= 0.12 and Wavecontrol.spawnrate <= 0.20,
-			"Wave %d valid reinforcement interval" % number)
+		_check(absf(Wavecontrol.spawnrate - lerpf(0.7, 0.1, float(number - 1) / 49.0)) < 0.0001,
+			"Wave %d progressively accelerating reinforcement interval" % number)
 		previous_threat = threat
 		var roster: Dictionary = Wavecontrol.enemy_per_round.duplicate()
 		var drawn: Dictionary = {}

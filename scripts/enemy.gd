@@ -14,6 +14,8 @@ const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 const Impact = preload("res://scripts/visuals/combat_impact.gd")
 const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
+const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
+var damage_readout: Node2D
 const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
 const HarvesterVisual = preload("res://scripts/visuals/harvester_visual.gd")
 
@@ -900,6 +902,7 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	var outward: Vector2 = global_position.direction_to(point)
 	if outward.is_zero_approx():
 		outward = -bullet.linear_velocity.normalized()
+	damage_readout = DamageNumber.record(self, damage_readout, previous_shield - tank_shield_hp, true)
 	var breaking: bool = previous_shield > 0 and tank_shield_hp == 0
 	if bullet.weapon_mode == Modecontrol.MODE2:
 		_record_laser_hit(bullet, impact, true)
@@ -924,7 +927,9 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 func _take_damage(amount: int, laser_hit: bool = false) -> void:
 	if !alive:
 		return
+	var previous_health: int = health
 	health = maxi(0, health - maxi(0, amount))
+	damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 	_show_health_bar()
 	if hit_flash != null and hit_flash.is_valid():
 		hit_flash.kill()

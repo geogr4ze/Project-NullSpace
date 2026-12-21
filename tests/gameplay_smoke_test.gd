@@ -28,7 +28,7 @@ func _run() -> void:
 	_check(Wavecontrol.wave_active, "manual Play starts a wave")
 	buttons.call("shop_control")
 	_check(not Shopcontrol.shop_open and not get_tree().paused, "shop cannot open during wave")
-	await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(Wavecontrol.spawnrate + 0.2).timeout
 	_check(get_tree().get_node_count_in_group("enemy_ai") > 0, "wave spawns actual enemies")
 	Signalbus.player_death.emit()
 	_check(get_tree().paused and Wavecontrol.finished, "death stops run")
