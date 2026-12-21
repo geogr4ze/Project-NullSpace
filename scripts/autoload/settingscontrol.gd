@@ -192,11 +192,11 @@ func _decode_binding(data: Variant) -> InputEvent:
 	var code: int = data["code"]
 	if data.get("kind") == "key" and code > 0 and code != KEY_ESCAPE:
 		var event: InputEventKey = InputEventKey.new()
-		event.physical_keycode = code
+		event.physical_keycode = code as Key
 		return event
 	if data.get("kind") == "mouse" and code >= MOUSE_BUTTON_LEFT and code <= MOUSE_BUTTON_XBUTTON2:
 		var event: InputEventMouseButton = InputEventMouseButton.new()
-		event.button_index = code
+		event.button_index = code as MouseButton
 		return event
 	return null
 

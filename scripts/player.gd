@@ -8,7 +8,7 @@ const Secondary = preload("res://scripts/combat/secondary_ability.gd")
 const GravityAnchor = preload("res://scripts/combat/gravity_anchor.gd")
 const RepulsionPulse = preload("res://scripts/combat/repulsion_pulse.gd")
 const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
-var damage_readout: Node2D
+var damage_readout: WeakRef
 var dash_particles_default: int = 32
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
 const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
@@ -20,7 +20,8 @@ var destruction: ShipDestruction
 
 # Misc Variables
 var death: bool = false
-var energy: int = 100000000000000
+const CAMPAIGN_STARTING_ENERGY: int = 150
+var energy: int = CAMPAIGN_STARTING_ENERGY
 var energy_cost: int
 var screen_size: Vector2
 var delay: float

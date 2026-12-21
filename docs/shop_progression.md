@@ -3,7 +3,8 @@
 A run begins with the stock single-target gun and dash. Shield, energy blades, Shockwave
 (the existing wave mode and pulse), and Heavy Armament (laser and gravity well) are separately
 purchased. The latter two are display labels only: original mode IDs and input actions remain.
-Both campaign and sandbox have the same unlocks and zero credits. Sandbox retains its 10,000
+Both campaign and sandbox have the same unlocks and zero credits. Campaign starts with 150
+energy. Sandbox retains its 10,000
 starting energy and balance editors. Reset Ship retains purchases; Reset Progression clears
 all purchases, cash, and multipliers, restores test energy and stock stats, and preserves enemies.
 Every sandbox upgrade row also has a Reset button: it refunds all purchased tiers of that track

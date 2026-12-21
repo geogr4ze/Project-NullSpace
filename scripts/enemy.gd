@@ -15,7 +15,7 @@ const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 const Impact = preload("res://scripts/visuals/combat_impact.gd")
 const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
 const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
-var damage_readout: Node2D
+var damage_readout: WeakRef
 const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
 const HarvesterVisual = preload("res://scripts/visuals/harvester_visual.gd")
 

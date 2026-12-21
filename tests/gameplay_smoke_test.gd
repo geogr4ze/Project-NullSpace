@@ -23,7 +23,8 @@ func _run() -> void:
 	await get_tree().process_frame
 	var player: CharacterBody2D = main.get_node("Player")
 	var buttons: Node2D = main.get_node("UI/Buttons")
-	_check(int(player.get("health")) == 50 and int(player.get("shield")) == 0, "initial player stats")
+	_check(int(player.get("health")) == 50 and int(player.get("shield")) == 0
+		and int(player.get("energy")) == 150, "Initial player stats and campaign energy")
 	buttons.call("play_pause_control")
 	_check(Wavecontrol.wave_active, "manual Play starts a wave")
 	buttons.call("shop_control")
@@ -51,6 +52,7 @@ func _run() -> void:
 			"gameplay scene was reloaded"
 		)
 		var restarted: Node = get_tree().current_scene
+		_check(restarted.get_node("Player").energy == 150, "Restart restores campaign energy")
 		restarted.get_node("UI/Buttons").shop_control()
 		_check(Shopcontrol.shop_open and not get_tree().paused,
 			"Shop opens over a live restarted arena")

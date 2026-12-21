@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
+const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const INK := Color("#101318")
 const PANEL := Color("#1c2129")
@@ -10,6 +11,9 @@ const TEXT := Color("#e9edf3")
 const MUTED := Color("#aeb8c5")
 const PANEL_SIZE := Vector2(880, 610)
 const SECONDS: float = 0.20
+const GEAR_SECONDS: float = 0.16
+const GEAR_TRIGGER := Vector2(108.0, 92.0)
+const GEAR_RETAIN := Vector2(145.0, 106.0)
 const TABS: Array[String] = ["Audio", "Display", "Graphics", "Gameplay", "Controls"]
 
 var in_game: bool = false
@@ -22,7 +26,9 @@ var active_tab: String = "Audio"
 var capture_action: String = ""
 var root: Control
 var launch_button: Button
-var fps_label: Label
+var gear_fraction: float = 0.0
+var gear_requested: bool = false
+var gear_border: int = 0
 var modal: Control
 var frame: Control
 var reveal: Control
@@ -38,7 +44,6 @@ var fraction: float = 0.0
 var border_width: int = 2
 var tab_buttons: Dictionary = {}
 var setting_controls: Dictionary = {}
-var fps_clock: float = 0.0
 
 
 ## Attach the shared settings surface in a home or gameplay screen.
@@ -52,11 +57,13 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme()
 	if in_game:
-		launch_button = _button("Settings", show_menu)
+		launch_button = _button("", show_menu)
+		launch_button.tooltip_text = "Settings (Esc)"
+		launch_button.draw.connect(_draw_gear)
 		root.add_child(launch_button)
-		fps_label = _label("", 18, MUTED)
-		fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		root.add_child(fps_label)
+		launch_button.hide()
+		launch_button.disabled = true
+		launch_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		Signalbus.shop_open_changed.connect(_on_shop_changed)
 		Signalbus.game_over.connect(_on_game_over)
 	_build_menu()
@@ -73,15 +80,20 @@ func _theme() -> Theme:
 	theme.default_font_size = 22
 	theme.set_color("font_color", "Button", TEXT)
 	theme.set_color("font_disabled_color", "Button", MUTED)
-	for type: String in ["Button", "OptionButton", "CheckButton"]:
+	for type: String in ["Button", "OptionButton"]:
 		theme.set_stylebox("normal", type, _style(PANEL, FRAME))
 		theme.set_stylebox("hover", type, _style(Color("#253747"), BLUE))
 		theme.set_stylebox("pressed", type, _style(Color("#20394c"), BLUE))
 		theme.set_stylebox("disabled", type, _style(INK, FRAME))
 		theme.set_stylebox("focus", type, _style(Color.TRANSPARENT, BLUE))
-	theme.set_stylebox("slider", "HSlider", _style(PANEL, FRAME, 0))
-	theme.set_stylebox("grabber_area", "HSlider", _style(BLUE, BLUE, 0))
-	theme.set_stylebox("grabber_area_highlight", "HSlider", _style(BLUE.lightened(0.2), BLUE, 0))
+	# A zero-margin style has no minimum height, making the native slider track invisible.
+	theme.set_stylebox("slider", "HSlider", _slider_track(PANEL, FRAME))
+	theme.set_stylebox("grabber_area", "HSlider", _slider_track(BLUE, BLUE))
+	theme.set_stylebox("grabber_area_highlight", "HSlider",
+		_slider_track(BLUE.lightened(0.2), BLUE))
+	theme.set_icon("grabber", "HSlider", _pixel_handle(TEXT, Vector2i(14, 24)))
+	theme.set_icon("grabber_highlight", "HSlider", _pixel_handle(Color.WHITE, Vector2i(14, 24)))
+	theme.set_icon("grabber_disabled", "HSlider", _pixel_handle(MUTED, Vector2i(14, 24)))
 	return theme
 
 
@@ -96,6 +108,22 @@ func _style(fill: Color, outline: Color, margin: int = 8) -> StyleBoxFlat:
 	style.content_margin_top = margin
 	style.content_margin_bottom = margin
 	return style
+
+
+## Create a solid slider track with explicit 14-pixel minimum height and square borders.
+func _slider_track(fill: Color, outline: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = _style(fill, outline, 0)
+	style.content_margin_top = 7.0
+	style.content_margin_bottom = 7.0
+	return style
+
+
+## Generate a tiny native square-edged handle with a dark outline; no filtered round artwork.
+func _pixel_handle(tint: Color, dimensions: Vector2i) -> ImageTexture:
+	var art: Image = Image.create(dimensions.x, dimensions.y, false, Image.FORMAT_RGBA8)
+	art.fill(INK)
+	art.fill_rect(Rect2i(Vector2i(2, 2), dimensions - Vector2i(4, 4)), tint)
+	return ImageTexture.create_from_image(art)
 
 
 ## Create a themed label with a specific readable size and tint.
@@ -179,26 +207,81 @@ func _layout() -> void:
 	var size: Vector2 = root.size
 	var fit: float = clampf(minf((size.x - 24.0) / PANEL_SIZE.x,
 		(size.y - 24.0) / PANEL_SIZE.y), 0.01, 1.0)
-	var transform: Transform2D = get_viewport().get_final_transform()
-	frame.position = PixelAlignment.snap_point((size - PANEL_SIZE * fit) * 0.5, transform)
+	var display_transform: Transform2D = get_viewport().get_final_transform()
+	frame.position = PixelAlignment.snap_point((size - PANEL_SIZE * fit) * 0.5, display_transform)
 	frame.size = PANEL_SIZE
 	frame.scale = Vector2.ONE * fit
 	panel.size = PANEL_SIZE
-	var next_border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
+	var next_border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
 	if next_border != border_width:
 		border_width = next_border
 		root.theme = _theme()
 		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 18))
 	_set_reveal(fraction)
 	if in_game:
-		var button_fit: float = clampf(minf(size.x / 1400.0, size.y / 700.0), 0.35, 1.0)
-		launch_button.size = Vector2(144, 46)
-		launch_button.scale = Vector2.ONE * button_fit
-		launch_button.position = PixelAlignment.snap_point(
-			Vector2((size.x - 144 * button_fit) * 0.5,
-				size.y - 66 * button_fit), transform)
-		fps_label.position = launch_button.position - Vector2(0, 26 * button_fit)
-		fps_label.scale = Vector2.ONE * button_fit
+		_layout_gear()
+
+
+## Draw the cached pixel gear centered on the native HUD button.
+func _draw_gear() -> void:
+	var side: float = 34.0
+	Glyphs.draw_icon(launch_button, Glyphs.Kind.SETTINGS,
+		(launch_button.size - Vector2.ONE * side) * 0.5, side, TEXT)
+
+
+## Position the gear in its own fixed-size HUD slot, retaining smooth vertical motion.
+## Only an entirely revealed button captures clicks; the hidden tab cannot intercept fire.
+func _layout_gear() -> void:
+	var fit: float = PixelAlignment.hud_fit(root.size)
+	var side: float = PixelAlignment.GEAR_SIZE
+	var margin: float = PixelAlignment.GEAR_MARGIN
+	var display_transform: Transform2D = get_viewport().get_final_transform()
+	launch_button.size = Vector2.ONE * side
+	launch_button.scale = Vector2.ONE * fit
+	var x: float = PixelAlignment.snap_point(
+		Vector2(root.size.x - (side + margin) * fit, 0), display_transform).x
+	var y: float = lerpf(-side - 2.0, margin, smoothstep(0.0, 1.0, gear_fraction)) * fit
+	launch_button.position = Vector2(x, y)
+	var next_border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
+	if next_border != gear_border:
+		gear_border = next_border
+		for state: String in ["normal", "hover", "pressed", "disabled"]:
+			var style: StyleBoxFlat = launch_button.get_theme_stylebox(state).duplicate()
+			style.set_border_width_all(maxi(3, gear_border))
+			if state == "disabled":
+				style.bg_color = PANEL
+				style.border_color = FRAME
+			launch_button.add_theme_stylebox_override(state, style)
+	var available: bool = not blocked and not open and not closing and not Shopcontrol.shop_open
+	launch_button.visible = available and gear_fraction > 0.0
+	var clickable: bool = available and gear_requested and is_equal_approx(gear_fraction, 1.0)
+	launch_button.disabled = not clickable
+	launch_button.mouse_filter = Control.MOUSE_FILTER_STOP if clickable else Control.MOUSE_FILTER_IGNORE
+
+
+## Advance the reversible proximity reveal in logical viewport space.
+## A larger retention region prevents flutter at the reveal threshold and allows clicking.
+func _update_gear(cursor: Vector2, delta: float) -> void:
+	if blocked or open or closing or Shopcontrol.shop_open or get_tree().paused:
+		_reset_gear()
+		return
+	var fit: float = PixelAlignment.hud_fit(root.size)
+	var reach: Vector2 = (GEAR_RETAIN if gear_requested else GEAR_TRIGGER) * fit
+	var zone: Rect2 = Rect2(Vector2(root.size.x - reach.x, 0), reach)
+	var requested: bool = zone.has_point(cursor)
+	var next_fraction: float = move_toward(gear_fraction, 1.0 if requested else 0.0,
+		maxf(0.0, delta) / GEAR_SECONDS)
+	if requested != gear_requested or not is_equal_approx(next_fraction, gear_fraction):
+		gear_requested = requested
+		gear_fraction = next_fraction
+		_layout_gear()
+
+
+## Retract and release input immediately while a modal, shop or result owns the screen.
+func _reset_gear() -> void:
+	gear_fraction = 0.0
+	gear_requested = false
+	_layout_gear()
 
 
 ## Animate a full-width line downward; content remains clipped and never stretched.
@@ -219,7 +302,7 @@ func show_menu() -> void:
 	previous_pause = get_tree().paused
 	if in_game:
 		get_tree().paused = true
-		launch_button.hide()
+		_reset_gear()
 	modal.show()
 	_populate()
 	_set_reveal(0.0)
@@ -247,7 +330,7 @@ func close_menu() -> void:
 	if in_game:
 		if not blocked:
 			get_tree().paused = previous_pause
-		launch_button.visible = not blocked and not Shopcontrol.shop_open
+		_reset_gear()
 
 
 ## Consume Escape while the modal is open, or open it when the shop does not own Escape.
@@ -282,8 +365,8 @@ func _input(event: InputEvent) -> void:
 
 ## Hide the gameplay launcher during shopping, letting the existing shop own its inputs.
 func _on_shop_changed(shop_open: bool) -> void:
-	if in_game:
-		launch_button.visible = not shop_open and not blocked and not open
+	if in_game and shop_open:
+		_reset_gear()
 
 
 ## Disable settings access once the run's result sequence owns the paused scene.
@@ -296,25 +379,19 @@ func _on_game_over(_won: bool) -> void:
 	closing = false
 	modal.hide()
 	if in_game:
-		launch_button.hide()
+		_reset_gear()
 
 
-## Refresh live FPS visibility and reflect changes made outside this menu.
+## Reflect a restored settings catalogue in the active menu.
 func _settings_changed(key: String) -> void:
-	if in_game:
-		fps_label.visible = bool(Settingscontrol.value("show_fps"))
 	if key == "all" and open:
 		_populate()
 
 
-## Update the optional FPS counter at four samples per second, including while paused.
+## Sample cursor proximity while the in-game launcher is available; never poll an open modal.
 func _process(delta: float) -> void:
-	if not in_game or not fps_label.visible:
-		return
-	fps_clock += delta
-	if fps_clock >= 0.25:
-		fps_clock = 0.0
-		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	if in_game and not blocked and not open and not closing and not Shopcontrol.shop_open:
+		_update_gear(root.get_local_mouse_position(), delta)
 
 
 ## Switch category without changing the pause state; clear unfinished rebind attempts.
@@ -413,6 +490,7 @@ func _slider(key: String, title: String) -> void:
 	slider.value = Settingscontrol.value(key)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.custom_minimum_size.y = 36
+	slider.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	row.add_child(slider)
 	var amount: Label = _label("%d%%" % slider.value, 20)
 	amount.custom_minimum_size.x = 65
@@ -428,19 +506,33 @@ func _slider_changed(value: float, key: String, amount: Label) -> void:
 	Settingscontrol.set_value(key, value)
 
 
-## Create an enabled/disabled toggle using the current validated setting.
+## Create a compact pixel switch; it never stretches to fill the row.
+## The explicit text and square indicator distinguish both states without relying on color.
 func _toggle(key: String, title: String) -> void:
 	var row: HBoxContainer = _row(title)
-	var toggle: CheckButton = CheckButton.new()
-	toggle.button_pressed = bool(Settingscontrol.value(key))
-	toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toggle.toggled.connect(_toggle_changed.bind(key))
+	var toggle: Button = Button.new()
+	toggle.toggle_mode = true
+	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.custom_minimum_size = Vector2(108, 40)
+	toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	toggle.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	toggle.set_pressed_no_signal(bool(Settingscontrol.value(key)))
+	_style_toggle(toggle, toggle.button_pressed)
+	toggle.toggled.connect(_toggle_changed.bind(key, toggle))
 	row.add_child(toggle)
 	setting_controls[key] = toggle
 
 
-## Propagate a user toggle to its bound preference.
-func _toggle_changed(enabled: bool, key: String) -> void:
+## Update the state label and move the square marker to the appropriate side.
+func _style_toggle(toggle: Button, enabled: bool) -> void:
+	toggle.text = "ON" if enabled else "OFF"
+	toggle.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT if enabled else HORIZONTAL_ALIGNMENT_LEFT
+	toggle.icon = _pixel_handle(BLUE if enabled else FRAME, Vector2i(20, 20))
+
+
+## Propagate a user toggle to its bound preference and refresh its visual state.
+func _toggle_changed(enabled: bool, key: String, toggle: Button) -> void:
+	_style_toggle(toggle, enabled)
 	Settingscontrol.set_value(key, enabled)
 
 

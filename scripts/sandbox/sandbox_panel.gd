@@ -148,20 +148,22 @@ func _on_shop_open_changed(open: bool) -> void:
 	visible = not open
 
 ## Keep the sandbox panel inside short or narrow windows, scrolling its body when needed.
+## Reserve the top-right gear slot even when retracted so sandbox controls never move.
 ## Leave the header available when collapsed or when body controls exceed the viewport.
 func _layout_panel() -> void:
-	var fit: float = clampf(minf(root.size.x / 1400.0, root.size.y / 700.0), 0.01, 1.0)
-	var margin: float = 20.0 * fit
+	var fit: float = PixelAlignment.hud_fit(root.size)
+	var margin: float = PixelAlignment.GEAR_MARGIN * fit
+	var top: float = PixelAlignment.sandbox_top(fit)
 	var desired_height: float = header.get_combined_minimum_size().y + 24.0
 	if body.visible:
 		desired_height += body.get_combined_minimum_size().y + 10.0
-	var available_height: float = maxf(1.0, (root.size.y - 2.0 * margin) / fit)
+	var available_height: float = maxf(1.0, (root.size.y - top - margin) / fit)
 	panel.size = Vector2(380.0, minf(available_height, desired_height))
 	panel.scale = Vector2.ONE * fit
-	var transform: Transform2D = get_viewport().get_final_transform()
+	var display_transform: Transform2D = get_viewport().get_final_transform()
 	panel.position = PixelAlignment.snap_point(
-		Vector2(root.size.x - panel.size.x * fit - margin, margin), transform)
-	var border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
+		Vector2(root.size.x - panel.size.x * fit - margin, top), display_transform)
+	var border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
 	if border != minimum_border:
 		minimum_border = border
 		root.theme = _build_theme()

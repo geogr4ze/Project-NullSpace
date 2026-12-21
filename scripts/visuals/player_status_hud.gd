@@ -15,6 +15,9 @@ const COUNTER_SPACING: float = 41.0
 const SHOP_GAP: float = 12.0
 const COUNTER_FONT_SIZE: int = 31
 const BAR_NUMBER_WEIGHT: int = 700
+const FPS_SAMPLE_SECONDS: float = 0.25
+const FPS_FONT_SIZE: int = 25
+const FPS_GAP: float = 12.0
 const BAR_NUMBER_OUTLINE: int = 3
 const BAR_NUMBER_COLOR := Color.WHITE
 const ICON_ORIGIN_X: float = 20.0
@@ -109,6 +112,8 @@ class VitalDisplay:
 var player: PlayerShip
 var counters: Array[Label] = []
 var wave_label: Label
+var fps_label: Label
+var fps_clock: float = 0.0
 var tabs: Array[Control] = []
 var transition: float = 0.0
 var shield_transition: float = 0.0
@@ -149,7 +154,42 @@ func configure(
 		label.add_theme_color_override("font_outline_color", INK)
 		label.add_theme_constant_override("outline_size", 4)
 	wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_configure_fps()
 	_layout_counters()
+
+## Attach an optional FPS counter beside hull HP in the same local HUD coordinate system.
+## Exactly the health row's font, outline and proximity opacity are reused.
+func _configure_fps() -> void:
+	fps_label = Label.new()
+	fps_label.name = "FPSCounter"
+	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_label.add_theme_font_override("font", bar_font)
+	fps_label.add_theme_font_size_override("font_size", FPS_FONT_SIZE)
+	fps_label.add_theme_color_override("font_color", BAR_NUMBER_COLOR)
+	fps_label.add_theme_color_override("font_outline_color", INK)
+	fps_label.add_theme_constant_override("outline_size", BAR_NUMBER_OUTLINE)
+	fps_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	add_child(fps_label)
+	Settingscontrol.changed.connect(_refresh_fps_preference)
+	_refresh_fps_preference("all")
+
+
+## Show only the enabled telemetry and sample immediately when it becomes visible.
+func _refresh_fps_preference(key: String) -> void:
+	if key not in ["show_fps", "all"]:
+		return
+	fps_label.visible = bool(Settingscontrol.value("show_fps"))
+	if fps_label.visible:
+		_sample_fps()
+
+
+## Update the numeric FPS and align its baseline vertically with the fixed hull bar.
+func _sample_fps() -> void:
+	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	fps_label.size = Vector2(fps_label.get_combined_minimum_size().x, BAR_SIZES[0].y)
+	fps_label.position = BAR_POSITIONS[0] + Vector2(BAR_SIZES[0].x + FPS_GAP, 0)
+	fps_label.modulate.a = row_opacity[0]
+
 
 ## Advance the shield ownership and heat timelines independently.
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
@@ -173,6 +213,12 @@ func _process(delta: float) -> void:
 				BAR_SIZES[index].y))
 		row_opacity[index] = _ease_opacity(row_opacity[index], hud_transform * area,
 			ship_position, delta)
+	if fps_label.visible:
+		fps_label.modulate.a = row_opacity[0]
+		fps_clock += delta
+		if fps_clock >= FPS_SAMPLE_SECONDS:
+			fps_clock = 0.0
+			_sample_fps()
 	for index: int in counters.size():
 		var label: Label = counters[index]
 		var area := Rect2(Vector2(ICON_ORIGIN_X, label.position.y),

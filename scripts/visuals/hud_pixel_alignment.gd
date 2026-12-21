@@ -1,5 +1,22 @@
 extends RefCounted
 
+# Shared top-right settings tab geometry; the sandbox reserves its full revealed height.
+const GEAR_SIZE: float = 56.0
+const GEAR_MARGIN: float = 20.0
+const GEAR_GAP: float = 10.0
+const HUD_REFERENCE_SIZE := Vector2(1400.0, 700.0)
+
+
+## Return the responsive HUD scale shared by the top-right gear and sandbox panel.
+static func hud_fit(viewport_size: Vector2) -> float:
+	return clampf(minf(viewport_size.x / HUD_REFERENCE_SIZE.x,
+		viewport_size.y / HUD_REFERENCE_SIZE.y), 0.01, 1.0)
+
+
+## Return the top position of a sandbox panel with space for the revealed settings tab.
+static func sandbox_top(fit: float) -> float:
+	return (GEAR_MARGIN + GEAR_SIZE + GEAR_GAP) * fit
+
 ## Return the smallest local-to-display scale, including fractional viewport stretching.
 static func display_scale(transform: Transform2D) -> float:
 	var scale: Vector2 = transform.get_scale().abs()
