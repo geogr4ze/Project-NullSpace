@@ -129,8 +129,8 @@ func _draw() -> void:
 			var step: float = float(index >> 1) / (float(RIM_SEGMENTS) * 0.5)
 			var angle: float = -PI * 0.5 + PI * step * (-1.0 if index % 2 else 1.0)
 			var point: Vector2 = Vector2.from_angle(angle) * (RADIUS - GRID)
-			var snapped: Vector2 = point.snapped(Vector2.ONE * GRID)
-			draw_rect(Rect2(snapped - Vector2.ONE * GRID * 0.5, Vector2.ONE * GRID),
+			var snapped_point: Vector2 = point.snapped(Vector2.ONE * GRID)
+			draw_rect(Rect2(snapped_point - Vector2.ONE * GRID * 0.5, Vector2.ONE * GRID),
 				Color(Pixels.SHIELD_LIGHT, 0.92 - 0.4 * progress))
 	if health < MAX_HEALTH:
 		_draw_health_bar()

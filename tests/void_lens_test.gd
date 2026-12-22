@@ -69,8 +69,9 @@ func _run() -> void:
 
 	var blasts: Array[Mine] = [mine]
 	for index: int in 12:
+		var row: int = floori(float(index) / 4.0)
 		var point: Vector2 = center + Vector2((index % 4 - 1.5) * 140.0,
-			(index / 4 - 1) * 110.0)
+			(row - 1) * 110.0)
 		blasts.append(_blast_at(main, point, 0.06))
 	player.global_position = center
 	effect._process(0.0)

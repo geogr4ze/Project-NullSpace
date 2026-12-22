@@ -163,7 +163,7 @@ func _hud_height() -> float:
 ## They animate only vertically, independent of the counter/shop layout.
 func _reposition_wave_tabs() -> void:
 	_update_button_borders()
-	var transform: Transform2D = (get_viewport().get_final_transform()
+	var display_transform: Transform2D = (get_viewport().get_final_transform()
 		* get_global_transform_with_canvas())
 	var height: float = _hud_height()
 	var play_tab: Control = $Play_PauseTab
@@ -173,7 +173,7 @@ func _reposition_wave_tabs() -> void:
 		height - auto_tab.size.y - HUD_MARGIN)
 	for tab: Control in [play_tab, auto_tab]:
 		var base: Vector2 = tab_bases[tab]
-		tab.position.x = PixelAlignment.snap_point(base, transform).x
+		tab.position.x = PixelAlignment.snap_point(base, display_transform).x
 		_move_tab(tab, 0.0)
 	var shop_tab: Control = $ShopTab
 	_move_tab(shop_tab, 0.0)
@@ -181,9 +181,9 @@ func _reposition_wave_tabs() -> void:
 ## Keep authored HUD button borders visible through fractional display scaling.
 ## Override private style copies so other scenes and shared resources are unaffected.
 func _update_button_borders() -> void:
-	var transform: Transform2D = (get_viewport().get_final_transform()
+	var display_transform: Transform2D = (get_viewport().get_final_transform()
 		* get_global_transform_with_canvas())
-	var width: int = PixelAlignment.border_width(transform)
+	var width: int = PixelAlignment.border_width(display_transform)
 	if width == minimum_border:
 		return
 	minimum_border = width
@@ -221,11 +221,11 @@ func _move_tab(tab: Control, duration: float) -> void:
 	elif bool(tab_hovered[tab]):
 		target += HOVER_DISTANCE if horizontal else -HOVER_DISTANCE
 	if bool(tab_shown[tab]):
-		var transform: Transform2D = (get_viewport().get_final_transform()
+		var display_transform: Transform2D = (get_viewport().get_final_transform()
 			* get_global_transform_with_canvas())
 		var point: Vector2 = Vector2(target, base.y) if horizontal else Vector2(base.x, target)
-		var snapped: Vector2 = PixelAlignment.snap_point(point, transform)
-		target = snapped.x if horizontal else snapped.y
+		var snapped_point: Vector2 = PixelAlignment.snap_point(point, display_transform)
+		target = snapped_point.x if horizontal else snapped_point.y
 	if tab_tweens.has(tab):
 		var previous: Tween = tab_tweens[tab]
 		if previous.is_valid():

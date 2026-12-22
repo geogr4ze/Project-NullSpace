@@ -138,10 +138,10 @@ func _initialize_wave() -> void:
 				bounds.size.x * (index + 1) / float(WAVE_STRIP_COUNT)
 			)
 			var region: Rect2i = Rect2i(left, bounds.position.y, right - left, bounds.size.y)
-			var visible: Rect2i = image.get_region(region).get_used_rect()
-			if visible.has_area():
-				visible.position += region.position
-				cached_wave_sources.append(Rect2(visible))
+			var visible_bounds: Rect2i = image.get_region(region).get_used_rect()
+			if visible_bounds.has_area():
+				visible_bounds.position += region.position
+				cached_wave_sources.append(Rect2(visible_bounds))
 	wave_sources = cached_wave_sources
 	var origin: Vector2 = skin.offset - texture_size * 0.5 if skin.centered else skin.offset
 	for source: Rect2 in wave_sources:

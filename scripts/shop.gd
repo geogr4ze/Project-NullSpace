@@ -151,16 +151,16 @@ func _layout_panel() -> void:
 	var available: Vector2 = (overlay.size - Vector2(margin_x, margin_y) * 2.0).max(Vector2.ONE)
 	var fit: float = minf(1.0, minf(available.x / MIN_PANEL_SIZE.x,
 		available.y / MIN_PANEL_SIZE.y))
-	var transform: Transform2D = get_viewport().get_final_transform()
+	var viewport_transform: Transform2D = get_viewport().get_final_transform()
 	var bounds: Rect2 = PixelAlignment.snap_rect(
-		Rect2(Vector2(margin_x, margin_y), available), transform)
+		Rect2(Vector2(margin_x, margin_y), available), viewport_transform)
 	layout_frame.position = bounds.position
 	layout_frame.size = bounds.size / fit
 	layout_frame.scale = Vector2.ONE * fit
 	panel.size = layout_frame.size
 	_set_reveal(reveal_fraction)
 	var next_compact: bool = layout_frame.size.x < COMPACT_WIDTH
-	var border: int = PixelAlignment.border_width(transform.scaled(Vector2.ONE * fit))
+	var border: int = PixelAlignment.border_width(viewport_transform.scaled(Vector2.ONE * fit))
 	var border_changed: bool = border != minimum_border
 	if next_compact == compact_rows and not border_changed:
 		return
