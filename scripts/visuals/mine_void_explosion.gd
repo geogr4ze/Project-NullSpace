@@ -57,8 +57,8 @@ static func grid_radius(radius: float) -> float:
 
 ## Draw a square, screen-aligned pixel snapped to the effect's local grid.
 func _pixel(point: Vector2, color: Color, size: float = GRID) -> void:
-	var snapped: Vector2 = point.snapped(Vector2.ONE * GRID)
-	draw_rect(Rect2(snapped - Vector2.ONE * size * 0.5, Vector2.ONE * size), color)
+	var snapped_point: Vector2 = point.snapped(Vector2.ONE * GRID)
+	draw_rect(Rect2(snapped_point - Vector2.ONE * size * 0.5, Vector2.ONE * size), color)
 
 
 ## Draw irregular pixel fragments along a rotating ring within the active blast.

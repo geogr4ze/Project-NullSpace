@@ -840,16 +840,16 @@ func _surface_point(outward: Vector2, margin: float) -> Vector2:
 func _penetration_exit(source: Vector2, travel: Vector2) -> Vector2:
 	if not source.is_finite():
 		return _surface_point(travel, 1.0)
-	var start: Vector2 = to_local(source - travel * 250.0)
+	var segment_start: Vector2 = to_local(source - travel * 250.0)
 	var finish: Vector2 = to_local(source + travel * 250.0)
 	var polygon: PackedVector2Array = Modecontrol.modes[Modecontrol.mode]["collision"]
 	var exit_point: Vector2 = Vector2.INF
 	var furthest: float = -1.0
 	for index: int in polygon.size():
-		var point: Variant = Geometry2D.segment_intersects_segment(start, finish,
+		var point: Variant = Geometry2D.segment_intersects_segment(segment_start, finish,
 			polygon[index], polygon[(index + 1) % polygon.size()])
-		if point != null and start.distance_squared_to(point) > furthest:
-			furthest = start.distance_squared_to(point)
+		if point != null and segment_start.distance_squared_to(point) > furthest:
+			furthest = segment_start.distance_squared_to(point)
 			exit_point = point
 	if exit_point.is_finite():
 		return to_global(exit_point) + travel
