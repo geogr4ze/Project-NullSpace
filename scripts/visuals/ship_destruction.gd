@@ -101,8 +101,9 @@ static func _geometry(frame: Texture2D) -> Dictionary:
 			if (image.get_width() % 32 == 0 and image.get_height() % 32 == 0
 					and image.get_width() >= 256):
 				grid = 32
-				image.resize(image.get_width() / grid, image.get_height() / grid,
-					Image.INTERPOLATE_NEAREST)
+				# Dimensions are exact multiples of the grid; retain whole pixel counts.
+				image.resize(floori(image.get_width() / float(grid)),
+					floori(image.get_height() / float(grid)), Image.INTERPOLATE_NEAREST)
 			var used: Rect2i = image.get_used_rect()
 			if used.has_area():
 				bounds = Rect2(Vector2(used.position) * grid, Vector2(used.size) * grid)

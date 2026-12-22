@@ -63,7 +63,7 @@ func _draw() -> void:
 		angle += (0.24 if shattered else -0.5) * progress * (-1.0 if index % 2 else 1.0)
 		var point: Vector2 = Vector2.from_angle(angle) * fragment_radius(index, progress)
 		var size: float = GRID * (1.4 if index % 4 == 0 else 0.9)
-		var snapped: Vector2 = point.snapped(Vector2.ONE * GRID)
+		var snapped_point: Vector2 = point.snapped(Vector2.ONE * GRID)
 		var color: Color = Pixels.SHIELD_LIGHT if index % 3 == 0 else Pixels.SHIELD_DARK
-		draw_rect(Rect2(snapped - Vector2.ONE * size * 0.5, Vector2.ONE * size),
+		draw_rect(Rect2(snapped_point - Vector2.ONE * size * 0.5, Vector2.ONE * size),
 			Color(color, alpha * 0.85))

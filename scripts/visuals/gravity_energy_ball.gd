@@ -65,8 +65,8 @@ static func inward_alpha(fraction: float) -> float:
 
 ## Draw one screen-aligned pixel square at an explicitly snapped local position.
 func _pixel(center: Vector2, color: Color, size: float = PIXEL_SIZE) -> void:
-	var snapped: Vector2 = center.snapped(Vector2.ONE * PIXEL_SIZE)
-	draw_rect(Rect2(snapped - Vector2.ONE * size * 0.5, Vector2.ONE * size), color)
+	var snapped_point: Vector2 = center.snapped(Vector2.ONE * PIXEL_SIZE)
+	draw_rect(Rect2(snapped_point - Vector2.ONE * size * 0.5, Vector2.ONE * size), color)
 
 ## Draw broken, stepped rings using square pixels; no smooth circle or filled glow layer.
 ## Sparse sections and rotation make separate inward-moving pulses distinguishable.

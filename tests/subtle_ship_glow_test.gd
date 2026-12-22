@@ -25,9 +25,9 @@ func _run() -> void:
 		)
 		texture_image.fill(theme["color"])
 		var texture: ImageTexture = ImageTexture.create_from_image(texture_image)
-		var name: StringName = StringName(theme["name"])
-		frames.add_animation(name)
-		frames.add_frame(name, texture)
+		var animation_name: StringName = StringName(theme["name"])
+		frames.add_animation(animation_name)
+		frames.add_frame(animation_name, texture)
 	skin.sprite_frames = frames
 	skin.animation = &"warm"
 	halo.match_sprite(skin)
