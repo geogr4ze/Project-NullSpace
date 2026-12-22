@@ -1,10 +1,12 @@
 # Godot 4 generated editor state / imported resource cache
 .godot/
+*.translation
 
 # OS / editor clutter
 .DS_Store
 Thumbs.db
 *.swp
+
 
 # Temporary native plugin DLLs (not the actual plugin)
 addons/godot-git-plugin/lib/~*.dll
