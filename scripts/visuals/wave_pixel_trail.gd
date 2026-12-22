@@ -34,7 +34,7 @@ func start_emitting() -> void:
 	_previous_origin = global_position
 	emitting = true
 	# A few fully visible pixels immediately, rather than an empty wake.
-	for i: int in 4:
+	for i: int in Settingscontrol.particle_count(4):
 		_spawn_pixel(_previous_origin, 0.0)
 	set_process(true)
 	queue_redraw()
@@ -65,8 +65,9 @@ func advance(delta: float) -> void:
 		if pixel.age >= lifetime:
 			pixels.remove_at(i)
 	var origin: Vector2 = global_position
-	if emitting:
-		var interval: float = lifetime / float(amount)
+	var density: int = Settingscontrol.particle_count(amount)
+	if emitting and density > 0:
+		var interval: float = lifetime / float(density)
 		_emission_clock += delta
 		while _emission_clock >= interval:
 			_emission_clock -= interval
@@ -96,7 +97,7 @@ func _spawn_pixel(origin: Vector2, age: float) -> void:
 
 ## Emit five fading blue pixels at the impact world position; enable processing for one-shot bursts.
 func burst(impact: Vector2) -> void:
-	for index: int in 5:
+	for index: int in Settingscontrol.particle_count(5):
 		var pixel: Pixel = Pixel.new()
 		pixel.world_position = impact + Vector2(randf_range(-3, 3), randf_range(-3, 3))
 		pixel.velocity = Vector2.from_angle(randf() * TAU) * randf_range(24.0, 70.0)
@@ -105,6 +106,19 @@ func burst(impact: Vector2) -> void:
 	set_process(true)
 	queue_redraw()
 
+
+## Emit a bounded fan of fading pixels from a surface, scattering mostly along its tangent.
+## Impact and the unit outward normal are world-space; no continuing wake is emitted.
+func surface_burst(impact: Vector2, normal: Vector2) -> void:
+	var tangent: Vector2 = normal.rotated(PI * 0.5)
+	for index: int in Settingscontrol.particle_count(12):
+		var pixel: Pixel = Pixel.new()
+		pixel.world_position = impact + tangent * randf_range(-9.0, 9.0)
+		pixel.velocity = tangent * randf_range(-110.0, 110.0) + normal * randf_range(20.0, 75.0)
+		pixel.size = randf_range(3.0, 5.0)
+		pixels.append(pixel)
+	set_process(true)
+	queue_redraw()
 
 ## Draw all active pixels in local coordinates using size and age-dependent opacity.
 func _draw() -> void:

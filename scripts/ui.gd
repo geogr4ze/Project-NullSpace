@@ -2,6 +2,9 @@ extends CanvasLayer
 
 const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerStatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
+const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
+var settings_menu: SettingsMenu
+const MIN_HUD_VIEWPORT := Vector2(1400.0, 700.0)
 var status_hud: PlayerStatusHUD
 
 var wave_tween: Tween
@@ -19,6 +22,28 @@ func _ready() -> void:
 		player, [$EnergyCount, $MoneyCount, $ScoreCount], wave_label,
 		[$Buttons/Play_PauseTab, $Buttons/AutoPlayTab, $Buttons/ShopTab]
 	)
+	get_viewport().size_changed.connect(_layout_hud)
+	_layout_hud()
+	settings_menu = SettingsMenu.new()
+	settings_menu.name = "SettingsMenu"
+	settings_menu.in_game = true
+	add_child(settings_menu)
+
+## Scale the HUD as one unit when a short or narrow viewport cannot fit its normal footprint.
+## Recenter the wave label and keep wave controls docked to the actual visible bottom edge.
+func _layout_hud() -> void:
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var fit: float = minf(1.0, minf(viewport_size.x / MIN_HUD_VIEWPORT.x,
+		viewport_size.y / MIN_HUD_VIEWPORT.y))
+	scale = Vector2.ONE * maxf(0.01, fit)
+	_center_wave_label()
+	$Buttons._reposition_wave_tabs()
+
+## Center the current wave message within logical HUD coordinates, including two-digit waves.
+func _center_wave_label() -> void:
+	wave_label.size = wave_label.get_combined_minimum_size()
+	wave_label.position.x = (get_viewport().get_visible_rect().size.x / scale.x
+		- wave_label.size.x) * 0.5
 
 ## Show a temporary insufficient-energy message and replace any previous warning tween.
 func update_energy_low(energy: int) -> void:
@@ -37,6 +62,7 @@ func _restore_energy_label() -> void:
 ## Display only the current wave number, replacing the previous fade animation.
 func update_wave(wave: int) -> void:
 	wave_label.text = "Wave: %d" % wave
+	_center_wave_label()
 	if wave_tween != null and wave_tween.is_valid():
 		wave_tween.kill()
 	wave_label.modulate.a = 0.0

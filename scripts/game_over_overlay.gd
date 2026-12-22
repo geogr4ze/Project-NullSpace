@@ -31,6 +31,10 @@ func show_result(won: bool) -> void:
 	restart.text = "Restart"
 	restart.pressed.connect(_restart)
 	content.add_child(restart)
+	var home_button: Button = Button.new()
+	home_button.text = "Return to main menu"
+	home_button.pressed.connect(_home)
+	content.add_child(home_button)
 	var quit_button: Button = Button.new()
 	quit_button.text = "Quit"
 	quit_button.pressed.connect(_quit)
@@ -57,6 +61,22 @@ func _reload() -> void:
 		push_error("Could not restart: " + str(error))
 		tree.paused = true
 		restarting = false
+
+## Leave the completed run without saving, deferring scene replacement outside the button event.
+func _home() -> void:
+	if restarting:
+		return
+	restarting = true
+	_leave_for_home.call_deferred()
+
+
+## Return to the existing home scene; restore result controls on failure.
+func _leave_for_home() -> void:
+	var error: Error = Settingscontrol.return_home(get_tree())
+	if error != OK:
+		restarting = false
+		push_error("Could not return to main menu: " + str(error))
+
 
 ## Request termination of the game through the scene tree.
 func _quit() -> void:

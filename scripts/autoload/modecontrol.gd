@@ -145,7 +145,7 @@ var modes: Dictionary = {
 		"bullet_speed": -1000,
 		"energy": 3,
 		"player_movement": 2,
-		"pierce": 2,
+		"pierce": 1,
 		"damage": 1,
 		"collision": default_collision,
 		"skin": "default",
@@ -165,7 +165,7 @@ var modes: Dictionary = {
 	MODE2: {
 		"delay": 0.005,
 		"bullet_speed": -8000,
-		"energy": 15,
+		"energy": 3,
 		"player_movement": 1.5,
 		"pierce": 1000000,
 		"damage": 1,
@@ -175,12 +175,16 @@ var modes: Dictionary = {
 	}
 }
 
-## Select a registered weapon mode and emit mode_changed only on a valid change. Unknown values are warned about and ignored.
+## Select a registered and purchased weapon mode; emit mode_changed only on a valid change.
 func set_mode(mode_number: int) -> void:
 	if mode == mode_number:
 		return
 	if !modes.has(mode_number):
 		push_warning("Unknown weapon mode: " + str(mode_number))
+		return
+	if mode_number == MODE1 and not Shopcontrol.bought_mode1:
+		return
+	if mode_number == MODE2 and not Shopcontrol.bought_mode2:
 		return
 	mode = mode_number
 	mode_changed.emit(mode)

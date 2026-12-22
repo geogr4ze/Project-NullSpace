@@ -13,6 +13,9 @@ var flight_elapsed: float = 0.0
 var charge: float = 0.0
 var initial_animation_time: float = 0.0
 var deployed: bool = false
+var field_duration: float = Ability.ANCHOR_DURATION
+var field_radius: float = Ability.ANCHOR_RADIUS
+var pull_speed: float = Ability.ANCHOR_PULL_SPEED
 var remaining: float = Ability.ANCHOR_DURATION
 var collapsing: bool = false
 var collapse_elapsed: float = 0.0
@@ -42,6 +45,10 @@ func configure(
 
 ## Create the world-space fading trail and the same pixel ball used at the player's muzzle.
 func _ready() -> void:
+	field_duration *= Shopcontrol.increase("anchor_duration", 0.1)
+	field_radius *= Shopcontrol.increase("anchor_radius", 0.1)
+	pull_speed *= Shopcontrol.increase("anchor_force", 0.1)
+	remaining = field_duration
 	trail = PixelTrail.new()
 	trail.amount = 28
 	trail.lifetime = 0.28
@@ -84,7 +91,7 @@ func _advance_flight(delta: float) -> void:
 		global_position = destination
 		deployed = true
 		trail.emitting = false
-		visual.show_field(0.0, Ability.ANCHOR_RADIUS)
+		visual.show_field(0.0, field_radius)
 	else:
 		visual.show_flight(time_fraction, initial_animation_time + flight_elapsed, charge)
 
@@ -92,20 +99,20 @@ func _advance_flight(delta: float) -> void:
 ## Upon expiration disable attraction immediately and start the visual implosion.
 func _advance_field(delta: float) -> void:
 	remaining = maxf(0.0, remaining - delta)
-	var elapsed: float = Ability.ANCHOR_DURATION - remaining
+	var elapsed: float = field_duration - remaining
 	if is_zero_approx(remaining):
 		remaining = 0.0
 		collapsing = true
-		visual.show_collapse(0.0, elapsed, Ability.ANCHOR_RADIUS)
+		visual.show_collapse(0.0, elapsed, field_radius)
 		return
 	for group: StringName in [&"enemy_ai", &"armed_mines"]:
 		for target: Node in get_tree().get_nodes_in_group(group):
 			if target is Node2D and target.has_method("apply_gravity_pull"):
 				if global_position.distance_squared_to(target.global_position) <= (
-					Ability.ANCHOR_RADIUS * Ability.ANCHOR_RADIUS
+					field_radius * field_radius
 				):
-					target.call("apply_gravity_pull", global_position, Ability.ANCHOR_PULL_SPEED)
-	visual.show_field(elapsed, Ability.ANCHOR_RADIUS)
+					target.call("apply_gravity_pull", global_position, pull_speed)
+	visual.show_field(elapsed, field_radius)
 
 ## Collapse the remaining rings and ball into a fading point and then free the anchor.
 ## This extra visual phase does not apply gravity or extend the ability's active duration.
@@ -113,7 +120,7 @@ func _advance_collapse(delta: float) -> void:
 	collapse_elapsed = minf(COLLAPSE_DURATION, collapse_elapsed + maxf(delta, 0.0))
 	visual.show_collapse(
 		collapse_elapsed / COLLAPSE_DURATION,
-		Ability.ANCHOR_DURATION + collapse_elapsed, Ability.ANCHOR_RADIUS
+		field_duration + collapse_elapsed, field_radius
 	)
 	if collapse_elapsed >= COLLAPSE_DURATION:
 		queue_free()

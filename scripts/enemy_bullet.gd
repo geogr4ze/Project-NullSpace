@@ -54,13 +54,19 @@ func _physics_process(_delta: float) -> void:
 		queue_free()
 
 # Player detection
-## Emit a single enemy bullet hit when contacting the player, then queue deletion.
-## Detach the non-colliding wake so already emitted pixels can finish fading.
+## Deal a single railgun hit. An active shield absorbs the projectile even when broken;
+## an exposed hull lets it continue along its unchanged trajectory without hitting twice.
 func _on_area_2d_body_entered(body: Node2D) -> void:
-	if body is PlayerShipScript and hit:
-		hit = false
+	if not body is PlayerShipScript or not hit or body.death:
+		return
+	hit = false
+	var absorbed: bool = body.shield_act and body.shield > 0
+	var heading: Vector2 = linear_velocity.normalized()
+	if heading.is_zero_approx():
+		heading = Vector2.UP.rotated(global_rotation)
+	Signalbus.emit_contact(Signalbus.enemy_bullet_hit, global_position, heading)
+	if absorbed:
 		trail.emitting = false
 		trail.free_after_burst = true
 		trail.reparent(get_parent(), true)
-		Signalbus.enemy_bullet_hit.emit()
 		queue_free()

@@ -1,5 +1,6 @@
 extends Node
 
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const StatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 const Player = preload("res://scripts/player.gd")
 const ButtonControls = preload("res://scripts/buttonnodes.gd")
@@ -15,6 +16,9 @@ func _ready() -> void:
 func _run() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
+	Shopcontrol.bought_mode1 = true
+	Shopcontrol.bought_mode2 = true
+	Shopcontrol.bought_shield = true
 	Wavecontrol.reset_run()
 	var main: Node2D = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	add_child(main)
@@ -376,8 +380,11 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	var score: Label = ui.get_node("ScoreCount")
 	for button: Button in [shop_button, play_button, auto_button]:
 		var style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+		var transform: Transform2D = (get_viewport().get_final_transform()
+			* button.get_global_transform_with_canvas())
 		_check(button.size == Vector2(70, 70) and is_instance_valid(button.get_node("Glyph"))
-			and style != null and style.border_width_left == 3,
+			and style != null and style.border_width_left >= 3
+			and style.border_width_left == maxi(3, PixelAlignment.border_width(transform)),
 			"Each 70 px button has the new metallic HUD style and shared glyph")
 	var cool_y: float = shop_tab.position.y
 	var shop_x: float = shop_tab.position.x
@@ -400,14 +407,18 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	# Hover retains horizontal motion without disturbing the animated row.
 	buttons._on_button_3_mouse_entered()
 	buttons.tab_tweens[shop_tab].custom_step(0.1)
-	_check(is_equal_approx(shop_tab.position.x, shop_x + buttons.HOVER_DISTANCE),
-		"Visible shop hover slides outward")
+	var transform: Transform2D = (get_viewport().get_final_transform()
+		* buttons.get_global_transform_with_canvas())
+	var pixel: float = 1.0 / PixelAlignment.display_scale(transform)
+	_check(absf(shop_tab.position.x - shop_x - buttons.HOVER_DISTANCE) <= pixel,
+		"Visible shop hover slides outward, rounded to a display pixel")
 	buttons._on_button_3_mouse_exited()
 	buttons.tab_tweens[shop_tab].custom_step(0.1)
 	_check(is_equal_approx(shop_tab.position.x, shop_x), "Shop returns from hover")
 	# Confirm the real button press still opens the shop, not just a visual tab.
 	shop_button.pressed.emit()
-	_check(Shopcontrol.shop_open and get_tree().paused, "The themed shop button opens the shop")
+	_check(Shopcontrol.shop_open and not get_tree().paused,
+		"The themed shop button opens the live shop")
 	var shop: Node = null
 	for child: Node in ui.get_children():
 		if child.has_method("_purchase"):
@@ -416,9 +427,10 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	_check(is_instance_valid(shop), "Shop scene is still attached")
 	if is_instance_valid(shop):
 		shop.call("_on_button_pressed")
-		await get_tree().create_timer(0.3, true).timeout
+		await shop.get("transition").finished
+		await get_tree().process_frame
 	_check(not Shopcontrol.shop_open and not get_tree().paused,
-		"Shop closes and resumes normal gameplay")
+		"Shop closes without changing the simulation pause state")
 	# A real external wave start must retract the shop too.
 	Wavecontrol.spawn_enemy()
 	_check(Wavecontrol.wave_active and not buttons.shop_available

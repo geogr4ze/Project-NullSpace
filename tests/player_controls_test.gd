@@ -143,13 +143,17 @@ func _run() -> void:
 func _test_gameplay_inputs() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
-	Shopcontrol.bought_shield = false
+	Shopcontrol.bought_mode1 = true
+	Shopcontrol.bought_mode2 = true
+	Shopcontrol.bought_blades = true
+	Shopcontrol.bought_shield = true
 	Wavecontrol.reset_run()
 	var scene: PackedScene = load("res://scenes/main.tscn") as PackedScene
 	var main: Node2D = scene.instantiate() as Node2D
 	add_child(main)
 	var player: Player = main.get_node("Player") as Player
 	player.set_physics_process(false)
+	player.shield_skin.stop()
 	await get_tree().process_frame
 
 	var arena: Vector2 = Vector2(400, 400)
@@ -183,6 +187,34 @@ func _test_gameplay_inputs() -> void:
 	player._physics_process(1.0 / 60.0)
 	_check(player.energy == original_energy - player.energy_cost, "Left click fires a shot")
 	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Cannot switch weapons while firing")
+	_check(is_equal_approx(player.shot_timer.remaining, 0.5), "Stock cooldown is half a second")
+	player._physics_process(0.6)
+	_check(player.energy == original_energy - player.energy_cost,
+		"Holding the stock gun never repeats fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(0.01)
+	_check(player.energy == original_energy - 2 * player.energy_cost,
+		"A fresh click fires the next stock shot")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(0.01)
+	player._physics_process(0.6)
+	_check(player.energy == original_energy - 2 * player.energy_cost,
+		"A click during cooldown cannot turn into buffered automatic fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	Shopcontrol.shop_open = true
+	Shopcontrol.shopmoney = 1000.0
+	_check(Shopcontrol.buy("autofire") and Shopcontrol.buy("fire_rate"),
+		"Automatic fire and firing frequency are independent purchases")
+	Shopcontrol.shop_open = false
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	player._physics_process(0.01)
+	_check(is_equal_approx(player.shot_timer.remaining, 0.5 / 1.1),
+		"Purchased firing frequency reduces the real cooldown")
+	player._physics_process(0.46)
+	_check(player.energy == original_energy - 4 * player.energy_cost,
+		"Purchased automatic fire repeats after cooldown while held")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_check(not player.fire_held, "Releasing left click stops holding Fire")
 
@@ -456,7 +488,6 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	_check(player.energy == 1, "Failed dash does not consume energy")
 	player.energy = 100
 	Shopcontrol.bought_blades = false
-	Shopcontrol.bought_dash = false
 	player.global_rotation = 0.0
 	_check(player._try_start_dash(player.global_position), "Coincident cursor can dash forward")
 	_check(player.dash_direction.is_equal_approx(Vector2.UP), "Coincident cursor uses ship heading")
@@ -464,7 +495,6 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 		"Dash is available with both purchase flags disabled, without blades")
 	player.handle_movement(1.0)
 	Shopcontrol.bought_blades = true
-	Shopcontrol.bought_dash = true
 	player.dash_control(3.0)
 
 	# Focus loss must cancel the charge and restore the dropped shield.

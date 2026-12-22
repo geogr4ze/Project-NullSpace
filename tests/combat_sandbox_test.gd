@@ -32,8 +32,9 @@ func _run() -> void:
 		and not buttons.tab_shown[buttons.get_node("Play_PauseTab")]
 		and not buttons.tab_shown[buttons.get_node("AutoPlayTab")]
 		and buttons.shop_available, "campaign autoplay is disabled but shop is available")
-	_check(Shopcontrol.bought_mode1 and Shopcontrol.bought_mode2 and Shopcontrol.bought_shield
-		and sandbox.ship.energy == Sandbox.STARTING_ENERGY, "all weapons and energy available")
+	_check(not Shopcontrol.bought_mode1 and not Shopcontrol.bought_mode2
+		and not Shopcontrol.bought_shield and not Shopcontrol.bought_blades
+		and sandbox.ship.energy == Sandbox.STARTING_ENERGY, "stock loadout and test energy")
 	_check(panel.enemy_selector.item_count == Wavecontrol.enemies.size(),
 		"enemy selector follows the enemy registry")
 
@@ -112,6 +113,11 @@ func _run() -> void:
 
 	sandbox._spawn_selected(Wavecontrol.BASIC, 1, center)
 	var ship_position: Vector2 = sandbox.ship.position
+	Shopcontrol.shop_open = true
+	Shopcontrol.shopmoney += 435.0
+	_check(Shopcontrol.buy("unlock_mode2") and Shopcontrol.buy("unlock_shield"),
+		"Purchase equipment for death/reset fixture")
+	Shopcontrol.shop_open = false
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	sandbox.ship.health = 0
 	sandbox.ship._check_hull_death()
@@ -135,6 +141,7 @@ func _run() -> void:
 		and not sandbox.ship.dash_cooldown, "reset clears alternate and overheat cooldowns")
 	_check(sandbox.ship.position == ship_position and Modecontrol.mode == Modecontrol.MODE2
 		and _enemies(sandbox).size() == 1, "reset keeps ship location, mode and enemies")
+	await _test_progression_reset(sandbox)
 	# A genuine kill can reward the player, but must not alter the campaign.
 	var remaining: EnemyShip = _enemies(sandbox)[0]
 	remaining.receive_dash_blade_hit(remaining.health)
@@ -170,6 +177,15 @@ func _test_balances_shop_and_fade(sandbox: Sandbox) -> void:
 		Vector2.ZERO, panel.panel.size
 	)
 	_check(sandbox.get_viewport_rect().encloses(bounds), "expanded panel fits the viewport")
+	var original_size: Vector2 = panel.root.size
+	panel.root.size = Vector2(640, 360)
+	await get_tree().process_frame
+	var compact_bounds: Rect2 = panel.panel.get_global_transform_with_canvas() * Rect2(
+		Vector2.ZERO, panel.panel.size)
+	_check(Rect2(Vector2.ZERO, panel.root.size).grow(0.5).encloses(compact_bounds),
+		"Sandbox panel remains inside a short, narrow viewport")
+	panel.root.size = original_size
+	await get_tree().process_frame
 	ship.global_position = sandbox.get_canvas_transform().affine_inverse() * bounds.get_center()
 	sandbox.hud.status_hud._process(1.0)
 	_check(is_equal_approx(panel.panel.modulate.a, StatusHUD.MIN_OPACITY),
@@ -183,8 +199,8 @@ func _test_balances_shop_and_fade(sandbox: Sandbox) -> void:
 	buttons.shop_control()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(Shopcontrol.shop_open and get_tree().paused and not panel.visible,
-		"real sandbox shop opens, pauses gameplay and hides sandbox controls")
+	_check(Shopcontrol.shop_open and not get_tree().paused and not panel.visible,
+		"real sandbox shop opens without pausing and hides sandbox controls")
 	var shop = sandbox.hud.get_node_or_null("Shop")
 	_check(shop != null, "actual upgrade shop is instantiated")
 	if shop == null:
@@ -198,11 +214,150 @@ func _test_balances_shop_and_fade(sandbox: Sandbox) -> void:
 		and sandbox.hud.get_node("MoneyCount").text == "$55",
 		"real shop spends edited cash, applies the upgrade and refreshes HUD")
 	shop._on_button_pressed()
-	await get_tree().create_timer(0.3, true).timeout
+	await shop.transition.finished
 	await get_tree().process_frame
 	_check(not get_tree().paused and not Shopcontrol.shop_open and panel.visible,
-		"closing the shop resumes sandbox and restores panel")
+		"closing the live shop restores the sandbox panel")
 
+
+## Buy representative upgrades and reset progression using the real sandbox action.
+## Verify cached player/pickup values, old projectiles, resource fields, and preserved enemies.
+func _test_progression_reset(sandbox: Sandbox) -> void:
+	var panel = sandbox.sandbox_panel
+	var ship = sandbox.ship
+	var buttons = sandbox.hud.get_node("Buttons")
+	var pickup: Pickup = load("res://scenes/energy.tscn").instantiate()
+	pickup.position = Vector2(1400, 100)
+	sandbox.add_child(pickup)
+	panel.money_value.get_line_edit().text = "1000000"
+	panel._on_set_money_pressed()
+	buttons.shop_control()
+	var shop = sandbox.hud.get_node("Shop")
+	for id: String in ["unlock_blades", "unlock_mode1", "hull", "shield", "hull_regen",
+			"move_speed", "acceleration", "heat_capacity", "laser_range", "weapon",
+			"autofire", "accuracy", "collection", "energy", "reward"]:
+		_check(Shopcontrol.buy(id), "Reset fixture purchases " + id)
+	await _test_individual_reset(sandbox, shop, pickup)
+	shop._on_button_pressed()
+	await shop.transition.finished
+	await get_tree().process_frame
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	sandbox._on_shot()
+	var old_shot: PlayerBullet = sandbox.get_children()[-1]
+	old_shot.linear_velocity = Vector2.ZERO
+	old_shot.set_physics_process(false)
+	var enemy: EnemyShip = _enemies(sandbox)[0]
+	var collider: CollisionShape2D = pickup.get_node("PickupArea/CollisionShape2D")
+	var base: CapsuleShape2D = collider.get_meta("base_shape")
+	await get_tree().process_frame
+	_check(is_equal_approx(collider.shape.radius, base.radius * 1.2),
+		"Collection upgrade applies to existing sandbox pickups")
+	var previous_position: Vector2 = ship.position
+	panel._on_reset_progression_pressed()
+	await get_tree().process_frame
+	_check(Shopcontrol.upgrade_levels.is_empty() and not Shopcontrol.bought_mode1
+		and not Shopcontrol.bought_mode2 and not Shopcontrol.bought_shield
+		and not Shopcontrol.bought_blades and Shopcontrol.shopmoney == 0.0
+		and Shopcontrol.money_multi == 1.0 and Shopcontrol.energy_multi == 1.0
+		and is_equal_approx(Shopcontrol.spread, 0.05), "All purchased progression is removed")
+	_check(Shopcontrol.shop_tab == "Ship" and Shopcontrol.shop_scroll_positions.is_empty(),
+		"Full sandbox progression reset also clears remembered shop navigation")
+	_check(Modecontrol.mode == Modecontrol.DEFAULT and ship.health == 50 and ship.max_health == 50
+		and ship.shield == 0 and ship.max_shield == 0 and not ship.shield_conf
+		and not ship.shield_skin.visible and ship.max_speed == ship.BASE_MAX_SPEED
+		and ship.acceleration == ship.PlayerControlsScript.GLIDE_ACCELERATION
+		and ship.maxoverheat == ship.BASE_HEAT_CAPACITY
+		and ship.healing_timer.wait_time == ship.healdelay
+		and ship.shield_regen_timer.wait_time == 15.0, "All cached stats return to stock")
+	_check(ship.energy == Sandbox.STARTING_ENERGY and panel.energy_value.value == ship.energy
+		and panel.money_value.value == 0 and sandbox.hud.get_node("MoneyCount").text == "$0"
+		and sandbox.hud.get_node("EnergyCount").text == str(ship.energy),
+		"Reset restores starting energy, cash, resource editors and HUD")
+	_check(ship.position == previous_position and _enemies(sandbox).has(enemy)
+		and Wavecontrol.sandbox_mode and is_equal_approx(collider.shape.radius, base.radius)
+		and not is_instance_valid(old_shot),
+		"Reset preserves arena setup and reverses live pickup range")
+	for child: Node in sandbox.get_children():
+		_check(not child is PlayerBullet, "Old upgraded projectiles are removed")
+	_check(is_equal_approx(sandbox.bullet_speed, Modecontrol.modes[Modecontrol.DEFAULT]["bullet_speed"])
+		and is_equal_approx(ship.laser_beam.get_node("BlueBand").points[1].y, -1400.0),
+		"Live weapon configuration and laser geometry are reset")
+	ship.shot_timer.remaining = 0.0
+	_check(ship.fire(), "Stock gun remains usable after progression reset")
+	for child: Node in sandbox.get_children():
+		if child is PlayerBullet:
+			_check(child.damage == 1 and child.pierce == 1 and child.travel_limit == 1000.0,
+				"New shots use stock values after reset")
+			child.queue_free()
+	pickup.queue_free()
+
+
+## Verify individual refund buttons, exact prices, dependency removal and live stat rollback.
+## Restore the fixture purchases afterwards so the full reset test still covers all tracks.
+func _test_individual_reset(sandbox: Sandbox, shop, pickup: Pickup) -> void:
+	var ship = sandbox.ship
+	shop._select("Ship")
+	var window: Window = get_window()
+	var original_size: Vector2i = window.size
+	var original_mode: Window.ContentScaleMode = window.content_scale_mode
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	await shop.transition.finished
+	for viewport_size: Vector2i in [Vector2i(640, 360), Vector2i(1280, 720)]:
+		window.size = viewport_size
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var edge: float = shop.scroll.get_v_scroll_bar().get_global_rect().position.x
+		for button: Button in shop.reset_buttons.values():
+			var bounds: Rect2 = button.get_global_rect()
+			_check(bounds.end.x <= edge + 0.5, "Windowed sandbox reset button fits")
+	window.size = original_size
+	window.content_scale_mode = original_mode
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(shop.reset_buttons.has("hull") and not shop.reset_buttons["hull"].disabled
+		and shop.reset_buttons["dash_speed"].disabled, "Owned and unowned reset controls")
+	_check(Shopcontrol.buy("hull"), "Purchase second hull tier")
+	var cash: float = Shopcontrol.shopmoney
+	var paid: int = 0
+	for level: int in Shopcontrol.upgrade_level("hull"):
+		paid += Shopcontrol.tier_cost("hull", level)
+	shop.reset_buttons["hull"].pressed.emit()
+	_check(Shopcontrol.shopmoney == cash + paid and ship.max_health == ship.BASE_HULL
+		and ship.health <= ship.max_health and Shopcontrol.upgrade_level("weapon") > 0
+		and Shopcontrol.upgrade_level("hull") == 0 and shop.reset_buttons["hull"].disabled,
+		"Hull refund restores all tiers without changing other purchases")
+	shop._select("Economy")
+	shop.reset_buttons["collection"].pressed.emit()
+	await get_tree().process_frame
+	var collider: CollisionShape2D = pickup.get_node("PickupArea/CollisionShape2D")
+	var base: CapsuleShape2D = collider.get_meta("base_shape")
+	_check(is_equal_approx(collider.shape.radius, base.radius), "Live pickup range returns to stock")
+	shop.reset_buttons["reward"].pressed.emit()
+	_check(Shopcontrol.money_multi == 1.0, "Money multiplier restores its stock value")
+	Modecontrol.set_mode(Modecontrol.MODE2)
+	shop._select("Equipment")
+	shop.reset_buttons["unlock_mode2"].pressed.emit()
+	_check(Modecontrol.mode == Modecontrol.DEFAULT and not Shopcontrol.bought_mode2
+		and not shop.tab_buttons.has("Heavy Armament")
+		and Shopcontrol.upgrade_level("laser_range") == 0
+		and Shopcontrol.upgrade_level("heat_capacity") == 0
+		and ship.maxoverheat == ship.BASE_HEAT_CAPACITY,
+		"Equipment reset refunds dependents and safely unequips the locked mode")
+	shop.reset_buttons["unlock_shield"].pressed.emit()
+	_check(not ship.shield_act and not ship.shield_conf and ship.max_shield == 0
+		and not ship.shield_skin.visible and Shopcontrol.upgrade_level("shield") == 0,
+		"Shield refund removes capacity and visuals")
+	for id: String in ["hull", "collection", "reward", "unlock_mode2", "laser_range",
+			"heat_capacity", "unlock_shield", "shield"]:
+		_check(Shopcontrol.buy(id), "Re-purchase reset fixture: " + id)
+	shop._select("Heavy Armament")
+	await get_tree().process_frame
+	Shopcontrol.remember_shop_navigation("Heavy Armament", 80)
+	_check(Shopcontrol.reset_upgrade("unlock_mode2") and shop.active_tab == "Equipment"
+		and not Shopcontrol.shop_scroll_positions.has("Heavy Armament"),
+		"Removing a selected weapon tab falls back to Equipment and discards its scroll")
+	for id: String in ["unlock_mode2", "laser_range", "heat_capacity"]:
+		_check(Shopcontrol.buy(id), "Restore Heavy Armament fixture: " + id)
 
 ## Spawn a full capped roster through actual timers, preserve manual spawns,
 ## complete without advancing, then verify repeat selection and cancellation.
@@ -334,6 +489,9 @@ func _test_navigation() -> void:
 		return
 	var sandbox: Sandbox = tree.current_scene as Sandbox
 	sandbox.sandbox_panel.exit_requested.emit()
+	_check(sandbox.hud.settings_menu.confirming and tree.paused,
+		"Sandbox return action requires confirmation")
+	sandbox.hud.settings_menu._confirm_home()
 	var returned: bool = await _wait_for_scene("res://scenes/start_page.tscn")
 	_check(returned and Wavecontrol.can_start_wave(), "return action restores the main menu")
 	if not returned:

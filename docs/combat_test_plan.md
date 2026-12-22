@@ -9,21 +9,50 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - Verify wave repulsion/stun and laser gravity anchor are mode-specific, non-damaging secondaries (see [secondary abilities](secondary_abilities.md)).
 
 ## Shooting (left click; wheel or 1, 2, 3 select modes)
-- Default weapon: automatic shooting works with the shop option enabled. Energy decreases once for each projectile.
+- Default weapon: one shot per click (0.5 s minimum stock interval). Automatic fire allows
+  repeat shots with the button held after purchase. Energy decreases once per projectile.
+- At the gun's range limit, the shot loses collision immediately and fades into blue pixels.
+  Shots already offscreen still clean up immediately.
 - Wave weapon: charge-up takes roughly 0.7 seconds, then shoots; releasing Fire resets the charge.
 - Laser weapon: 1.25-second charge, heat on successful shots, and cooling at 1 unit/second when not firing (including while overheated or in other modes). Maximum heat locks firing until fully cooled.
 - Switching modes after firing must not change a projectile already in flight.
 - At different render frame rates, shooting/cooldown behavior should remain consistent because combat updates run in physics ticks.
 
 ## Damage and collisions
-- A default projectile affects a given enemy at most once and can pierce up to two *distinct* enemies; a wave projectile can pierce up to ten.
+- A default projectile affects a given enemy at most once and starts with one hit (additional distinct hits can be purchased); a wave projectile can pierce up to ten.
 - The tank shield must **fully absorb** default shots (with one fading blue impact burst) and remove only wave strips overlapping the shield. Surviving wave strips continue piercing, removed strips cannot deal damage, and neither tank health nor shield HP decreases. Only mode 3 laser shots reduce shield HP; hull damage resumes after the shield breaks. Test hits from left, right, angled positions, multiple projectiles in one tick, and during regen.
 - Wave/laser projectile collision shapes must use their authored offsets/rotation/scale. Check that the visible effects and collision shapes overlap.
 - The tank also checks the swept centerline of fast projectiles between physics ticks, including the outer shield sensor (layer 10) and the hull (layer 2), in addition to body-entered events. Test high laser speed and default hits while the tank is moving. Wave uses swept strip collision derived from its visible crest; test partial and full absorption, angles, and enemies behind the gap.
 - Multiple bullets hitting an enemy on the same physics tick must not award money/score/kill count more than once.
 - Enemies stop at zero HP. Player shield and HP do not become negative. Player death pauses the scene exactly once.
-- Enemy railgun bullets disappear after hitting the player once; their short purple wake fades
-  independently. Check the violet muzzle flash and single backward recoil on each shot.
+- Active shields absorb railgun shots, even if broken. A surviving shield produces a strong violet
+  pixel fan, brief flash, expanding ripple, and capped world-only shake; a break intensifies it.
+  Without an active shield, the railgun continues through the hull, damaging once and emitting
+  directional violet/metallic debris on the exit side. Check off-center and repeated contacts.
+- All player shield hits scale their impact intensity by damage; ordinary enemy contact is subtle.
+  Tank and Harvester shields also emit impact effects, without changing their protection rules.
+  Standard hull shots emit blue/metallic debris and retain their original damage and pierce.
+- Destroyed ships immediately stop gameplay, award kills/credits once, and leave a detached
+  four- or five-piece wreck using the actual sprite frame (including the procedural Harvester).
+  An energy core flash leads into a mini explosion. Jagged fracture masks use native sprite
+  pixels with no repeated or lost opaque cells; each piece rotates around its own mass centroid.
+  Core-facing force, local inertia and piece mass determine spin and launch speed. A bounded
+  cache varies fractures for repeated sprites; fragments inherit last movement momentum and fade
+  over 1.2 seconds. Effects do not collide or cause damage.
+- Sustained player laser impacts build local blue-white heating, square sparks, and artwork-only
+  vibration on hulls; shields create violet ripples and keep the amplified shield-breaking burst.
+  Each target uses a single refreshed contact with a bounded spark pool and short decay. Overlap
+  contacts use collider geometry to approximate the hit location when no swept point is supplied.
+  A lethal laser hit produces a stronger core breakup. Check both shield and hull against the
+  unmodified laser beam, damage, heat, energy consumption and movement; inspect in crowded waves.
+- Fatal campaign damage stops simulation immediately; only the player destruction presentation
+  animates through the pause before the result overlay. Sandbox death does not pause; resetting
+  the ship cancels its old wreck and restores the artwork. Test the actual tucked dash sprite.
+- Run `tests/combat_impact_test.gd`, `tests/railgunner_effects_test.gd`, and
+  `tests/projectile_effects_test.gd`. Verify the flash/core locations and relative intensity
+  visually in the sandbox, including crowded battles. Cosmetic impacts and wrecks have bounded
+  active counts to avoid unbounded work.
+- Check the violet muzzle flash and single backward recoil on each enemy railgun shot.
 - Mines can be destroyed with projectiles; an explosion damages the player at most once; explosions finish and despawn.
 - Check that health bars appear on hits, hold for about five seconds, then fade smoothly.
 - Support-area healing must not hang the game when the target is already at full health.
@@ -36,7 +65,7 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - Check test spawning does not mix enemy type, sprite, collision, HP, or speed.
 
 ## Notes
-- Original experimental balance settings (including starter energy and shop unlocks) are deliberately unchanged.
+- Starter energy is unchanged. New runs begin with the default gun and dash; finite projectile range, equipment purchases and upgrades are defined in the shop progression catalogue.
 - Projectile damage remains 1 per collision target; the new `register_hit(target)` method centralizes pierce tracking.
 - CCD ray mode is enabled on player and enemy rigidbody projectiles, but high-speed Area2D intersections still need visual/runtime testing.
 - The separately noted incomplete terminal addon in the reorganized branch is outside the combat refactor.

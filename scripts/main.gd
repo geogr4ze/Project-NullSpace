@@ -56,7 +56,8 @@ func _death() -> void:
 	if not run_finished:
 		Signalbus.game_over.emit(false)
 
-## Finish the run once, cancel outstanding energy spawns, stop waves, pause the tree and show the result overlay.
+## Finish the run once, cancel outstanding spawns and pause the gameplay tree immediately.
+## On actual player death, let the detached wreck finish before showing the result overlay.
 func _on_game_over(won: bool) -> void:
 	if run_finished:
 		return
@@ -64,6 +65,9 @@ func _on_game_over(won: bool) -> void:
 	energy_generation += 1
 	Wavecontrol.stop_run()
 	get_tree().paused = true
+	# The defeat is final immediately, but the detached player wreck animates while paused.
+	if not won and is_instance_valid(ship.destruction) and not ship.destruction.is_queued_for_deletion():
+		await ship.destruction.finished
 	var overlay: CanvasLayer = GameOverOverlay.new()
 	add_child(overlay)
 	overlay.call("show_result", won)
@@ -80,7 +84,7 @@ func _on_energy_low() -> void:
 ## Apply the reward multiplier, increase shared shop money and refresh HUD.
 func _on_money(reward_amount: int) -> void:
 	Shopcontrol.shopmoney += reward_amount * Shopcontrol.money_multi
-	_refresh_money()
+	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
 func _refresh_money() -> void:
@@ -121,7 +125,12 @@ func _on_shot() -> void:
 		direction += randf_range(-Shopcontrol.spread, Shopcontrol.spread)
 	bullet.position = muzzle.global_position
 	bullet.rotation = direction
-	var velocity_bullet: Vector2 = Vector2(0, bullet_speed)
+	var speed: float = bullet_speed
+	if Modecontrol.mode == Modecontrol.DEFAULT:
+		speed *= Shopcontrol.increase("bullet_speed", 0.1)
+	elif Modecontrol.mode == Modecontrol.MODE1:
+		speed *= Shopcontrol.increase("wave_speed", 0.1)
+	var velocity_bullet: Vector2 = Vector2(0, speed)
 	bullet.linear_velocity = velocity_bullet.rotated(direction)
 	add_child(bullet)
 

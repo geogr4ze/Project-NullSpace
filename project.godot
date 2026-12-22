@@ -25,6 +25,7 @@ Signalbus="*res://scripts/autoload/signalbus.gd"
 Modecontrol="*res://scripts/autoload/modecontrol.gd"
 Wavecontrol="*res://scripts/autoload/wavecontrol.gd"
 Shopcontrol="*res://scripts/autoload/shopcontrol.gd"
+Settingscontrol="*res://scripts/autoload/settingscontrol.gd"
 
 [display]
 

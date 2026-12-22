@@ -15,7 +15,8 @@ func _run() -> void:
 	Shopcontrol.reset_run()
 	Modecontrol.reset_run()
 	Wavecontrol.reset_run()
-	_check(Shopcontrol.bought_blades, "Blade upgrade defaults to purchased")
+	_check(not Shopcontrol.bought_blades, "Blades start locked")
+	Shopcontrol.bought_blades = true
 	var main: Node2D = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	add_child(main)
 	var player: Player = main.get_node("Player") as Player
@@ -83,9 +84,8 @@ func _run() -> void:
 	player.global_position = start
 	player.dash_control(player.DASH_COOLDOWN)
 	Shopcontrol.bought_blades = false
-	Shopcontrol.bought_dash = false
 	_check(player._try_start_dash(start + Vector2.UP * Ability.DASH_MAX_DISTANCE, 1.0),
-		"Unpurchased blades and legacy dash flag cannot prevent ordinary dash mobility")
+		"Unpurchased blades cannot prevent ordinary dash mobility")
 	_check(player.dash_ship_form.visible and not player.player_skin.visible,
 		"Base dash uses the tucked ship even without purchased blades")
 	player.handle_movement(1.0)
@@ -115,10 +115,12 @@ func _run() -> void:
 	player.health = 0
 	player._check_hull_death()
 	_check(not player.dash_ship_form.visible and not player.dash_blades.visible
-		and player.player_skin.visible, "Death restores the normal sprite and hides the blades")
+		and not player.player_skin.visible and is_instance_valid(player.destruction)
+		and player.destruction.texture == player.dash_ship_form.texture,
+		"Death hides live dash art and fractures the actual tucked hull")
 	main.free()
 	Shopcontrol.reset_run()
-	_check(Shopcontrol.bought_blades, "Run reset restores the provisional blade unlock")
+	_check(not Shopcontrol.bought_blades, "Run reset locks blades again")
 	get_tree().quit(1 if failures > 0 else 0)
 
 ## Verify mirrored arrowhead geometry, increasing length and width, and the outer hitbox extent.

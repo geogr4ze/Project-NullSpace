@@ -2,8 +2,8 @@
 
 From the main menu, select **Combat Sandbox** instead of Start. This loads a separate
 test scene using the normal arena, player, HUD, enemy AI, projectiles and shop.
-All weapons, the shield and dash blades are unlocked; the ship begins with 10,000
-energy. Campaign autoplay and progression are disabled, and the sandbox starts
+The ship starts with the stock gun and dash, zero credits, and 10,000 energy.
+The other weapons, shield, and blades must be purchased using the ordinary shop. Campaign autoplay and progression are disabled, and the sandbox starts
 without enemies.
 
 ## Controls
@@ -24,8 +24,9 @@ without enemies.
   and press the corresponding button. These change the live energy/credits shown
   in the original HUD. The editable fields are targets, not live counters.
 - Use the normal HUD shop button between selected waves (or after clearing the
-  arena) to buy real upgrades with the edited money. The shop pauses gameplay,
-  hides the sandbox panel, and returns you to combat when closed.
+  arena) to buy real upgrades with the edited money. The shop leaves gameplay running,
+  hides the sandbox panel, and blocks fresh combat/wave inputs until closed. Manually
+  spawned enemies still move and can damage the ship.
 - Right-click or press Escape to cancel a pending placement. Placement clicks do
   not fire the ship's weapons. Hide/Show collapses or restores the sandbox panel;
   it uses the same smooth player-proximity opacity as the other HUD controls.
@@ -34,6 +35,10 @@ without enemies.
   rewards. Already spawned energy pickups remain.
 - **Reset ship** revives or restores health, shield, heat and attack cooldowns,
   while retaining edited energy, cash, purchased upgrades, weapon, position and enemies.
+- **Reset progression** clears purchased equipment, upgrade levels, cash and multipliers,
+  restores 10,000 energy and the stock gun and dash, and removes upgraded shots/secondary
+  effects. Existing enemies, waves, pickups and ship position are retained; live pickup
+  collection range and resource fields revert to stock.
 - **Main menu** exits the sandbox. Starting the campaign afterward uses fresh run state.
 
 ## Verification
@@ -44,7 +49,7 @@ Run the integration test from the Godot project directory:
 
 The test covers selected wave composition, capacity, cancellation, repeat selection,
 final wave completion, manual spawning, portal release, real resource edits and shop
-purchases, proximity fade, ship reset, and menu/campaign transitions.
+purchases, proximity fade, ship reset, full progression reset, and menu/campaign transitions.
 Manual visual checks: verify menu placement, panel legibility and collapse/expand,
 portal animations, manual/edge spawning of each enemy, proximity fade, and shop
 visibility during waves. The sandbox does not change campaign difficulty, enemy tuning,

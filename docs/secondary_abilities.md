@@ -65,8 +65,8 @@ automatically on return.
 
 ### Optional energy blades
 
-- Separate provisional unlock: `Shopcontrol.bought_blades = true` at startup
-  and run reset. Shop UI and pricing are intentionally deferred.
+- Separate equipment unlock: `Shopcontrol.bought_blades` starts false
+  and on run reset. Purchase the blades in the Equipment tab.
 - Two stepped blue triangular blades follow the angled nose of the tucked ship
   and flare outward toward its sides. Charge increases both forward length
   and lateral reach, creating a compact arrowhead silhouette. Both blades
@@ -75,7 +75,7 @@ automatically on return.
   a muted dark root to a bright cutting edge, with no additional glow.
 - Only actual dash travel strikes enemies; swept collision follows the current
   ship-facing blade geometry and covers fast travel between physics ticks.
-- Each enemy can take 6 damage once per dash. Active tank shields fully block
+- Each enemy can take 6 base damage once per dash; blade damage is upgradeable. Active tank shields fully block
   blade damage without losing shield HP; a stunned tank's exposed hull can
   be hit. Normal contact damage and player vulnerability remain unchanged.
   The existing enemy hit effects and kill rewards apply.

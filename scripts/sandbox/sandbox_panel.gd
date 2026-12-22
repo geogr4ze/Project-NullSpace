@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
+var minimum_border: int = 2
+
 signal spawn_requested(enemy_type: int, count: int, viewport_location: Vector2)
 signal energy_requested(count: int, viewport_location: Vector2)
 signal wave_requested(wave_number: int)
@@ -7,6 +10,7 @@ signal set_energy_requested(amount: int)
 signal set_money_requested(amount: int)
 signal clear_requested
 signal reset_requested
+signal reset_progression_requested
 signal exit_requested
 
 const MAX_QUANTITY: int = 100
@@ -22,6 +26,9 @@ var location_selector: OptionButton
 var placement: Control
 var panel: PanelContainer
 var body: VBoxContainer
+var root: Control
+var body_scroll: ScrollContainer
+var header: HBoxContainer
 var notice: Label
 var spawn_button: Button
 var wave_selector: SpinBox
@@ -46,9 +53,8 @@ static func enemy_label(enemy_type: int) -> String:
 ## Build the sandbox controls above the existing HUD; only the panel captures normal clicks.
 func _ready() -> void:
 	layer = 10
-	# Observe shop pause/resume even while gameplay is paused; hide all sandbox input then.
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	var root: Control = Control.new()
+	# Hide all sandbox input synchronously while the live shop is open.
+	root = Control.new()
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -62,26 +68,25 @@ func _ready() -> void:
 
 	panel = PanelContainer.new()
 	root.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -380.0
-	panel.offset_right = -20.0
-	panel.offset_top = 20.0
-	panel.offset_bottom = 20.0
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
 	panel.add_child(content)
 
-	var header: HBoxContainer = HBoxContainer.new()
+	header = HBoxContainer.new()
 	content.add_child(header)
 	var title: Label = _add_label(header, "Combat Sandbox")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 20)
 	toggle_button = _add_button(header, "Hide", _toggle_panel)
+	body_scroll = ScrollContainer.new()
+	body_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(body_scroll)
 	body = VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 8)
-	content.add_child(body)
+	body_scroll.add_child(body)
 
 	# Put the three manual spawn settings on compact rows.
 	var enemy_row: HBoxContainer = _labeled_row("Enemy")
@@ -120,10 +125,14 @@ func _ready() -> void:
 	body.add_child(HSeparator.new())
 	_add_button(body, "Clear arena", _on_clear_pressed)
 	_add_button(body, "Reset ship", _on_reset_pressed)
+	_add_button(body, "Reset progression", _on_reset_progression_pressed)
 	_add_button(body, "Main menu", _on_exit_pressed)
 	notice = _add_label(body, "Select a wave or spawn enemies.")
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.custom_minimum_size = Vector2(0.0, 50.0)
+	Signalbus.shop_open_changed.connect(_on_shop_open_changed)
+	root.resized.connect(_layout_panel)
+	_layout_panel.call_deferred()
 
 
 ## Seed the resource edit fields with the starting live balances; no edits are emitted.
@@ -132,9 +141,32 @@ func configure(energy: int, money: int) -> void:
 	money_value.value = money
 
 
-## Hide the panel during the real shop's pause; ordinary combat remains fully interactive.
-func _process(_delta: float) -> void:
-	visible = not Shopcontrol.shop_open
+## Hide the sandbox panel and release any active placement while the live shop is open.
+func _on_shop_open_changed(open: bool) -> void:
+	if open:
+		_cancel_placement()
+	visible = not open
+
+## Keep the sandbox panel inside short or narrow windows, scrolling its body when needed.
+## Reserve the top-right gear slot even when retracted so sandbox controls never move.
+## Leave the header available when collapsed or when body controls exceed the viewport.
+func _layout_panel() -> void:
+	var fit: float = PixelAlignment.hud_fit(root.size)
+	var margin: float = PixelAlignment.GEAR_MARGIN * fit
+	var top: float = PixelAlignment.sandbox_top(fit)
+	var desired_height: float = header.get_combined_minimum_size().y + 24.0
+	if body.visible:
+		desired_height += body.get_combined_minimum_size().y + 10.0
+	var available_height: float = maxf(1.0, (root.size.y - top - margin) / fit)
+	panel.size = Vector2(380.0, minf(available_height, desired_height))
+	panel.scale = Vector2.ONE * fit
+	var display_transform: Transform2D = get_viewport().get_final_transform()
+	panel.position = PixelAlignment.snap_point(
+		Vector2(root.size.x - panel.size.x * fit - margin, top), display_transform)
+	var border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
+	if border != minimum_border:
+		minimum_border = border
+		root.theme = _build_theme()
 
 
 ## Prevent overlapping wave requests while a selected wave is active.
@@ -168,7 +200,7 @@ func _surface(color: Color, border: Color, padding: float) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = color
 	style.border_color = border
-	style.set_border_width_all(2)
+	style.set_border_width_all(minimum_border)
 	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		style.set_content_margin(side, padding)
 	return style
@@ -221,8 +253,9 @@ func set_notice(message: String) -> void:
 func _toggle_panel() -> void:
 	_cancel_placement()
 	body.visible = not body.visible
-	panel.size.y = 0.0
+	body_scroll.visible = body.visible
 	toggle_button.text = "Hide" if body.visible else "Show"
+	_layout_panel.call_deferred()
 
 
 ## Spawn immediately at the edges or arm a manual placement using the selected type and count.
@@ -324,6 +357,12 @@ func _on_clear_pressed() -> void:
 func _on_reset_pressed() -> void:
 	_cancel_placement()
 	reset_requested.emit()
+
+
+## Request a clean progression slate independently of the ordinary repair/reset action.
+func _on_reset_progression_pressed() -> void:
+	_cancel_placement()
+	reset_progression_requested.emit()
 
 
 ## Cancel pending placement and request a return to the main menu.

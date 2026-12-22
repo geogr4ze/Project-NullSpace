@@ -1,5 +1,7 @@
 extends Node2D
 
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
+
 const PlayerShip = preload("res://scripts/player.gd")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 
@@ -7,11 +9,15 @@ signal shop_row_changed(row_y: float)
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const TRANSITION_SECONDS: float = 0.30
 const COUNTER_SHIFT: float = 42.0
+const SHIELD_ROW_SHIFT: float = 37.0
 const COUNTER_ORIGIN_Y: float = 97.0
 const COUNTER_SPACING: float = 41.0
 const SHOP_GAP: float = 12.0
 const COUNTER_FONT_SIZE: int = 31
 const BAR_NUMBER_WEIGHT: int = 700
+const FPS_SAMPLE_SECONDS: float = 0.25
+const FPS_FONT_SIZE: int = 25
+const FPS_GAP: float = 12.0
 const BAR_NUMBER_OUTLINE: int = 3
 const BAR_NUMBER_COLOR := Color.WHITE
 const ICON_ORIGIN_X: float = 20.0
@@ -106,8 +112,11 @@ class VitalDisplay:
 var player: PlayerShip
 var counters: Array[Label] = []
 var wave_label: Label
+var fps_label: Label
+var fps_clock: float = 0.0
 var tabs: Array[Control] = []
 var transition: float = 0.0
+var shield_transition: float = 0.0
 var last_shop_row_y: float = -1.0
 var overheat_elapsed: float = 0.0
 var bar_font := FontVariation.new()
@@ -132,6 +141,8 @@ func configure(
 	wave_label = wave
 	tabs = controls
 	transition = 1.0 if _should_show_heat() else 0.0
+	# UI may be ready before the player initializes an already owned shield.
+	shield_transition = 1.0 if Shopcontrol.bought_shield else 0.0
 	health_display.reset(player.health, player.max_health)
 	shield_display.reset(_shield_points(), player.max_shield)
 	for label: Label in counters:
@@ -143,11 +154,46 @@ func configure(
 		label.add_theme_color_override("font_outline_color", INK)
 		label.add_theme_constant_override("outline_size", 4)
 	wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_configure_fps()
 	_layout_counters()
 
-## Advance or reverse the heat timeline only when the weapon and remaining heat permit it.
+## Attach an optional FPS counter beside hull HP in the same local HUD coordinate system.
+## Exactly the health row's font, outline and proximity opacity are reused.
+func _configure_fps() -> void:
+	fps_label = Label.new()
+	fps_label.name = "FPSCounter"
+	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_label.add_theme_font_override("font", bar_font)
+	fps_label.add_theme_font_size_override("font_size", FPS_FONT_SIZE)
+	fps_label.add_theme_color_override("font_color", BAR_NUMBER_COLOR)
+	fps_label.add_theme_color_override("font_outline_color", INK)
+	fps_label.add_theme_constant_override("outline_size", BAR_NUMBER_OUTLINE)
+	fps_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	add_child(fps_label)
+	Settingscontrol.changed.connect(_refresh_fps_preference)
+	_refresh_fps_preference("all")
+
+
+## Show only the enabled telemetry and sample immediately when it becomes visible.
+func _refresh_fps_preference(key: String) -> void:
+	if key not in ["show_fps", "all"]:
+		return
+	fps_label.visible = bool(Settingscontrol.value("show_fps"))
+	if fps_label.visible:
+		_sample_fps()
+
+
+## Update the numeric FPS and align its baseline vertically with the fixed hull bar.
+func _sample_fps() -> void:
+	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	fps_label.size = Vector2(fps_label.get_combined_minimum_size().x, BAR_SIZES[0].y)
+	fps_label.position = BAR_POSITIONS[0] + Vector2(BAR_SIZES[0].x + FPS_GAP, 0)
+	fps_label.modulate.a = row_opacity[0]
+
+
+## Advance the shield ownership and heat timelines independently.
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
-## Coordinates are viewport-local so player movement near the corner does not obscure combat.
+## Convert each HUD row to viewport coordinates so proximity fading follows responsive scaling.
 func _process(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
@@ -156,23 +202,35 @@ func _process(delta: float) -> void:
 	health_display.advance(player.health, player.max_health, delta)
 	shield_display.advance(_shield_points(), player.max_shield, delta)
 	transition = move_toward(transition, target, delta / TRANSITION_SECONDS)
+	var shield_target: float = 1.0 if player.shield_conf else 0.0
+	shield_transition = move_toward(shield_transition, shield_target, delta / TRANSITION_SECONDS)
 	_layout_counters()
 	var ship_position: Vector2 = player.get_global_transform_with_canvas().origin
+	var hud_transform: Transform2D = get_global_transform_with_canvas()
 	for index: int in 3:
-		var area := Rect2(Vector2(ICON_ORIGIN_X, BAR_POSITIONS[index].y),
+		var area := Rect2(Vector2(ICON_ORIGIN_X, _bar_position(index).y),
 			Vector2(BAR_ORIGIN_X - ICON_ORIGIN_X + BAR_SIZES[index].x,
 				BAR_SIZES[index].y))
-		row_opacity[index] = _ease_opacity(row_opacity[index], area, ship_position, delta)
+		row_opacity[index] = _ease_opacity(row_opacity[index], hud_transform * area,
+			ship_position, delta)
+	if fps_label.visible:
+		fps_label.modulate.a = row_opacity[0]
+		fps_clock += delta
+		if fps_clock >= FPS_SAMPLE_SECONDS:
+			fps_clock = 0.0
+			_sample_fps()
 	for index: int in counters.size():
 		var label: Label = counters[index]
 		var area := Rect2(Vector2(ICON_ORIGIN_X, label.position.y),
 			Vector2(label.size.x + BAR_ORIGIN_X - ICON_ORIGIN_X, label.size.y))
 		row_opacity[index + 3] = _ease_opacity(
-			row_opacity[index + 3], area, ship_position, delta
+			row_opacity[index + 3], hud_transform * area, ship_position, delta
 		)
 		label.modulate.a = row_opacity[index + 3]
 	wave_label.self_modulate.a = _ease_opacity(
-		wave_label.self_modulate.a, wave_label.get_global_rect(), ship_position, delta
+		wave_label.self_modulate.a,
+		wave_label.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, wave_label.size),
+		ship_position, delta
 	)
 	for tab: Control in tabs:
 		var bounds: Rect2 = tab.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, tab.size)
@@ -183,6 +241,7 @@ func _process(delta: float) -> void:
 ## The independent shop retraction tween remains horizontal, even as this row moves.
 func _layout_counters() -> void:
 	var offset: float = COUNTER_SHIFT * smoothstep(0.0, 0.60, transition)
+	offset -= _missing_shield_space()
 	for index: int in counters.size():
 		var label: Label = counters[index]
 		label.position = Vector2(BAR_ORIGIN_X,
@@ -267,8 +326,10 @@ func _draw() -> void:
 		return
 	_draw_vital(0, 0, health_display, "%d / %d" % [player.health, player.max_health],
 		GREEN, HEALTH_LOSS)
-	_draw_vital(1, _shield_icon_index(), shield_display,
-		"%d / %d" % [_shield_points(), player.max_shield], BLUE, SHIELD_LOSS)
+	if shield_transition > 0.0:
+		_draw_vital(1, _shield_icon_index(), shield_display,
+			"%d / %d" % [_shield_points(), player.max_shield], BLUE, SHIELD_LOSS,
+			shield_transition)
 	if transition > 0.0:
 		var icon_alpha: float = smoothstep(0.22, 0.65, transition) * row_opacity[2]
 		var width_fraction: float = smoothstep(0.36, 1.0, transition)
@@ -285,18 +346,31 @@ func _draw() -> void:
 			counters[index].position.y + (counters[index].size.y - ICON_SIZE) * 0.5)
 		_draw_icon(index + 3, origin, COUNTER_COLORS[index], row_opacity[index + 3])
 
+## Return the vertical space reclaimed before the shield's expansion completes.
+func _missing_shield_space() -> float:
+	return SHIELD_ROW_SHIFT * (1.0 - smoothstep(0.0, 0.60, shield_transition))
+
+## Return the current bar origin, shifting heat up when there is no shield row.
+func _bar_position(index: int) -> Vector2:
+	var origin: Vector2 = BAR_POSITIONS[index]
+	if index == 2:
+		origin.y -= _missing_shield_space()
+	return origin
+
 ## Return the icon's screen-space origin centered vertically on the specified status bar.
 func _bar_icon_origin(index: int) -> Vector2:
 	return Vector2(ICON_ORIGIN_X,
-		BAR_POSITIONS[index].y + (BAR_SIZES[index].y - ICON_SIZE) * 0.5)
+		_bar_position(index).y + (BAR_SIZES[index].y - ICON_SIZE) * 0.5)
 
 ## Draw a vital row and its damage flash, using live numbers and display-only fill fractions.
 func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: String,
-		tint: Color, loss_tint: Color) -> void:
+		tint: Color, loss_tint: Color, progress: float = 1.0) -> void:
 	var opacity: float = row_opacity[index]
 	var icon_tint: Color = tint.lerp(Color.WHITE, display.flash_strength())
-	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, opacity)
-	_draw_gauge(index, display.fill_fraction, value, tint, 1.0, opacity,
+	var icon_alpha: float = smoothstep(0.22, 0.65, progress) * opacity
+	var width_fraction: float = smoothstep(0.36, 1.0, progress)
+	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, icon_alpha)
+	_draw_gauge(index, display.fill_fraction, value, tint, width_fraction, opacity,
 		display.trail_fraction, loss_tint)
 
 ## Draw a gauge with independent width, solid fill and optional trailing damage segment.
@@ -305,12 +379,19 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 		width_fraction: float, opacity: float, trail_fraction: float = 0.0,
 		loss_tint: Color = Color.TRANSPARENT) -> void:
 	var dimensions := Vector2(BAR_SIZES[index].x * width_fraction, BAR_SIZES[index].y)
-	if dimensions.x < 9.0:
+	var transform: Transform2D = (get_viewport().get_final_transform()
+		* get_global_transform_with_canvas())
+	var border: float = minf(PixelAlignment.border_width(transform), dimensions.y * 0.20)
+	if dimensions.x <= border * 4.0 or dimensions.y <= border * 4.0:
 		return
-	var bounds := Rect2(BAR_POSITIONS[index], dimensions)
+	var bounds := Rect2(_bar_position(index), dimensions)
+	# Keep the expansion and vertical slide smooth; snap only when both rows have settled.
+	if is_equal_approx(width_fraction, 1.0) and (
+			index != 2 or shield_transition <= 0.0 or shield_transition >= 1.0):
+		bounds = PixelAlignment.snap_rect(bounds, transform)
 	draw_rect(bounds, _alpha(INK, opacity))
-	draw_rect(bounds.grow(-2.0), _alpha(FRAME, opacity))
-	var track: Rect2 = bounds.grow(-4.0)
+	draw_rect(bounds.grow(-border), _alpha(FRAME, opacity))
+	var track: Rect2 = bounds.grow(-2.0 * border)
 	draw_rect(track, _alpha(TRACK, opacity))
 	var solid_width: float = track.size.x * clampf(fraction, 0.0, 1.0)
 	var trail_width: float = track.size.x * clampf(trail_fraction, 0.0, 1.0)

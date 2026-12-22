@@ -13,6 +13,7 @@ func _ready() -> void:
 ## Exercise the actual pulse, enemy combat paths, recoveries and demand-driven support field.
 func _run() -> void:
 	Shopcontrol.reset_run()
+	Shopcontrol.bought_mode1 = true
 	Modecontrol.reset_run()
 	Wavecontrol.reset_run()
 	var main: Node2D = (load("res://scenes/main.tscn") as PackedScene).instantiate()

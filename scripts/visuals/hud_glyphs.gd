@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Preserve the line-art silhouettes, but rasterize them to a finer pixel-art grid.
-enum Kind { HEART, SHIELD, HEAT, ENERGY, MONEY, SCORE, BROKEN_SHIELD, PLAY, PAUSE, AUTOPLAY, SHOP }
+enum Kind { HEART, SHIELD, HEAT, ENERGY, MONEY, SCORE, BROKEN_SHIELD, PLAY, PAUSE, AUTOPLAY, SHOP, SETTINGS }
 
 const DESIGN_SIZE: float = 24.0
 const PIXEL_GRID_SIZE: int = 18
@@ -112,6 +112,8 @@ static func icon_mask(kind: int) -> PackedByteArray:
 				_stroke(mask, [
 					Vector2(x, 5), Vector2(x + 9, 12), Vector2(x, 19), Vector2(x, 5)
 				])
+		Kind.SETTINGS:
+			_gear(mask)
 		Kind.SHOP:
 			_stroke(mask, [
 				Vector2(4, 8), Vector2(20, 8), Vector2(21, 21), Vector2(3, 21),
@@ -124,6 +126,27 @@ static func icon_mask(kind: int) -> PackedByteArray:
 
 	_masks[kind] = mask
 	return mask
+
+## Draw a symmetric eight-tooth stepped gear with a transparent central hole.
+## The authored binary cells share the same native 18-by-18 grid as the other HUD glyphs.
+static func _gear(mask: PackedByteArray) -> void:
+	var half: Array[String] = [
+		".......####.......",
+		".......####.......",
+		"..##...####...##..",
+		".####.######.####.",
+		"..##############..",
+		"...############...",
+		"..#####....#####..",
+		"######......######",
+		"######......######"
+	]
+	for y: int in PIXEL_GRID_SIZE:
+		var row: String = half[mini(y, PIXEL_GRID_SIZE - 1 - y)]
+		for x: int in PIXEL_GRID_SIZE:
+			if row[x] == "#":
+				mask[y * PIXEL_GRID_SIZE + x] = 1
+
 
 ## Rasterize a polyline into the supplied binary mask using the original design coordinates.
 ## A pixel is filled if its center falls within the stroke radius of any segment.

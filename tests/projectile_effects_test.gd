@@ -92,6 +92,7 @@ func _run() -> void:
 				"Default and laser keep original collision geometry")
 		bullet.free()
 
+	await _test_range_fizzle(scene)
 	await _test_wave_absorption(scene)
 	await _test_regular_shield_impact(scene)
 
@@ -104,6 +105,34 @@ func _run() -> void:
 	if failures > 0:
 		push_error(str(failures) + " projectile effects tests failed")
 	get_tree().quit(1 if failures > 0 else 0)
+
+## Expire a gun shot inside the arena; verify immediate damage rejection and animated cleanup.
+func _test_range_fizzle(scene: PackedScene) -> void:
+	var shot: Projectile = scene.instantiate() as Projectile
+	shot.configure_mode(Modecontrol.DEFAULT)
+	shot.position = Vector2(150, 350)
+	add_child(shot)
+	shot.global_position = shot.launch_position + Vector2.RIGHT * (shot.travel_limit + 5.0)
+	var skin: AnimatedSprite2D = shot.get_node("Skin")
+	var original_scale: Vector2 = skin.scale
+	var target: Node2D = Node2D.new()
+	add_child(target)
+	_check(not shot.register_hit(target), "Out-of-range gun shot cannot damage a target")
+	shot._physics_process(0.0)
+	_check(shot.dissipating and not shot.is_queued_for_deletion()
+		and not shot.is_in_group("player_projectiles")
+		and not shot.register_hit(target), "Fizzling shot is harmless and no longer tracked")
+	_check(is_equal_approx(shot.global_position.distance_to(shot.launch_position),
+		shot.travel_limit), "Dissolve starts at the actual maximum range")
+	var pixels: WavePixelTrail = shot.get_node("RangeFizzlePixels")
+	_check(pixels.pixels.size() == 5, "Range fizzle emits a short burst of blue pixels")
+	await get_tree().create_timer(0.10).timeout
+	_check(is_instance_valid(shot) and shot.get_node("CollisionShape2D").disabled
+		and skin.modulate.a < 1.0 and skin.scale.x < original_scale.x,
+		"Expired shot visibly fades and shrinks with collision disabled")
+	await get_tree().create_timer(0.22).timeout
+	_check(not is_instance_valid(shot), "Fizzling shot and particles are cleaned up")
+	target.free()
 
 ## Sweep a real wave through an offset tank shield, then through two enemies behind it.
 ## Check that missing strips cannot deal damage while remaining strips retain unique hits.
@@ -170,6 +199,10 @@ func _test_wave_absorption(scene: PackedScene) -> void:
 ## Check regular bullet shield hits produce exactly one independent fading burst.
 ## Sweep through the shield and call the overlap handler again to exercise hit deduplication.
 func _test_regular_shield_impact(scene: PackedScene) -> void:
+	# The preceding wave test now creates its own detached shield impacts.
+	for child: Node in get_children():
+		if child is CombatImpact:
+			child.free()
 	var player: CharacterBody2D = (
 		load("res://scenes/player.tscn") as PackedScene
 	).instantiate()
@@ -203,8 +236,9 @@ func _test_regular_shield_impact(scene: PackedScene) -> void:
 	_check(impacts.size() == 1, "Swept hit and overlap produce one detached burst")
 	if impacts.size() == 1:
 		var impact: WavePixelTrail = impacts[0]
-		_check(impact.pixels.size() == 5 and impact.is_processing() and not impact.emitting,
-			"Impact emits the wave's five fading pixels without a continuous trail")
+		_check(impact is CombatImpact and impact.pixels.size() >= 8
+			and impact.is_processing() and not impact.emitting,
+			"Impact emits a scaled, fading shield splash without a continuous trail")
 		for pixel in impact.pixels:
 			_check(pixel.world_position.y > tank.global_position.y,
 				"Impact particles appear on the entry side, not the projectile endpoint")
