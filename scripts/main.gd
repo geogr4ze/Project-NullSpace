@@ -42,9 +42,13 @@ func _ready():
 	Signalbus.player_death.connect(_death)
 	Signalbus.game_over.connect(_on_game_over)
 	Signalbus.shop_money_changed.connect(_refresh_money)
+	Signalbus.wave_complete.connect(_save_wave)
+	Signalbus.purchase_confirmed.connect(_save_purchase)
 	_refresh_money()
 	Signalbus.secondary_energy_spent.connect(_on_energy)
 	Modecontrol.mode_changed.connect(_change_bp)
+	if Savecontrol.enabled() and not Wavecontrol.test_enable:
+		_restore_campaign()
 	if Wavecontrol.test_enable and not Wavecontrol.finished:
 		# Autoloads initialize before the start screen. Start test enemies
 		# only after Main and the UI have connected to Signalbus.
@@ -62,6 +66,19 @@ func _on_game_over(won: bool) -> void:
 	if run_finished:
 		return
 	run_finished = true
+	var result: Dictionary = {"wave": Wavecontrol.wave, "score": score,
+		"stats": Savecontrol.stats.duplicate(true), "killer": ship.fatal_enemy,
+		"attack": ship.fatal_attack}
+	if Savecontrol.enabled():
+		if won:
+			result["saved"] = _save_state(Wavecontrol.max_wave + 1)
+		else:
+			result["saved"] = Savecontrol.record_death(Wavecontrol.wave, {
+				"wave": Wavecontrol.wave, "score": score, "stats": Savecontrol.stats,
+				"killer": ship.fatal_enemy.get("name", "Unknown"),
+				"attack": ship.fatal_attack})
+			if not result.saved:
+				push_error(Savecontrol.last_error)
 	energy_generation += 1
 	Wavecontrol.stop_run()
 	get_tree().paused = true
@@ -70,7 +87,7 @@ func _on_game_over(won: bool) -> void:
 		await ship.destruction.finished
 	var overlay: CanvasLayer = GameOverOverlay.new()
 	add_child(overlay)
-	overlay.call("show_result", won)
+	overlay.call("show_result", won, result)
 
 
 ## Set projectile speed from the registered weapon mode.
@@ -84,6 +101,7 @@ func _on_energy_low() -> void:
 ## Apply the reward multiplier, increase shared shop money and refresh HUD.
 func _on_money(reward_amount: int) -> void:
 	Shopcontrol.shopmoney += reward_amount * Shopcontrol.money_multi
+	Savecontrol.add_stat("Credits earned", reward_amount * Shopcontrol.money_multi)
 	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
@@ -138,7 +156,7 @@ func _on_shot() -> void:
 func spawn_energy() -> void:
 	energy_generation += 1
 	var generation: int = energy_generation
-	var count: int = 1 + 2 * Wavecontrol.wave
+	var count: int = 1 + 2 * mini(Wavecontrol.wave, 50)
 	for i: int in count:
 		if generation != energy_generation or run_finished:
 			return
@@ -173,3 +191,55 @@ func spawn_enemy(
 ## Add a prepared energy pickup to the main scene.
 func _on_spawn_energy(energy: RigidBody2D) -> void:
 	add_child(energy)
+
+
+## Count active combat time only, excluding menu and between-wave preparation.
+func _process(delta: float) -> void:
+	if Wavecontrol.wave_active and not run_finished:
+		Savecontrol.add_stat("Combat seconds", delta)
+
+## Restore a validated checkpoint into live campaign state and rebuild cached ship stats.
+func _restore_campaign() -> void:
+	if Savecontrol.record.is_empty():
+		_save_state(1, true)
+		return
+	var snapshot: Dictionary = Savecontrol.record.auto
+	Wavecontrol.wave = snapshot.wave
+	Wavecontrol.new_enemy_totals()
+	Shopcontrol.restore_levels(snapshot.levels, snapshot.money)
+	ship.restore_campaign_resources(snapshot)
+	Modecontrol.set_mode(snapshot.mode)
+	score = snapshot.score
+	Savecontrol.stats = snapshot.stats.duplicate(true)
+	hud.update_score(score)
+	hud.update_energy(ship.energy)
+	_refresh_money()
+	hud.update_wave(Wavecontrol.wave)
+
+## Capture only stable campaign state and report failed writes rather than silently losing progress.
+func _save_state(next_wave: int, checkpoint: bool = false) -> bool:
+	if not Savecontrol.enabled() or Wavecontrol.test_enable or ship.death:
+		return false
+	var snapshot: Dictionary = {"wave": next_wave, "health": ship.health,
+		"shield": ship.shield, "energy": ship.energy, "score": score,
+		"mode": Modecontrol.mode, "money": Shopcontrol.shopmoney,
+		"levels": Shopcontrol.upgrade_levels.duplicate(true),
+		"hit_delay": ship.hit_timer, "hull_wait": ship.healing_timer.time_left,
+		"shield_wait": ship.shield_regen_timer.time_left,
+		"stats": Savecontrol.stats.duplicate(true)}
+	if not Savecontrol.save_snapshot(snapshot, checkpoint):
+		push_error("Campaign save failed: " + Savecontrol.last_error)
+		hud.wave_label.text = "Save failed — check available storage"
+		hud.wave_label.modulate.a = 1.0
+		return false
+	return true
+
+## Save after the final reward has been delivered, setting rollback anchors every ten waves.
+func _save_wave(completed: int) -> void:
+	energy_generation += 1
+	_save_state(completed + 1, completed % 10 == 0 and completed < 50)
+
+## Save a confirmed transaction only between waves, after all changes have reached the ship.
+func _save_purchase() -> void:
+	if not Wavecontrol.wave_active and not run_finished:
+		_save_state(Wavecontrol.wave)

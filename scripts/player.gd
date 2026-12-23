@@ -20,6 +20,8 @@ var destruction: ShipDestruction
 
 # Misc Variables
 var death: bool = false
+var fatal_enemy: Dictionary = {}
+var fatal_attack: String = ""
 const CAMPAIGN_STARTING_ENERGY: int = 150
 var energy: int = CAMPAIGN_STARTING_ENERGY
 var energy_cost: int
@@ -123,6 +125,10 @@ func _ready():
 	skin_rest_position = player_skin.position
 	glow_rest_position = ship_glow.position
 	Signalbus.hit.connect(_on_hit)
+	Signalbus.next_wave.connect(_resume_regeneration)
+	Signalbus.wave_complete.connect(_pause_regeneration)
+	if not Wavecontrol.wave_active:
+		_pause_regeneration(0)
 	Signalbus.energy.connect(_on_energy)
 	Signalbus.mine_hit.connect(_on_mine)
 	Signalbus.player_shield.connect(_on_shield)
@@ -760,32 +766,38 @@ func _shield_act() -> void:
 
 ## Add pickup energy scaled by the current shop energy multiplier.
 func _on_energy() -> void:
-	energy += int(BASE_PICKUP_ENERGY * Shopcontrol.energy_multi)
+	var amount: int = int(BASE_PICKUP_ENERGY * Shopcontrol.energy_multi)
+	energy += amount
+	Savecontrol.add_stat("Energy collected", amount)
 
 ## Apply the basic enemy contact damage type.
 func _on_hit() -> void:
-	damage_taken(BASIC, Signalbus.contact_position, Signalbus.contact_direction)
+	damage_taken(BASIC, Signalbus.contact_position, Signalbus.contact_direction,
+		Signalbus.contact_enemy)
 
 ## Apply railgun projectile damage.
 func _on_enemy_bullet_hit() -> void:
-	damage_taken(RAILGUN, Signalbus.contact_position, Signalbus.contact_direction)
+	damage_taken(RAILGUN, Signalbus.contact_position, Signalbus.contact_direction,
+		Signalbus.contact_enemy)
 
 ## Apply explosive mine damage.
 func _on_mine() -> void:
-	damage_taken(EXPLOSIVE, Signalbus.contact_position, Signalbus.contact_direction)
+	damage_taken(EXPLOSIVE, Signalbus.contact_position, Signalbus.contact_direction,
+		Signalbus.contact_enemy)
 
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
 ## A Harvester laser consumes the entire active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
 ## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
-		travel: Vector2 = Vector2.ZERO) -> void:
+		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
+		Savecontrol.add_stat("Damage taken", actual_damage)
 		damage_readout = DamageNumber.record(self, damage_readout, actual_damage, true)
 		var outward: Vector2 = _impact_normal(source, travel)
 		var color: Color = Impact.SHIELD_BLUE
@@ -800,6 +812,10 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 	else:
 		var previous_health: int = health
 		health = maxi(0, health - damage)
+		Savecontrol.add_stat("Damage taken", previous_health - health)
+		if health == 0:
+			fatal_enemy = attacker.duplicate()
+			fatal_attack = ["Collision", "Railgun projectile", "Void bomb", "Energy laser"][type]
 		damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 		if type == RAILGUN:
 			var heading: Vector2 = travel.normalized()
@@ -968,6 +984,11 @@ func reset_for_sandbox(energy_amount: int) -> void:
 ## Advance the damage-delay timer or heal hull toward max_health.
 ## Stop the healing timer at capacity and check the live hull for death.
 func _on_healing_timer_timeout() -> void:
+	if not Wavecontrol.wave_active and not Wavecontrol.sandbox_mode:
+		return
+	var before: int = health
+	# A restored timer can have a shorter first interval than its normal cadence.
+	healing_timer.wait_time = healdelay / Shopcontrol.increase("hull_regen", 0.15)
 	if hit_timer > 0:
 		hit_timer -= 1
 	elif health < max_health:
@@ -975,10 +996,14 @@ func _on_healing_timer_timeout() -> void:
 	if health >= max_health:
 		health = max_health
 		healing_timer.stop()
+	Savecontrol.add_stat("Hull healed", health - before)
 	_check_hull_death()
 
 ## Regenerate shield toward max_shield, stop the timer at capacity and attempt activation.
 func _on_shield_regen_timeout() -> void:
+	if not Wavecontrol.wave_active and not Wavecontrol.sandbox_mode:
+		return
+	var before: int = shield
 	if not shield_conf:
 		shield_regen_timer.stop()
 		return
@@ -989,6 +1014,7 @@ func _on_shield_regen_timeout() -> void:
 		shield_regen_timer.stop()
 	else:
 		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
+	Savecontrol.add_stat("Shield recovered", shield - before)
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
@@ -1287,3 +1313,38 @@ func _refresh_laser_geometry() -> void:
 	var pixels: Node2D = laser_beam.get_node("BeamPixels")
 	pixels.beam_length = length
 	pixels.beam_width = 24.0
+
+	
+## Freeze regeneration timers during campaign preparation, retaining remaining delay.
+func _pause_regeneration(_wave: int) -> void:
+	if not Wavecontrol.sandbox_mode:
+		healing_timer.paused = true
+		shield_regen_timer.paused = true
+
+## Resume regeneration only once combat starts.
+func _resume_regeneration(_wave: int) -> void:
+	healing_timer.paused = false
+	shield_regen_timer.paused = false
+
+## Rebuild cached ship capacities and movement from restored levels, then restore exact points.
+func restore_campaign_resources(snapshot: Dictionary) -> void:
+	max_health = BASE_HULL + 10 * Shopcontrol.upgrade_level("hull")
+	max_speed = BASE_MAX_SPEED * Shopcontrol.increase("move_speed", 0.08)
+	acceleration = PlayerControlsScript.GLIDE_ACCELERATION * Shopcontrol.increase("acceleration", 0.12)
+	maxoverheat = BASE_HEAT_CAPACITY * Shopcontrol.increase("heat_capacity", 0.1)
+	healing_timer.wait_time = healdelay / Shopcontrol.increase("hull_regen", 0.15)
+	_on_shield()
+	health = clampi(snapshot.health, 1, max_health)
+	shield = clampi(snapshot.shield, 0, max_shield)
+	energy = snapshot.energy
+	hit_timer = maxf(0.0, float(snapshot.get("hit_delay", 0.0)))
+	if shield == 0:
+		shield_act = false
+		shield_skin.frame = 7
+	if health < max_health:
+		healing_timer.start(maxf(0.001, float(snapshot.get("hull_wait", healdelay))))
+	if shield < max_shield:
+		var delay_seconds: float = 15.0 * Shopcontrol.reduction("shield_delay", 0.1)
+		shield_regen_timer.start(maxf(0.001, float(snapshot.get("shield_wait", delay_seconds))))
+	_pause_regeneration(0)
+	_refresh_laser_geometry()

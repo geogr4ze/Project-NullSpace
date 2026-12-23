@@ -292,7 +292,7 @@ func on_wave_complete(completed_wave: int) -> void:
 	if Wavecontrol.sandbox_mode:
 		configure_sandbox()
 		return
-	if completed_wave >= Wavecontrol.max_wave:
+	if completed_wave == Wavecontrol.max_wave:
 		return
 	if auto_start:
 		var generation: int = autoplay_generation

@@ -255,6 +255,7 @@ func reset_defaults() -> void:
 func return_home(tree: SceneTree) -> Error:
 	var error: Error = tree.change_scene_to_file(HOME)
 	if error == OK:
+		Savecontrol.clear_session()
 		Wavecontrol.reset_run()
 		Modecontrol.reset_run()
 		Shopcontrol.reset_run()

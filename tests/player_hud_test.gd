@@ -279,7 +279,9 @@ func _test_vitals(player: Player, status: StatusHUD) -> void:
 	status._process(0.2)
 	_check(is_zero_approx(status.shield_display.trail_fraction),
 		"Shield damage trail reaches the depleted value")
+	Wavecontrol.wave_active = true
 	player._on_shield_regen_timeout()
+	Wavecontrol.wave_active = false
 	status._process(0.0)
 	var shield_target: float = float(player.shield) / player.max_shield
 	_check(player.shield == 5 and status.shield_display.points == player.shield
@@ -308,20 +310,26 @@ func _test_vitals(player: Player, status: StatusHUD) -> void:
 	_check(is_equal_approx(status.health_display.trail_fraction, health_target),
 		"Hull damage trail clears after the hold and drain")
 	player.hit_timer = 0.0
+	Wavecontrol.wave_active = true
 	player._on_healing_timer_timeout()
+	Wavecontrol.wave_active = false
 	status._process(0.1)
 	var first_recovery: float = status.health_display.fill_fraction
 	_check(status.health_display.points == player.health and first_recovery > health_target
 		and first_recovery < float(player.health) / player.max_health,
 		"Hull HP updates immediately while the solid bar grows")
+	Wavecontrol.wave_active = true
 	player._on_healing_timer_timeout()
+	Wavecontrol.wave_active = false
 	status._process(0.0)
 	_check(is_equal_approx(status.health_display.fill_fraction, first_recovery),
 		"Consecutive regeneration starts from the current fill without jumping")
 	status._process(0.4)
 	_check(is_equal_approx(status.health_display.fill_fraction,
 		float(player.health) / player.max_health), "Hull recovery reaches the newest target")
+	Wavecontrol.wave_active = true
 	player._on_healing_timer_timeout()
+	Wavecontrol.wave_active = false
 	status._process(0.1)
 	player.shield_act = false
 	player.damage_taken(Player.BASIC)
@@ -352,13 +360,17 @@ func _test_live_caps(player: Player, status: StatusHUD) -> void:
 	player.health = player.max_health - 1
 	player.hit_timer = 0.0
 	player.healing_timer.start()
+	Wavecontrol.wave_active = true
 	player._on_healing_timer_timeout()
+	Wavecontrol.wave_active = false
 	_check(player.health == player.max_health and player.healing_timer.is_stopped(),
 		"Hull healing reaches live capacity and stops the timer")
 	player.shield = player.max_shield - 1
 	player.shield_act = false
 	player.shield_regen_timer.start()
+	Wavecontrol.wave_active = true
 	player._on_shield_regen_timeout()
+	Wavecontrol.wave_active = false
 	_check(player.shield == player.max_shield and player.shield_regen_timer.is_stopped()
 		and player.shield_act, "Shield regeneration clamps to live capacity and activates")
 	status._process(0.4)

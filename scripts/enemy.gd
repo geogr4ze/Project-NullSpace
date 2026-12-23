@@ -206,6 +206,8 @@ func _apply_enemy_stats(enemy: int) -> void:
 	score_amount = Wavecontrol.enemies[enemy]["score"]
 	reward_amount = Wavecontrol.enemies[enemy]["reward"]
 	health = Wavecontrol.enemies[enemy]["health"]
+	if campaign_generation >= 0 and Wavecontrol.wave > Wavecontrol.max_wave:
+		health = mini(1000000, roundi(health * (1.0 + 0.035 * (Wavecontrol.wave - 50))))
 	hpbar.step = 0.0
 	hpbar.max_value = health
 	hpbar.value = health
@@ -795,7 +797,7 @@ func detect_player() -> void:
 	contact_damage_active = true
 	while alive and is_instance_valid(player) and overlaps_body(player):
 		if not is_stunned():
-			Signalbus.emit_contact(Signalbus.hit, global_position)
+			Signalbus.emit_contact(Signalbus.hit, global_position, Vector2.ZERO, death_identity())
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
@@ -902,6 +904,7 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	var outward: Vector2 = global_position.direction_to(point)
 	if outward.is_zero_approx():
 		outward = -bullet.linear_velocity.normalized()
+	Savecontrol.add_stat("Damage dealt", previous_shield - tank_shield_hp)
 	damage_readout = DamageNumber.record(self, damage_readout, previous_shield - tank_shield_hp, true)
 	var breaking: bool = previous_shield > 0 and tank_shield_hp == 0
 	if bullet.weapon_mode == Modecontrol.MODE2:
@@ -929,6 +932,7 @@ func _take_damage(amount: int, laser_hit: bool = false) -> void:
 		return
 	var previous_health: int = health
 	health = maxi(0, health - maxi(0, amount))
+	Savecontrol.add_stat("Damage dealt", previous_health - health)
 	damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 	_show_health_bar()
 	if hit_flash != null and hit_flash.is_valid():
@@ -941,9 +945,10 @@ func _take_damage(amount: int, laser_hit: bool = false) -> void:
 			harvester.interrupt()
 		if type == Wavecontrol.SUPPORT:
 			_retract_support_field()
-		Signalbus.kc_point.emit(campaign_generation, campaign_spawn_id)
+		Savecontrol.add_stat("Enemies defeated", 1)
 		Signalbus.score.emit(score_amount)
 		Signalbus.money.emit(reward_amount)
+		Signalbus.kc_point.emit(campaign_generation, campaign_spawn_id)
 		queue_free()
 		return
 	if is_instance_valid(harvester):
@@ -996,6 +1001,7 @@ func _release_mine() -> void:
 	)
 	var to_target: Vector2 = aimed_position - mine_spawn.global_position
 	var direction: float = to_target.angle() - PI * 0.5 + randf_range(-0.25, 0.25)
+	mine.set("attacker", death_identity())
 	mine.position = mine_spawn.global_position
 	mine.rotation = direction
 	mine.linear_velocity = Vector2(0, 25).rotated(direction)
@@ -1039,6 +1045,7 @@ func _on_shoot_timer_timeout() -> void:
 	var bullet: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
 	# The barrel points along local +X; the projectile travels along its local -Y.
 	var direction: float = railgun_muzzle.global_rotation + PI * 0.5
+	bullet.set("attacker", death_identity())
 	bullet.position = railgun_muzzle.global_position
 	bullet.rotation = direction
 	var speed_multiplier: float = ENHANCED_RAILGUN_SPEED if enhancement_active else 1.0
@@ -1359,3 +1366,14 @@ func _start_enhancement_particles() -> void:
 func notify_harvest_broken(pickup: Node2D) -> void:
 	if is_instance_valid(harvester):
 		harvester.on_capture_broken(pickup)
+
+	
+## Capture original enemy artwork and enhancement state, independent of the enemy's lifetime.
+func death_identity() -> Dictionary:
+	var texture: Texture2D
+	if is_instance_valid(harvester):
+		texture = harvester.visual.capture_hull()
+	else:
+		texture = skin.sprite_frames.get_frame_texture(skin.animation, skin.frame)
+	return {"name": Wavecontrol.DISPLAY_NAMES[type], "texture": texture,
+		"enhanced": enhancement_active}

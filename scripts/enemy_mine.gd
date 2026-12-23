@@ -1,5 +1,7 @@
 extends RigidBody2D
 
+var attacker: Dictionary = {}
+
 const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerProjectileScript = preload("res://scripts/bullet.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -128,7 +130,7 @@ func _on_area_2d_body_entered(body: Node2D) -> void:
 		if !hitflag:
 			return
 		hitflag = false
-		Signalbus.emit_contact(Signalbus.mine_hit, global_position)
+		Signalbus.emit_contact(Signalbus.mine_hit, global_position, Vector2.ZERO, attacker)
 	elif body is PlayerProjectileScript:
 		intercept_projectile(body)
 

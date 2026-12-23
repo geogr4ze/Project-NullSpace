@@ -317,3 +317,42 @@ func projectile_range(mode: int) -> float:
 		Modecontrol.MODE2:
 			return 1400.0 * increase("laser_range", 0.12)
 	return 0.0
+
+
+## Rehydrate purchased levels and derived economy flags from a validated save before ship creation.
+func restore_levels(levels: Dictionary, money: float) -> void:
+	reset_run()
+	upgrade_levels = levels.duplicate(true)
+	shopmoney = money
+	bought_mode1 = upgrade_level("unlock_mode1") > 0
+	bought_mode2 = upgrade_level("unlock_mode2") > 0
+	bought_shield = upgrade_level("unlock_shield") > 0
+	bought_blades = upgrade_level("unlock_blades") > 0
+	money_multi = increase("reward", 0.1)
+	energy_multi = increase("energy", 0.25)
+	spread = 0.05 * reduction("accuracy", 0.15)
+
+## Validate and commit a batch in catalogue prerequisite order, returning false without mutation
+## for a missing prerequisite, invalid quantity or unaffordable total.
+func buy_batch(selection: Dictionary) -> bool:
+	if not shop_open or selection.is_empty():
+		return false
+	var total: int = 0
+	for id: String in selection:
+		if not UPGRADES.has(id) or not selection[id] is int or selection[id] <= 0:
+			return false
+		var requirement: String = UPGRADES[id].requires
+		if not owns(requirement) and int(selection.get(requirement, 0)) != 1:
+			return false
+		for offset: int in selection[id]:
+			var cost: int = tier_cost(id, upgrade_level(id) + offset)
+			if cost <= 0:
+				return false
+			total += cost
+	if shopmoney < total:
+		return false
+	for id: String in UPGRADES:
+		for offset: int in int(selection.get(id, 0)):
+			buy(id)
+	Signalbus.purchase_confirmed.emit()
+	return true

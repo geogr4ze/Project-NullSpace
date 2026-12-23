@@ -116,9 +116,16 @@ func _run() -> void:
 		"Locked or unknown IDs never spend credits")
 	shop._select("Equipment")
 	shop.upgrade_buttons["unlock_mode1"].pressed.emit()
+	_check(not Shopcontrol.bought_mode1 and Shopcontrol.shopmoney == balance,
+		"Pending purchase does not alter balance or build")
+	shop._remove_pending("unlock_mode1")
+	_check(shop.pending.is_empty(), "Pending tier can be removed")
+	shop.upgrade_buttons["unlock_mode1"].pressed.emit()
+	shop.purchase_button.pressed.emit()
 	_check(Shopcontrol.bought_mode1 and shop.tab_buttons.has("Shockwave")
 		and not shop.tab_buttons.has("Heavy Armament"), "Wave purchase reveals only Shockwave")
 	shop.upgrade_buttons["unlock_mode2"].pressed.emit()
+	shop.purchase_button.pressed.emit()
 	Modecontrol.set_mode(Modecontrol.MODE2)
 	status._process(0.3)
 	_check(is_zero_approx(status.shield_transition)
@@ -127,6 +134,7 @@ func _run() -> void:
 	var collapsed_y: float = status.counters[0].position.y
 	shop.upgrade_buttons["unlock_shield"].pressed.emit()
 	shop.upgrade_buttons["unlock_blades"].pressed.emit()
+	shop.purchase_button.pressed.emit()
 	_check(shop.tab_buttons.size() == 5 and player.shield_conf and player.shield == 25
 		and Shopcontrol.bought_blades, "All equipment is available after real purchases")
 	_check(not Shopcontrol.buy("unlock_blades"), "Equipment cannot be bought twice")
@@ -148,6 +156,7 @@ func _run() -> void:
 		and shop.upgrade_buttons.has("autofire"),
 		"Purchased shield and blades reveal their upgrade tracks")
 	shop.upgrade_buttons["hull"].pressed.emit()
+	shop.purchase_button.pressed.emit()
 	_check(player.health == 60 and player.max_health == 60
 		and Shopcontrol.upgrade_cost("hull") == 68, "Hull upgrade applies and escalates price")
 	for id: String in ["shield", "move_speed", "acceleration", "hull_regen", "weapon",

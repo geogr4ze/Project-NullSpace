@@ -33,6 +33,9 @@ var tab_buttons: Dictionary = {}
 var upgrade_buttons: Dictionary = {}
 var reset_buttons: Dictionary = {}
 var displayed_levels: Dictionary = {}
+var pending: Dictionary = {}
+var purchase_button: Button
+var pending_label: Label
 var transition: Tween
 var restoring_scroll: bool = false
 var restore_generation: int = 0
@@ -89,6 +92,15 @@ func _ready() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	content.add_child(scroll)
+	var footer: HBoxContainer = HBoxContainer.new()
+	content.add_child(footer)
+	pending_label = _label("", 22, GOLD)
+	pending_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(pending_label)
+	purchase_button = Button.new()
+	purchase_button.text = "Purchase"
+	purchase_button.pressed.connect(_confirm_purchase)
+	footer.add_child(purchase_button)
 	items = VBoxContainer.new()
 	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_theme_constant_override("separation", 8)
@@ -200,15 +212,18 @@ func _select(tab: String) -> void:
 	active_tab = tab
 	_refresh()
 
-## Attempt the requested purchase, retaining the active tab and scroll position.
+## Queue the next tier without changing the ship or deducting credits.
 func _purchase(id: String) -> void:
 	if closing:
 		return
-	Shopcontrol.buy(id)
+	if _can_queue(id):
+		pending[id] = int(pending.get(id, 0)) + 1
+		_rebuild_preserving_scroll()
 
 ## Refund the selected sandbox track; the balance signal rebuilds the affected rows.
 func _reset_upgrade(id: String) -> void:
 	if not closing:
+		pending.clear()
 		Shopcontrol.reset_upgrade(id)
 
 ## Update live cash/affordability without replacing controls during background income.
@@ -221,7 +236,8 @@ func _on_balance_changed() -> void:
 		return
 	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
 	for id: String in upgrade_buttons:
-		upgrade_buttons[id].disabled = not Shopcontrol.can_buy(id)
+		upgrade_buttons[id].disabled = not _can_queue(id)
+	_update_purchase_footer()
 
 ## Record actual user scrolling, ignoring intermediate container reflow during restoration.
 func _on_scroll_changed(_value: float) -> void:
@@ -253,6 +269,7 @@ func _refresh() -> void:
 	restore_generation += 1
 	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
 	displayed_levels = Shopcontrol.upgrade_levels.duplicate()
+	_update_purchase_footer()
 	_clear(tab_row)
 	_clear(items)
 	tab_buttons.clear()
@@ -313,6 +330,7 @@ func _add_item(id: String, item: Dictionary) -> void:
 	row.add_child(controls)
 	var level: int = Shopcontrol.upgrade_level(id)
 	var count: int = item["max"]
+	var queued: int = int(pending.get(id, 0))
 	var equipment: bool = id.begins_with("unlock_")
 	if equipment and Shopcontrol.owns(id):
 		level = count
@@ -321,24 +339,29 @@ func _add_item(id: String, item: Dictionary) -> void:
 	controls.add_child(tiers)
 	for index: int in count:
 		var segment: ColorRect = ColorRect.new()
-		segment.color = BLUE if index < level else Color("#343943")
+		segment.color = BLUE if index < level else (GOLD if index < level + queued else Color("#343943"))
 		segment.custom_minimum_size = Vector2(16, 16)
 		segment.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		segment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tiers.add_child(segment)
-	var progress: Label = _label("%d/%d" % [level, count], 20, TEXT)
+	var progress: Label = _label("%d/%d" % [level + queued, count], 20, TEXT)
 	progress.custom_minimum_size.x = 55.0
 	controls.add_child(progress)
 	var button: Button = Button.new()
 	button.custom_minimum_size.x = 120.0
 	button.focus_mode = Control.FOCUS_NONE
-	button.text = ("Owned" if equipment else "MAX") if level >= count else (
-		"$%d" % Shopcontrol.upgrade_cost(id)
+	button.text = ("Owned" if equipment else "MAX") if level + queued >= count else (
+		"+ $%d" % Shopcontrol.tier_cost(id, level + queued)
 	)
-	button.disabled = not Shopcontrol.can_buy(id)
+	button.disabled = not _can_queue(id)
 	button.pressed.connect(_purchase.bind(id))
 	controls.add_child(button)
 	upgrade_buttons[id] = button
+	if queued > 0:
+		var remove: Button = Button.new()
+		remove.text = "−"
+		remove.pressed.connect(_remove_pending.bind(id))
+		controls.add_child(remove)
 	if Wavecontrol.sandbox_mode:
 		var reset: Button = Button.new()
 		reset.text = "Reset"
@@ -363,6 +386,8 @@ func _on_button_pressed() -> void:
 		return
 	_save_navigation()
 	closing = true
+	pending.clear()
+	purchase_button.disabled = true
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	exit_button.disabled = true
 	for button: Button in upgrade_buttons.values():
@@ -388,3 +413,43 @@ func _on_game_over(_won: bool) -> void:
 	canvas.hide()
 	Shopcontrol.set_shop_open(false)
 	queue_free()
+
+	
+## Compute the exact aggregate tier cost without mutating owned upgrades.
+func _pending_cost() -> int:
+	var total: int = 0
+	for id: String in pending:
+		for offset: int in pending[id]:
+			total += Shopcontrol.tier_cost(id, Shopcontrol.upgrade_level(id) + offset)
+	return total
+
+## Return whether the next tier can be selected with the projected remaining balance.
+func _can_queue(id: String) -> bool:
+	var cost: int = Shopcontrol.tier_cost(id, Shopcontrol.upgrade_level(id) + int(pending.get(id, 0)))
+	return Shopcontrol.item_available(id) and cost > 0 and _pending_cost() + cost <= Shopcontrol.shopmoney
+
+## Remove a single unconfirmed tier and refresh without spending credits.
+func _remove_pending(id: String) -> void:
+	if closing or not pending.has(id):
+		return
+	pending[id] -= 1
+	if pending[id] <= 0:
+		pending.erase(id)
+	_rebuild_preserving_scroll()
+
+## Show total and projected remaining balance, enabling only a nonempty affordable purchase.
+func _update_purchase_footer() -> void:
+	var total: int = _pending_cost()
+	pending_label.text = "Total $%d   |   Remaining $%d" % [
+		total, int(Shopcontrol.shopmoney - total)]
+	purchase_button.disabled = pending.is_empty() or total > Shopcontrol.shopmoney or closing
+
+## Apply the validated selection once, then clear the preview; signal saves after all tiers apply.
+func _confirm_purchase() -> void:
+	if closing or pending.is_empty():
+		return
+	var selection: Dictionary = pending.duplicate()
+	pending.clear()
+	if not Shopcontrol.buy_batch(selection):
+		pending = selection
+	_rebuild_preserving_scroll()

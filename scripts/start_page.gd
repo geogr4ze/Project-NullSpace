@@ -5,26 +5,41 @@ const SANDBOX_SCENE: String = "res://scenes/combat_sandbox.tscn"
 const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
 var settings_menu: SettingsMenu
 var loading: bool = false
+var campaign_menu: CanvasLayer
+const CampaignMenu = preload("res://scripts/campaign_menu.gd")
 
 @onready var loading_bar: ProgressBar = $"Loading Bar"
 @onready var filler_text: Label = $%FillerText
 
-## Connect the existing Settings button and keep the unimplemented Saves button disabled.
+## Connect settings and the three-slot campaign selector.
 func _ready() -> void:
 	settings_menu = SettingsMenu.new()
 	settings_menu.name = "SettingsMenu"
 	add_child(settings_menu)
 	$Button2.pressed.connect(settings_menu.show_menu)
-	$Button3.disabled = true
+	$Button3.pressed.connect(_open_campaign_menu)
 
 
-## Start loading the ordinary campaign.
+## Open the campaign selector before loading the ordinary campaign.
 func _on_button_pressed() -> void:
+	_open_campaign_menu()
+
+## Open one modal campaign selector unless another screen is already active.
+func _open_campaign_menu() -> void:
+	if loading or settings_menu.open or is_instance_valid(campaign_menu):
+		return
+	campaign_menu = CampaignMenu.new()
+	add_child(campaign_menu)
+	campaign_menu.slot_selected.connect(_load_campaign)
+
+## Load the chosen campaign after the slot has been selected.
+func _load_campaign(_slot: int) -> void:
 	_load_scene(MAIN_SCENE)
 
 
 ## Start loading the isolated combat sandbox.
 func _on_sandbox_pressed() -> void:
+	Savecontrol.clear_session()
 	_load_scene(SANDBOX_SCENE)
 
 
@@ -36,6 +51,7 @@ func _load_scene(scene_path: String) -> void:
 	$Button.disabled = true
 	$SandboxButton.disabled = true
 	$Button2.disabled = true
+	$Button3.disabled = true
 	settings_menu.blocked = true
 	loading_bar.visible = true
 	loading_bar.value = 0.0
@@ -73,5 +89,6 @@ func _fail_loading(message: String) -> void:
 	$Button.disabled = false
 	$SandboxButton.disabled = false
 	$Button2.disabled = false
+	$Button3.disabled = false
 	settings_menu.blocked = false
 	loading = false

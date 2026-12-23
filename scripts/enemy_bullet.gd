@@ -1,5 +1,7 @@
 extends RigidBody2D
 
+var attacker: Dictionary = {}
+
 const PlayerShipScript = preload("res://scripts/player.gd")
 const ProjectileBounds = preload("res://scripts/combat/projectile_bounds.gd")
 const WavePixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
@@ -64,7 +66,7 @@ func _on_area_2d_body_entered(body: Node2D) -> void:
 	var heading: Vector2 = linear_velocity.normalized()
 	if heading.is_zero_approx():
 		heading = Vector2.UP.rotated(global_rotation)
-	Signalbus.emit_contact(Signalbus.enemy_bullet_hit, global_position, heading)
+	Signalbus.emit_contact(Signalbus.enemy_bullet_hit, global_position, heading, attacker)
 	if absorbed:
 		trail.emitting = false
 		trail.free_after_burst = true

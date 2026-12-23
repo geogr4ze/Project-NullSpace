@@ -209,6 +209,7 @@ func _test_balances_shop_and_fade(sandbox: Sandbox) -> void:
 		return
 	var capacity: int = sandbox.ship.max_health
 	shop._purchase("hull")
+	shop._confirm_purchase()
 	_check(Shopcontrol.shopmoney == 55.0 and Shopcontrol.upgrade_level("hull") == 1
 		and sandbox.ship.max_health == capacity + 10
 		and sandbox.hud.get_node("MoneyCount").text == "$55",
@@ -496,13 +497,18 @@ func _test_navigation() -> void:
 	_check(returned and Wavecontrol.can_start_wave(), "return action restores the main menu")
 	if not returned:
 		return
+	Savecontrol.directory = "user://sandbox_navigation_test_%d" % Time.get_ticks_usec()
 	tree.current_scene.get_node("Button").pressed.emit()
+	tree.current_scene.campaign_menu._select(1)
 	var campaign_started: bool = await _wait_for_scene("res://scenes/main.tscn")
 	_check(campaign_started, "ordinary campaign still loads through Start")
 	if campaign_started:
 		_check(Wavecontrol.wave == 1 and Wavecontrol.can_start_wave()
 			and tree.current_scene.get_node("UI/Buttons").visible,
 			"campaign starts with ordinary controls and fresh wave state")
+	Savecontrol.delete_slot(1)
+	DirAccess.remove_absolute(Savecontrol.directory)
+	Savecontrol.clear_session()
 
 
 ## Wait at most five seconds for the requested current scene to finish changing.

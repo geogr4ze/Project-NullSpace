@@ -41,13 +41,11 @@ var pending_enemy: int
 var pending_count: int
 
 
-## Return the display name of a registered enemy, using its ID as the default label.
+## Return the player-facing enemy class name while keeping internal spawn IDs unchanged.
 static func enemy_label(enemy_type: int) -> String:
-	var definition: Dictionary = Wavecontrol.enemies.get(enemy_type, {})
-	var id: String = definition.get("id", str(enemy_type))
-	if id == "railgun":
-		return "Railgunner"
-	return str(definition.get("label", id.capitalize()))
+	if enemy_type >= 0 and enemy_type < Wavecontrol.DISPLAY_NAMES.size():
+		return Wavecontrol.DISPLAY_NAMES[enemy_type]
+	return str(enemy_type)
 
 
 ## Build the sandbox controls above the existing HUD; only the panel captures normal clicks.

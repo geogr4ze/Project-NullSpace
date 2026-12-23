@@ -152,9 +152,12 @@ func new_enemy_totals() -> void:
 	max_alive = 0
 	wave_threat = 0
 	enemy_per_round.clear()
-	if wave < 1 or wave > campaign.size():
+	if wave < 1 or campaign.is_empty():
 		return
-	var definition: Dictionary = campaign[wave - 1]
+	if wave > campaign.size() and not Savecontrol.enabled():
+		return
+	var definition: Dictionary = (campaign[wave - 1] if wave <= campaign.size()
+		else endless_definition(wave))
 	if int(definition["wave"]) != wave:
 		push_error("Campaign definition does not match wave %d" % wave)
 		return
@@ -216,7 +219,7 @@ func can_start_wave() -> bool:
 		and not Shopcontrol.shop_open
 		and not spawn_in_progress
 		and wave >= 1
-		and wave <= max_wave
+		and (wave <= max_wave or Savecontrol.enabled())
 		and prepared_wave == wave
 		and total_enemy_count > 0
 	)
@@ -268,3 +271,27 @@ func test_spawn() -> void:
 		if generation != spawn_generation or finished:
 			return
 		Signalbus.new_enemy.emit(enemy_type, -1, -1)
+
+
+const DISPLAY_NAMES: Array[String] = [
+	"Sentinel", "Razor Wing", "Conduit", "Bastion", "S.P.E.A.R.", "O.R.B.", "R.U.I.N."
+]
+
+## Build a deterministic post-campaign roster; bound concurrent and total enemies for performance.
+## Hull scaling is applied separately to tracked endless enemies.
+func endless_definition(number: int) -> Dictionary:
+	var generator: RandomNumberGenerator = RandomNumberGenerator.new()
+	generator.seed = number
+	var stage: int = mini(number - max_wave, 100)
+	var counts: Dictionary = campaign[-1].counts.duplicate()
+	var additions: int = mini(100, stage * 4)
+	for index: int in additions:
+		var id: int = generator.randi_range(BASIC, HARVESTER)
+		counts[id] += 1
+	var total: int = 0
+	var threat: int = 0
+	for id: int in counts:
+		total += counts[id]
+		threat += counts[id] * int(enemies[id].threat)
+	return {"wave": number, "counts": counts, "total": total, "threat": threat,
+		"spawn_interval": 0.1, "max_alive": 40}

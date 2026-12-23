@@ -1,0 +1,162 @@
+extends Node
+
+const SLOT_COUNT: int = 3
+const VERSION: int = 1
+var directory: String = "user://campaigns"
+var active_slot: int = 0
+var record: Dictionary = {}
+var stats: Dictionary = {}
+var last_error: String = ""
+
+## Return the path for an individual slot; callers must validate the slot first.
+func slot_path(slot: int) -> String:
+	return "%s/slot_%d.save" % [directory, slot]
+
+## Return a fresh set of run counters (actual damage and recovered points).
+func new_stats() -> Dictionary:
+	return {"Damage dealt": 0, "Damage taken": 0, "Hull healed": 0,
+		"Shield recovered": 0, "Enemies defeated": 0, "Credits earned": 0.0,
+		"Energy collected": 0, "Combat seconds": 0.0}
+
+## Return true only for a selected, non-sandbox campaign.
+func enabled() -> bool:
+	return active_slot >= 1 and active_slot <= SLOT_COUNT and not Wavecontrol.sandbox_mode
+
+## Add a positive actual amount to a run statistic; sandbox and unsaved tests are isolated.
+func add_stat(key: String, amount: float) -> void:
+	if enabled() and stats.has(key) and amount > 0.0:
+		stats[key] += amount
+
+## Clear session references without deleting or changing any slot on disk.
+func clear_session() -> void:
+	active_slot = 0
+	record = {}
+	stats = new_stats()
+
+## Validate a snapshot's required types, bounds and known purchased upgrade IDs.
+func valid_snapshot(value: Variant) -> bool:
+	if not value is Dictionary:
+		return false
+	for key: String in ["wave", "health", "shield", "energy", "score", "mode"]:
+		if not value.get(key) is int or value[key] < 0:
+			return false
+	if value.wave < 1 or value.health <= 0 or value.mode > 2:
+		return false
+	if not (value.get("money") is float or value.get("money") is int):
+		return false
+	if not is_finite(float(value.money)) or value.money < 0:
+		return false
+	for key: String in ["hit_delay", "hull_wait", "shield_wait"]:
+		var amount: Variant = value.get(key, 0.0)
+		if not (amount is int or amount is float) or not is_finite(float(amount)) or amount < 0:
+			return false
+	if not value.get("levels") is Dictionary or not value.get("stats") is Dictionary:
+		return false
+	for id: Variant in value.levels:
+		if not Shopcontrol.UPGRADES.has(id) or not value.levels[id] is int:
+			return false
+		if value.levels[id] < 0 or value.levels[id] > Shopcontrol.UPGRADES[id].max:
+			return false
+		var requirement: String = Shopcontrol.UPGRADES[id].requires
+		if not requirement.is_empty() and value.levels.get(requirement, 0) == 0:
+			return false
+	for key: String in new_stats():
+		var amount: Variant = value.stats.get(key)
+		if not (amount is int or amount is float) or not is_finite(float(amount)) or amount < 0:
+			return false
+	return true
+
+## Read a versioned slot without deserializing objects; invalid or missing saves return empty.
+func read_slot(slot: int) -> Dictionary:
+	if slot < 1 or slot > SLOT_COUNT:
+		return {}
+	var file: FileAccess = FileAccess.open(slot_path(slot), FileAccess.READ)
+	if file == null:
+		return {}
+	var data: Variant = file.get_var(false)
+	if file.get_error() != OK or not data is Dictionary or data.get("version") != VERSION:
+		return {}
+	if not data.get("ended") is bool or not valid_snapshot(data.get("auto")):
+		return {}
+	if not valid_snapshot(data.get("checkpoint")):
+		return {}
+	return data
+
+## Persist an entire slot atomically through a sibling temporary file.
+## Never overwrite the previous slot if opening or writing the temporary file fails.
+func write_slot(slot: int, data: Dictionary) -> bool:
+	if slot < 1 or slot > SLOT_COUNT:
+		return false
+	last_error = ""
+	var error: Error = DirAccess.make_dir_recursive_absolute(directory)
+	if error != OK:
+		last_error = "Unable to create save directory."
+		return false
+	var path: String = slot_path(slot)
+	var temporary: String = path + ".tmp"
+	var file: FileAccess = FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		last_error = "Unable to write save file."
+		return false
+	data["updated"] = Time.get_datetime_string_from_system()
+	file.store_var(data, false)
+	file.flush()
+	error = file.get_error()
+	file.close()
+	if error == OK:
+		error = DirAccess.rename_absolute(temporary, path)
+	if error != OK:
+		last_error = "Unable to replace save file."
+		DirAccess.remove_absolute(temporary)
+		return false
+	return true
+
+## Select a new or existing campaign; refuse corrupt existing files or ended runs.
+func select_slot(slot: int) -> bool:
+	if slot < 1 or slot > SLOT_COUNT:
+		return false
+	var data: Dictionary = read_slot(slot)
+	if FileAccess.file_exists(slot_path(slot)) and (data.is_empty() or data.ended):
+		return false
+	active_slot = slot
+	record = data
+	stats = new_stats() if data.is_empty() else data.auto.stats.duplicate(true)
+	return true
+
+## Delete a selected slot explicitly; return success if already empty.
+func delete_slot(slot: int) -> bool:
+	if slot < 1 or slot > SLOT_COUNT:
+		return false
+	if not FileAccess.file_exists(slot_path(slot)):
+		return true
+	return DirAccess.remove_absolute(slot_path(slot)) == OK
+
+## Save a stable between-wave snapshot; initialize or advance the separate death checkpoint.
+func save_snapshot(snapshot: Dictionary, checkpoint: bool = false) -> bool:
+	if not enabled() or record.get("ended", false) or not valid_snapshot(snapshot):
+		return false
+	var next: Dictionary = record.duplicate(true)
+	next["version"] = VERSION
+	next["ended"] = false
+	next["auto"] = snapshot.duplicate(true)
+	if checkpoint or not next.has("checkpoint"):
+		next["checkpoint"] = snapshot.duplicate(true)
+	if not write_slot(active_slot, next):
+		return false
+	record = next
+	return true
+
+## Record death before displaying UI; campaign deaths replace autosave with the last checkpoint.
+## Endless deaths preserve the final result metadata and block all subsequent resume attempts.
+func record_death(wave: int, result: Dictionary) -> bool:
+	if not enabled() or record.is_empty():
+		return false
+	var next: Dictionary = record.duplicate(true)
+	next["ended"] = wave > Wavecontrol.max_wave
+	next["final_result"] = result.duplicate(true)
+	if not next.ended:
+		next["auto"] = next.checkpoint.duplicate(true)
+	if not write_slot(active_slot, next):
+		return false
+	record = next
+	return true
