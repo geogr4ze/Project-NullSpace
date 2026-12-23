@@ -1,11 +1,11 @@
 [gd_scene format=3 uid="uid://ymh374d61pbd"]
 
 [ext_resource type="Script" uid="uid://uoy2tj7b30uj" path="res://scripts/main.gd" id="1_61y8c"]
-[ext_resource type="Script" path="res://scripts/ai/enemy_squad_manager.gd" id="5_squad"]
-[ext_resource type="Script" path="res://scripts/ai/projectile_threat_manager.gd" id="6_threat"]
 [ext_resource type="PackedScene" uid="uid://btufqd8r4aj6d" path="res://scenes/player.tscn" id="1_216my"]
 [ext_resource type="PackedScene" uid="uid://bsfyfpt5smo58" path="res://scenes/ui.tscn" id="3_ogbuj"]
 [ext_resource type="Texture2D" uid="uid://4g24qsch3f7a" path="res://assets/background/Space attack background v2.png" id="3_uxqe4"]
+[ext_resource type="Script" uid="uid://bebggp05tfixm" path="res://scripts/ai/enemy_squad_manager.gd" id="5_squad"]
+[ext_resource type="Script" uid="uid://boulayasam285" path="res://scripts/ai/projectile_threat_manager.gd" id="6_threat"]
 
 [sub_resource type="Curve2D" id="Curve2D_131mk"]
 _data = {
@@ -28,12 +28,12 @@ polygon = PackedVector2Array(0, 0, 0, 900, 1700, 900, 1700, 0, 0, 0, 0, -16, 171
 [node name="UI" parent="." unique_id=2081308492 instance=ExtResource("3_ogbuj")]
 
 [node name="TextureRect" type="TextureRect" parent="." unique_id=1196957029]
-mouse_filter = 2
 offset_left = -16.0
 offset_top = -16.0
 offset_right = 17334.0
 offset_bottom = 9424.0
 scale = Vector2(0.1, 0.1)
+mouse_filter = 2
 texture = ExtResource("3_uxqe4")
 
 [node name="EnemySpawn" type="Path2D" parent="." unique_id=1069572321]
@@ -41,7 +41,8 @@ curve = SubResource("Curve2D_131mk")
 
 [node name="EnemySpawnLocation" type="PathFollow2D" parent="EnemySpawn" unique_id=2120266173]
 unique_name_in_owner = true
-position = Vector2(1775, -0.16207886)
+position = Vector2(1775, 0)
+rotation = 1.5707964
 
 [node name="PlayerStartPos" type="Marker2D" parent="." unique_id=69128695]
 position = Vector2(150, 450)
@@ -49,9 +50,8 @@ position = Vector2(150, 450)
 [node name="Player" parent="." unique_id=338816673 instance=ExtResource("1_216my")]
 position = Vector2(-125, 84)
 
-
-[node name="EnemySquadManager" type="Node" parent="."]
+[node name="EnemySquadManager" type="Node" parent="." unique_id=254899506]
 script = ExtResource("5_squad")
 
-[node name="ProjectileThreatManager" type="Node" parent="."]
+[node name="ProjectileThreatManager" type="Node" parent="." unique_id=1796658411]
 script = ExtResource("6_threat")
