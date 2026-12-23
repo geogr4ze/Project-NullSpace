@@ -56,3 +56,18 @@ size/hover/input, shop opening, deduplicated shop-row updates, hidden heat layou
 and actual round-start retraction.
 Manually verify full-size visual readability, style, heat expansion/retraction,
 proximity fade, pause/shop buttons and HUD at different window sizes.
+
+## Loading screen
+
+The main menu uses the shared hologram reveal and centered, responsive HUD-style
+loading gauge, with a three-pixel frame, bold outlined percentage and smooth
+visual progress driven by the threaded resource loader. No ship-proximity fade
+applies. Campaign loading identifies the validated slot and wave, then reports
+resource loading and readiness; sandbox omits those details. Text types in
+sequence with one blinking underscore cursor. A runtime-only shuffled deck of 21
+unattributed quotes avoids repeats until each quote has appeared, including
+across campaign and sandbox transitions. After resources are ready, the completed
+text remains visible for half a second before the screen retracts.
+
+Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/loading_screen_test.gd`
+for quote rotation, cursor, actual progress gating and responsive centering.

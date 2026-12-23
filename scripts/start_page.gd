@@ -17,8 +17,8 @@ const UITheme = preload("res://scripts/visuals/ui_theme.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const CampaignMenu = preload("res://scripts/campaign_menu.gd")
 
-@onready var loading_bar: ProgressBar = $"Loading Bar"
-@onready var filler_text: Label = $%FillerText
+const LoadingScreen = preload("res://scripts/visuals/loading_screen.gd")
+var loading_screen: LoadingScreen
 
 ## Connect settings and the three-slot campaign selector.
 func _ready() -> void:
@@ -26,6 +26,9 @@ func _ready() -> void:
 	settings_menu = SettingsMenu.new()
 	settings_menu.name = "SettingsMenu"
 	add_child(settings_menu)
+	loading_screen = LoadingScreen.new()
+	loading_screen.name = "LoadingScreen"
+	add_child(loading_screen)
 	get_viewport().size_changed.connect(_layout_home)
 	_layout_home()
 	$Button3.pressed.connect(_open_campaign_menu)
@@ -61,13 +64,14 @@ func _load_campaign(_slot: int) -> void:
 
 ## Start loading the isolated combat sandbox.
 func _on_sandbox_pressed() -> void:
-	if startup_running:
+	if startup_running or loading or settings_menu.open or is_instance_valid(campaign_menu):
 		return
 	Savecontrol.clear_session()
 	_load_scene(SANDBOX_SCENE)
 
 
-## Load the selected gameplay scene once, disabling both navigation buttons during loading.
+## Load the selected gameplay scene asynchronously while presenting the centered hologram.
+## Reset the run only after resources and presentation are ready.
 func _load_scene(scene_path: String) -> void:
 	if startup_running or loading or settings_menu.open:
 		return
@@ -75,9 +79,11 @@ func _load_scene(scene_path: String) -> void:
 	_set_navigation_visible(false)
 	settings_menu.blocked = true
 	settings_menu._layout_gear()
-	loading_bar.visible = true
-	loading_bar.value = 0.0
-	filler_text.text = "Preparing ship..."
+	var is_campaign: bool = scene_path == MAIN_SCENE
+	var is_new: bool = Savecontrol.record.is_empty()
+	var wave: int = 1 if is_new else int(Savecontrol.record.auto.wave)
+	loading_screen.begin(is_campaign, Savecontrol.active_slot, wave, is_new,
+		Settingscontrol.loading_quotes.next_quote())
 
 	var request_error: int = ResourceLoader.load_threaded_request(scene_path)
 	if request_error != OK:
@@ -88,14 +94,17 @@ func _load_scene(scene_path: String) -> void:
 	var load_status: int = ResourceLoader.load_threaded_get_status(scene_path, progress)
 	while load_status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		if !progress.is_empty():
-			loading_bar.value = clampf(float(progress[0]) * loading_bar.max_value, 0.0, loading_bar.max_value)
+			loading_screen.set_progress(float(progress[0]))
 		await get_tree().process_frame
 		load_status = ResourceLoader.load_threaded_get_status(scene_path, progress)
 
 	if load_status == ResourceLoader.THREAD_LOAD_LOADED:
 		var scene: PackedScene = ResourceLoader.load_threaded_get(scene_path) as PackedScene
 		if scene != null:
-			loading_bar.value = loading_bar.max_value
+			loading_screen.mark_ready()
+			while not loading_screen.ready_to_enter():
+				await get_tree().process_frame
+			await loading_screen.retract()
 			Wavecontrol.reset_run()
 			Modecontrol.reset_run()
 			Shopcontrol.reset_run()
@@ -107,8 +116,7 @@ func _load_scene(scene_path: String) -> void:
 ## Report a loading error and restore the button and loading state for retry.
 func _fail_loading(message: String) -> void:
 	push_error(message)
-	filler_text.text = "Loading failed"
-	loading_bar.hide()
+	loading_screen.dismiss()
 	$Button.disabled = false
 	$SandboxButton.disabled = false
 	$Button3.disabled = false
@@ -122,10 +130,6 @@ func _fail_loading(message: String) -> void:
 func _layout_home() -> void:
 	var size: Vector2 = get_viewport_rect().size
 	var fit: float = minf(1.0, minf(size.x / 900.0, size.y / 600.0))
-	loading_bar.size = Vector2(minf(size.x * 0.8, 1000.0), 42.0)
-	loading_bar.position = (size - loading_bar.size) * 0.5
-	filler_text.size.x = loading_bar.size.x
-	filler_text.position.y = -filler_text.size.y - UITheme.SPACING
 	for index: int in navigation_buttons.size():
 		var button: Button = navigation_buttons[index]
 		var border: int = PixelAlignment.border_width(

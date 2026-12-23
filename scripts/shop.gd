@@ -13,7 +13,8 @@ const TEXT = UITheme.TEXT
 const GOLD := Color("#e2bc67")
 const MUTED = UITheme.MUTED
 const MIN_PANEL_SIZE := Vector2(860.0, 490.0)
-const COMPACT_WIDTH: float = 1100.0
+const MAX_PANEL_WIDTH: float = 1200.0
+const COMPACT_WIDTH: float = 1000.0
 
 var minimum_border: int = UITheme.BORDER
 var closing: bool = false
@@ -78,24 +79,25 @@ func _ready() -> void:
 	reveal_line.color = BLUE
 	reveal_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout_frame.add_child(reveal_line)
-	panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
+	panel.add_theme_stylebox_override("panel", _style(INK, BLUE, UITheme.BORDER, 12))
 	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 12)
+	content.add_theme_constant_override("separation", 8)
 	panel.add_child(content)
 	var header: HBoxContainer = HBoxContainer.new()
-	header.add_theme_constant_override("separation", 12)
+	header.add_theme_constant_override("separation", 8)
 	content.add_child(header)
 	var title: Label = _label("UPGRADE BAY", 34, TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var balance_box: VBoxContainer = VBoxContainer.new()
 	balance_box.custom_minimum_size.x = 160.0
+	balance_box.add_theme_constant_override("separation", 0)
 	header.add_child(balance_box)
 	balance_label = _label("", 28, GOLD)
 	balance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	balance_box.add_child(balance_label)
 	spent_label = _label("", 18, Color("#f09494"))
-	spent_label.custom_minimum_size.y = 22.0
+	spent_label.custom_minimum_size.y = 20.0
 	spent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	balance_box.add_child(spent_label)
 	_set_displayed_balance(Shopcontrol.shopmoney)
@@ -105,8 +107,8 @@ func _ready() -> void:
 	exit_button.pressed.connect(_on_button_pressed)
 	header.add_child(exit_button)
 	tab_row = GridContainer.new()
-	tab_row.add_theme_constant_override("h_separation", 8)
-	tab_row.add_theme_constant_override("v_separation", 8)
+	tab_row.add_theme_constant_override("h_separation", 6)
+	tab_row.add_theme_constant_override("v_separation", 6)
 	content.add_child(tab_row)
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -124,10 +126,10 @@ func _ready() -> void:
 	footer.add_child(purchase_button)
 	items = VBoxContainer.new()
 	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	items.add_theme_constant_override("separation", 8)
+	items.add_theme_constant_override("separation", 6)
 	var gutter: MarginContainer = MarginContainer.new()
 	gutter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gutter.add_theme_constant_override("margin_right", 10)
+	gutter.add_theme_constant_override("margin_right", 6)
 	scroll.add_child(gutter)
 	gutter.add_child(items)
 	Signalbus.shop_money_changed.connect(_on_balance_changed)
@@ -147,7 +149,7 @@ func _style(fill: Color, outline: Color, border: int, margin: int = 8) -> StyleB
 
 ## Build shared theme colors and font at the current responsive scale.
 func _shop_theme() -> Theme:
-	return UITheme.build(22, minimum_border, 8, 20)
+	return UITheme.build(22, minimum_border, 8, 12)
 
 ## Create a themed label with a requested font size and color.
 func _label(value: String, font_size: int, tint: Color) -> Label:
@@ -160,20 +162,22 @@ func _label(value: String, font_size: int, tint: Color) -> Label:
 ## Fit a stable logical panel inside the available viewport, scaling only when necessary.
 ## Preserve scroll and selected category when crossing the compact layout breakpoint.
 func _layout_panel() -> void:
-	var margin_x: float = clampf(overlay.size.x * 0.06, 8.0, 100.0)
-	var margin_y: float = clampf(overlay.size.y * 0.08, 8.0, 75.0)
+	var margin_x: float = clampf(overlay.size.x * 0.04, 8.0, 40.0)
+	var margin_y: float = clampf(overlay.size.y * 0.04, 8.0, 32.0)
 	var available: Vector2 = (overlay.size - Vector2(margin_x, margin_y) * 2.0).max(Vector2.ONE)
 	var fit: float = minf(1.0, minf(available.x / MIN_PANEL_SIZE.x,
 		available.y / MIN_PANEL_SIZE.y))
+	available.x = minf(available.x, MAX_PANEL_WIDTH * fit)
 	var viewport_transform: Transform2D = get_viewport().get_final_transform()
 	var bounds: Rect2 = PixelAlignment.snap_rect(
-		Rect2(Vector2(margin_x, margin_y), available), viewport_transform)
+		Rect2((overlay.size - available) * 0.5, available), viewport_transform)
 	layout_frame.position = bounds.position
 	layout_frame.size = bounds.size / fit
 	layout_frame.scale = Vector2.ONE * fit
 	panel.size = layout_frame.size
 	_set_reveal(reveal_fraction)
-	var next_compact: bool = layout_frame.size.x < COMPACT_WIDTH
+	var compact_threshold: float = COMPACT_WIDTH + (60.0 if Wavecontrol.sandbox_mode else 0.0)
+	var next_compact: bool = layout_frame.size.x < compact_threshold
 	var border: int = PixelAlignment.border_width(viewport_transform.scaled(Vector2.ONE * fit))
 	var border_changed: bool = border != minimum_border
 	if next_compact == compact_rows and not border_changed:
@@ -183,7 +187,7 @@ func _layout_panel() -> void:
 		minimum_border = border
 		_set_reveal(reveal_fraction)
 		panel.theme = _shop_theme()
-		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 2, 20))
+		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, UITheme.BORDER, 12))
 	if not upgrade_buttons.is_empty() and not closing:
 		_rebuild_preserving_scroll()
 
@@ -314,33 +318,35 @@ func _refresh() -> void:
 			continue
 		if group != item["group"]:
 			group = item["group"]
-			items.add_child(_label(group, 24, BLUE))
+			items.add_child(_label(group, 22, BLUE))
 		_add_item(id, item)
 	_restore_scroll(restore_generation, Shopcontrol.shop_scroll_position(active_tab))
 
 ## Create an upgrade row with actual level, next increment, price, and purchase availability.
 func _add_item(id: String, item: Dictionary) -> void:
 	var card: PanelContainer = PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _style(PANEL, Color("#434b57"), 1, 10))
+	card.add_theme_stylebox_override("panel", _style(PANEL, Color("#434b57"), UITheme.BORDER, 7))
 	items.add_child(card)
 	var row: BoxContainer
 	if compact_rows:
 		row = VBoxContainer.new()
 	else:
 		row = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 8)
 	card.add_child(row)
 	var details: VBoxContainer = VBoxContainer.new()
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation", 2)
 	row.add_child(details)
-	var title: Label = _label(item["label"], 24, TEXT)
+	var title: Label = _label(item["label"], 22, TEXT)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	details.add_child(title)
-	var description: Label = _label(item["effect"], 19, MUTED)
+	var description: Label = _label(item["effect"], 18, MUTED)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	details.add_child(description)
 	var controls: HBoxContainer = HBoxContainer.new()
-	controls.add_theme_constant_override("separation", 12)
+	controls.add_theme_constant_override("separation", 6)
+	controls.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	controls.size_flags_horizontal = Control.SIZE_SHRINK_END
 	row.add_child(controls)
 	var level: int = Shopcontrol.upgrade_level(id)
@@ -350,7 +356,8 @@ func _add_item(id: String, item: Dictionary) -> void:
 	if equipment and Shopcontrol.owns(id):
 		level = count
 	var tiers: HBoxContainer = HBoxContainer.new()
-	tiers.custom_minimum_size = Vector2(124.0, 0.0)
+	tiers.custom_minimum_size = Vector2(100.0, 0.0)
+	tiers.add_theme_constant_override("separation", 4)
 	controls.add_child(tiers)
 	for index: int in count:
 		var segment: UpgradeTier = UpgradeTier.new()
@@ -362,12 +369,13 @@ func _add_item(id: String, item: Dictionary) -> void:
 		tiers.add_child(segment)
 	segment_rows[id] = tiers.get_children()
 	var progress: Label = _label("%d/%d" % [level + queued, count], 20, TEXT)
-	progress.custom_minimum_size.x = 55.0
+	progress.custom_minimum_size.x = 44.0
+	progress.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	controls.add_child(progress)
 	progress_labels[id] = progress
 	# A permanent slot keeps the addition button fixed when subtraction appears.
 	var remove_slot: Control = Control.new()
-	remove_slot.custom_minimum_size = Vector2(52.0, 44.0)
+	remove_slot.custom_minimum_size = Vector2(44.0, 44.0)
 	remove_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	remove_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	controls.add_child(remove_slot)
@@ -377,7 +385,7 @@ func _add_item(id: String, item: Dictionary) -> void:
 	remove.size = remove_slot.custom_minimum_size
 	remove.disabled = queued <= 0
 	remove.modulate.a = 1.0 if queued > 0 else 0.0
-	remove.position.x = 0.0 if queued > 0 else 10.0
+	remove.position.x = 0.0 if queued > 0 else 6.0
 	remove.pressed.connect(_remove_pending.bind(id))
 	remove_slot.add_child(remove)
 	remove_buttons[id] = remove
@@ -527,7 +535,7 @@ func _update_pending_rows(changed: String) -> void:
 		var tween: Tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD)
 		row_tweens[id] = tween
 		tween.tween_property(remove, "modulate:a", 1.0 if queued > 0 else 0.0, 0.16)
-		tween.tween_property(remove, "position:x", 0.0 if queued > 0 else 10.0, 0.16)
+		tween.tween_property(remove, "position:x", 0.0 if queued > 0 else 6.0, 0.16)
 		for index: int in cap:
 			var tier: UpgradeTier = segment_rows[id][index]
 			tier.set_target(index < level, index < level + queued)

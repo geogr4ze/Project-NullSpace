@@ -31,6 +31,8 @@ var config_path: String = SETTINGS_PATH
 var persist: bool = true
 # Transient presentation flag; not a preference and never written to disk.
 var home_reentry: bool = false
+# Runtime-only quote deck shared by successive loading screens.
+var loading_quotes = preload("res://scripts/visuals/loading_quotes.gd").new()
 
 ## Capture authored input bindings, initialize audio buses, then load only preferences.
 ## Headless runs do not read or write the player's real configuration.

@@ -361,6 +361,8 @@ func _check_shop_layout(shop: Shop) -> void:
 			await get_tree().process_frame
 			await get_tree().process_frame
 			var context: String = "%s at %s" % [tab, viewport_size]
+			_check(shop.layout_frame.size.x <= shop.MAX_PANEL_WIDTH + 1.0,
+				"Shop caps its logical width to avoid empty horizontal space")
 			var panel_bounds: Rect2 = _bounds(shop.panel)
 			var header_bounds: Rect2 = _bounds(shop.exit_button.get_parent())
 			var tabs_bounds: Rect2 = _bounds(shop.tab_row)
@@ -381,6 +383,8 @@ func _check_shop_layout(shop: Shop) -> void:
 					and _bounds(details).end.x <= right_edge + 0.5
 					and not _bounds(controls).grow(-0.5).intersects(_bounds(details)),
 					"Purchase controls and description do not overlap: " + context)
+				_check(details.get_theme_constant("separation") <= 4,
+					"Upgrade title and description use compact spacing")
 				var title: Control = details.get_child(0)
 				var effect: Control = details.get_child(1)
 				_check(_bounds(title).end.y <= _bounds(effect).position.y + 0.5,

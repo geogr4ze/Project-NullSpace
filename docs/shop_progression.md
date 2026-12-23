@@ -75,3 +75,11 @@ tab/scroll state, live wave/input locks, fixed
 projectile sizes, representative live stat changes, and economy constraints. Existing
 combat tests equip their fixture's required equipment before exercising upgraded combat systems.
 Manually check presentation, opening/closing, scroll/navigation, and balance with a normal playthrough.
+
+## Compact Upgrade Bay layout
+
+The centered panel caps its logical width at 1200 pixels and uses smaller
+outer margins, section gaps, tier spacing and row padding while preserving
+the shared border/text clearance, stable addition/subtraction slots, full
+descriptions, category scroll restoration and sandbox reset controls. Narrow
+windows switch to stacked upgrade rows; large windows retain horizontal rows.
