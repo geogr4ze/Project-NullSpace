@@ -16,7 +16,10 @@ func _ready() -> void:
 	settings_menu = SettingsMenu.new()
 	settings_menu.name = "SettingsMenu"
 	add_child(settings_menu)
+	$Button2.hide()
 	$Button2.pressed.connect(settings_menu.show_menu)
+	get_viewport().size_changed.connect(_layout_home)
+	_layout_home()
 	$Button3.pressed.connect(_open_campaign_menu)
 
 
@@ -31,6 +34,8 @@ func _open_campaign_menu() -> void:
 	campaign_menu = CampaignMenu.new()
 	add_child(campaign_menu)
 	campaign_menu.slot_selected.connect(_load_campaign)
+	campaign_menu.dismissed.connect(_show_home_navigation)
+	_set_navigation_visible(false)
 
 ## Load the chosen campaign after the slot has been selected.
 func _load_campaign(_slot: int) -> void:
@@ -53,6 +58,7 @@ func _load_scene(scene_path: String) -> void:
 	$Button2.disabled = true
 	$Button3.disabled = true
 	settings_menu.blocked = true
+	settings_menu._layout_gear()
 	loading_bar.visible = true
 	loading_bar.value = 0.0
 	filler_text.text = "Preparing ship..."
@@ -92,3 +98,38 @@ func _fail_loading(message: String) -> void:
 	$Button3.disabled = false
 	settings_menu.blocked = false
 	loading = false
+	_show_home_navigation()
+	settings_menu._layout_gear()
+
+	
+## Fit the authored background to the viewport and keep navigation above it at every size.
+func _layout_home() -> void:
+	var size: Vector2 = get_viewport_rect().size
+	var background: TextureRect = $TextureRect
+	background.position = Vector2.ZERO
+	background.scale = Vector2.ONE
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	background.size = size
+	background.z_index = -10
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fit: float = minf(1.0, minf(size.x / 900.0, size.y / 600.0))
+	var buttons: Array[Button] = [$Button, $SandboxButton, $Button3]
+	for index: int in buttons.size():
+		var button: Button = buttons[index]
+		button.theme = CampaignMenu.menu_theme()
+		button.size = Vector2(300, 60) * fit
+		button.position = Vector2((size.x - button.size.x) * 0.5,
+			size.y * 0.53 + index * 78.0 * fit)
+		button.z_index = 1
+
+## Fade the menu buttons as the save page opens or closes, without changing the background.
+func _set_navigation_visible(shown: bool) -> void:
+	for button: Button in [$Button, $SandboxButton, $Button3]:
+		button.disabled = not shown
+		var tween: Tween = button.create_tween()
+		tween.tween_property(button, "modulate:a", 1.0 if shown else 0.0, 0.18)
+
+## Restore the home navigation after dismissing the save page or a failed load.
+func _show_home_navigation() -> void:
+	_set_navigation_visible(true)

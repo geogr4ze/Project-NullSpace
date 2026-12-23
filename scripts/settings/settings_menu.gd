@@ -21,6 +21,7 @@ var blocked: bool = false
 var open: bool = false
 var closing: bool = false
 var confirming: bool = false
+var confirm_reset: bool = false
 var previous_pause: bool = false
 var active_tab: String = "Audio"
 var capture_action: String = ""
@@ -41,7 +42,7 @@ var footer: HBoxContainer
 var notice: Label
 var transition: Tween
 var fraction: float = 0.0
-var border_width: int = 2
+var border_width: int = 4
 var tab_buttons: Dictionary = {}
 var setting_controls: Dictionary = {}
 
@@ -49,23 +50,26 @@ var setting_controls: Dictionary = {}
 ## Attach the shared settings surface in a home or gameplay screen.
 ## Its input and animation remain active while the arena's scene tree is paused.
 func _ready() -> void:
-	layer = 30
+	layer = 30 if in_game else 40
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	root = Control.new()
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme()
+	launch_button = _button("", show_menu)
+	launch_button.tooltip_text = "Settings (Esc)"
+	launch_button.draw.connect(_draw_gear)
+	root.add_child(launch_button)
+	launch_button.hide()
+	launch_button.disabled = true
+	launch_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if in_game:
-		launch_button = _button("", show_menu)
-		launch_button.tooltip_text = "Settings (Esc)"
-		launch_button.draw.connect(_draw_gear)
-		root.add_child(launch_button)
-		launch_button.hide()
-		launch_button.disabled = true
-		launch_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		Signalbus.shop_open_changed.connect(_on_shop_changed)
 		Signalbus.game_over.connect(_on_game_over)
+	else:
+		gear_fraction = 1.0
+		gear_requested = true
 	_build_menu()
 	root.resized.connect(_layout)
 	Settingscontrol.changed.connect(_settings_changed)
@@ -218,8 +222,7 @@ func _layout() -> void:
 		root.theme = _theme()
 		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 18))
 	_set_reveal(fraction)
-	if in_game:
-		_layout_gear()
+	_layout_gear()
 
 
 ## Draw the cached pixel gear centered on the native HUD button.
@@ -302,6 +305,8 @@ func show_menu() -> void:
 	previous_pause = get_tree().paused
 	if in_game:
 		get_tree().paused = true
+	_layout_gear()
+	if in_game:
 		_reset_gear()
 	modal.show()
 	_populate()
@@ -331,6 +336,8 @@ func close_menu() -> void:
 		if not blocked:
 			get_tree().paused = previous_pause
 		_reset_gear()
+	else:
+		_layout_gear()
 
 
 ## Consume Escape while the modal is open, or open it when the shop does not own Escape.
@@ -420,12 +427,22 @@ func _populate() -> void:
 		tab_buttons[tab].set_pressed_no_signal(tab == active_tab)
 		tab_buttons[tab].disabled = confirming
 	if confirming:
-		var warning: Label = _label("End this run and return to the main menu?", 28)
+		var warning: Label = _label("Reset settings?" if confirm_reset else (
+			"Return to the main menu?"), 28)
 		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		rows.add_child(warning)
-		rows.add_child(_label("All progress in this run will be lost."))
-		footer.add_child(_button("Cancel", _cancel_home))
-		footer.add_child(_button("Return to main menu", _confirm_home))
+		var message: Label = _label("Your campaign saves will not be affected." if confirm_reset
+			else _home_warning())
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rows.add_child(message)
+		var cancel: Button = _button("Cancel", _cancel_home)
+		cancel.focus_mode = Control.FOCUS_ALL
+		footer.add_child(cancel)
+		cancel.grab_focus()
+		var confirm: Button = _button("Reset settings" if confirm_reset else "Return to main menu",
+			_confirm_reset if confirm_reset else _confirm_home)
+		confirm.add_theme_color_override("font_color", Color("#f09494"))
+		footer.add_child(confirm)
 		return
 	match active_tab:
 		"Audio":
@@ -458,7 +475,7 @@ func _populate() -> void:
 				row.add_child(button)
 				setting_controls[action] = button
 			notice.text = "Select a binding, then press a key or mouse button. Escape cancels."
-	var reset: Button = _button("Reset settings", Settingscontrol.reset_defaults)
+	var reset: Button = _button("Reset settings", _ask_reset)
 	footer.add_child(reset)
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -562,6 +579,7 @@ func _begin_capture(action: String) -> void:
 
 ## Present a destructive-action confirmation within the same paused modal.
 func _ask_home() -> void:
+	confirm_reset = false
 	confirming = true
 	_populate()
 
@@ -569,6 +587,7 @@ func _ask_home() -> void:
 ## Cancel leaving the run, keeping the settings modal and game pause intact.
 func _cancel_home() -> void:
 	confirming = false
+	confirm_reset = false
 	_populate()
 
 
@@ -590,3 +609,29 @@ func _go_home() -> void:
 		confirming = false
 		_populate()
 		notice.text = "Unable to return to main menu."
+
+	
+## State-specific notice describing the persisted checkpoint rather than claiming all progress is lost.
+func _home_warning() -> String:
+	if Wavecontrol.sandbox_mode:
+		return "Your current sandbox session will be reset."
+	if Wavecontrol.wave_active:
+		return "Progress from this wave will be lost. Resume from your last autosave."
+	if Savecontrol.enabled():
+		return "Your saved campaign progress will be retained."
+	return "This unsaved run will end."
+
+## Open the reset confirmation without mutating preferences.
+func _ask_reset() -> void:
+	confirm_reset = true
+	confirming = true
+	_populate()
+
+## Restore default preferences only after explicit confirmation; never touch campaign slots.
+func _confirm_reset() -> void:
+	if not confirming or not confirm_reset:
+		return
+	confirm_reset = false
+	confirming = false
+	Settingscontrol.reset_defaults()
+	_populate()

@@ -445,6 +445,8 @@ func _can_afford_secondary(cost: int) -> bool:
 ## Requires sufficient energy and a nonnegative cost; only call on committed activations.
 func _spend_secondary_energy(cost: int) -> void:
 	energy -= cost
+	Savecontrol.add_stat("Energy consumed", cost)
+	Savecontrol.add_stat(Savecontrol.ALTERNATE_STATS[Modecontrol.mode], 1)
 	Signalbus.secondary_energy_spent.emit()
 
 
@@ -1262,6 +1264,8 @@ func fire() -> bool:
 		Signalbus.energy_low.emit()
 		return false
 	energy -= shot_cost
+	Savecontrol.add_stat("Energy consumed", shot_cost)
+	Savecontrol.add_stat(Savecontrol.PRIMARY_STATS[Modecontrol.mode], 1)
 	var cooldown: float = delay
 	if Modecontrol.mode == Modecontrol.DEFAULT:
 		cooldown /= Shopcontrol.increase("fire_rate", 0.1)

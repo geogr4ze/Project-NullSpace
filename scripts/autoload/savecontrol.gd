@@ -7,6 +7,10 @@ var active_slot: int = 0
 var record: Dictionary = {}
 var stats: Dictionary = {}
 var last_error: String = ""
+var streak: int = 0
+var streak_remaining: float = 0.0
+const PRIMARY_STATS: Array[String] = ["Default shots", "Shockwave shots", "Laser shots"]
+const ALTERNATE_STATS: Array[String] = ["Dashes used", "Stun pulses used", "Gravity wells used"]
 
 ## Return the path for an individual slot; callers must validate the slot first.
 func slot_path(slot: int) -> String:
@@ -16,7 +20,12 @@ func slot_path(slot: int) -> String:
 func new_stats() -> Dictionary:
 	return {"Damage dealt": 0, "Damage taken": 0, "Hull healed": 0,
 		"Shield recovered": 0, "Enemies defeated": 0, "Credits earned": 0.0,
-		"Energy collected": 0, "Combat seconds": 0.0}
+		"Energy collected": 0, "Combat seconds": 0.0, "Credits spent": 0.0,
+		"Energy consumed": 0, "Default shots": 0, "Shockwave shots": 0, "Laser shots": 0,
+		"Dashes used": 0, "Stun pulses used": 0, "Gravity wells used": 0,
+		"Dash kills": 0, "Stunned kills": 0, "Gravity well kills": 0, "Enhanced kills": 0,
+		"Kill bonus score": 0, "Wave bonus score": 0, "Flawless waves": 0,
+		"Best kill streak": 0}
 
 ## Return true only for a selected, non-sandbox campaign.
 func enabled() -> bool:
@@ -32,6 +41,7 @@ func clear_session() -> void:
 	active_slot = 0
 	record = {}
 	stats = new_stats()
+	reset_streak()
 
 ## Validate a snapshot's required types, bounds and known purchased upgrade IDs.
 func valid_snapshot(value: Variant) -> bool:
@@ -60,8 +70,12 @@ func valid_snapshot(value: Variant) -> bool:
 		var requirement: String = Shopcontrol.UPGRADES[id].requires
 		if not requirement.is_empty() and value.levels.get(requirement, 0) == 0:
 			return false
+	for key: String in ["Damage dealt", "Damage taken", "Hull healed", "Shield recovered",
+		"Enemies defeated", "Credits earned", "Energy collected", "Combat seconds"]:
+		if not value.stats.has(key):
+			return false
 	for key: String in new_stats():
-		var amount: Variant = value.stats.get(key)
+		var amount: Variant = value.stats.get(key, 0)
 		if not (amount is int or amount is float) or not is_finite(float(amount)) or amount < 0:
 			return false
 	return true
@@ -80,6 +94,8 @@ func read_slot(slot: int) -> Dictionary:
 		return {}
 	if not valid_snapshot(data.get("checkpoint")):
 		return {}
+	data.auto.stats = normalized_stats(data.auto.stats)
+	data.checkpoint.stats = normalized_stats(data.checkpoint.stats)
 	return data
 
 ## Persist an entire slot atomically through a sibling temporary file.
@@ -120,7 +136,8 @@ func select_slot(slot: int) -> bool:
 		return false
 	active_slot = slot
 	record = data
-	stats = new_stats() if data.is_empty() else data.auto.stats.duplicate(true)
+	stats = new_stats() if data.is_empty() else normalized_stats(data.auto.stats)
+	reset_streak()
 	return true
 
 ## Delete a selected slot explicitly; return success if already empty.
@@ -160,3 +177,58 @@ func record_death(wave: int, result: Dictionary) -> bool:
 		return false
 	record = next
 	return true
+
+	
+## Upgrade version-one statistics in memory without invalidating existing save slots.
+func normalized_stats(previous: Dictionary) -> Dictionary:
+	var result: Dictionary = new_stats()
+	for key: String in result:
+		if previous.has(key):
+			result[key] = previous[key]
+	return result
+
+## Clear the transient kill streak at wave boundaries; best streak is persisted separately.
+func reset_streak() -> void:
+	streak = 0
+	streak_remaining = 0.0
+
+## Elapse the three-second kill window in active combat only.
+func tick_streak(delta: float) -> void:
+	streak_remaining = maxf(0.0, streak_remaining - delta)
+	if streak_remaining == 0.0:
+		streak = 0
+
+## Score one tracked kill using additive ability, enhancement and short streak bonuses.
+## Noncampaign or untracked encounters retain the legacy base score.
+func score_kill(base: int, dash: bool, stunned: bool, gravity: bool, enhanced: bool) -> int:
+	if not enabled() or not Wavecontrol.wave_active:
+		return base
+	streak += 1
+	streak_remaining = 3.0
+	stats["Best kill streak"] = maxi(int(stats.get("Best kill streak", 0)), streak)
+	var bonus: float = 0.0
+	for pair: Array in [[dash, "Dash kills"], [stunned, "Stunned kills"],
+		[gravity, "Gravity well kills"], [enhanced, "Enhanced kills"]]:
+		if pair[0]:
+			add_stat(pair[1], 1)
+			bonus += 1.0 if pair[1] == "Enhanced kills" else 0.5
+	bonus += 0.5 if streak >= 6 else (0.25 if streak >= 3 else 0.0)
+	var points: int = roundi(base * minf(3.0, 1.0 + bonus))
+	add_stat("Kill bonus score", points - base)
+	return points
+
+## Return wave completion, damage avoidance, flawless and one-time campaign victory points.
+## Damage is measured in actual hull/shield points against the ship's starting total capacity.
+func score_wave(number: int, damage: float, capacity: int) -> int:
+	if not enabled():
+		return 0
+	var completion: int = number * 5
+	var avoidance: int = roundi(completion * (1.0 - clampf(damage / maxf(1.0, capacity), 0.0, 1.0)))
+	var flawless: int = 0
+	if damage == 0.0:
+		flawless = roundi(completion * 0.5)
+		add_stat("Flawless waves", 1)
+	var points: int = completion + avoidance + flawless + (500 if number == 50 else 0)
+	add_stat("Wave bonus score", points)
+	reset_streak()
+	return points

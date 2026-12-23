@@ -15,6 +15,8 @@ var energy_warning_tween: Tween
 
 ## Attach the compact status display to this screen-space HUD; preserve the existing counters.
 func _ready() -> void:
+	wave_label.text = ""
+	wave_label.modulate.a = 0.0
 	status_hud = PlayerStatusHUD.new()
 	add_child(status_hud)
 	status_hud.shop_row_changed.connect($Buttons.set_shop_row_y)

@@ -10,6 +10,8 @@ var enemy_scene: PackedScene = preload("res://scenes/enemy.tscn")
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn") 
 var portal_scene: PackedScene = preload("res://scenes/portal.tscn")
 var score: int = 0
+var wave_damage_start: float = 0.0
+var wave_defense_capacity: int = 1
 var bullet_speed: float
 var energy_generation: int = 0
 var run_finished: bool = false
@@ -66,6 +68,8 @@ func _on_game_over(won: bool) -> void:
 	if run_finished:
 		return
 	run_finished = true
+	if won:
+		_award_wave_bonus(Wavecontrol.max_wave)
 	var result: Dictionary = {"wave": Wavecontrol.wave, "score": score,
 		"stats": Savecontrol.stats.duplicate(true), "killer": ship.fatal_enemy,
 		"attack": ship.fatal_attack}
@@ -114,6 +118,9 @@ func _on_energy() -> void:
 
 ## Update wave HUD and initiate energy spawns for the wave.
 func _on_next_wave(wave_number: int) -> void:
+	wave_damage_start = float(Savecontrol.stats.get("Damage taken", 0))
+	wave_defense_capacity = ship.max_health + ship.max_shield
+	Savecontrol.reset_streak()
 	hud.update_wave(wave_number)
 	spawn_energy()
 
@@ -197,6 +204,7 @@ func _on_spawn_energy(energy: RigidBody2D) -> void:
 func _process(delta: float) -> void:
 	if Wavecontrol.wave_active and not run_finished:
 		Savecontrol.add_stat("Combat seconds", delta)
+		Savecontrol.tick_streak(delta)
 
 ## Restore a validated checkpoint into live campaign state and rebuild cached ship stats.
 func _restore_campaign() -> void:
@@ -210,11 +218,10 @@ func _restore_campaign() -> void:
 	ship.restore_campaign_resources(snapshot)
 	Modecontrol.set_mode(snapshot.mode)
 	score = snapshot.score
-	Savecontrol.stats = snapshot.stats.duplicate(true)
+	Savecontrol.stats = Savecontrol.normalized_stats(snapshot.stats)
 	hud.update_score(score)
 	hud.update_energy(ship.energy)
 	_refresh_money()
-	hud.update_wave(Wavecontrol.wave)
 
 ## Capture only stable campaign state and report failed writes rather than silently losing progress.
 func _save_state(next_wave: int, checkpoint: bool = false) -> bool:
@@ -237,9 +244,18 @@ func _save_state(next_wave: int, checkpoint: bool = false) -> bool:
 ## Save after the final reward has been delivered, setting rollback anchors every ten waves.
 func _save_wave(completed: int) -> void:
 	energy_generation += 1
+	_award_wave_bonus(completed)
 	_save_state(completed + 1, completed % 10 == 0 and completed < 50)
 
 ## Save a confirmed transaction only between waves, after all changes have reached the ship.
 func _save_purchase() -> void:
 	if not Wavecontrol.wave_active and not run_finished:
 		_save_state(Wavecontrol.wave)
+
+	
+## Award completion bonuses before autosaving; compare actual damage against start-of-wave capacity.
+func _award_wave_bonus(completed: int) -> void:
+	var damage: float = maxf(0.0, float(Savecontrol.stats.get("Damage taken", 0)) - wave_damage_start)
+	var bonus: int = Savecontrol.score_wave(completed, damage, wave_defense_capacity)
+	if bonus > 0:
+		_on_score(bonus)

@@ -1,7 +1,7 @@
 extends CanvasLayer
 
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
-var minimum_border: int = 2
+var minimum_border: int = 4
 
 signal spawn_requested(enemy_type: int, count: int, viewport_location: Vector2)
 signal energy_requested(count: int, viewport_location: Vector2)

@@ -885,7 +885,7 @@ func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
 		return
 	if is_tank_shield_active() and (not has_enhanced_shield_geometry() or shield_contact):
 		return
-	_take_damage(amount)
+	_take_damage(amount, false, true)
 
 ## Consume a unique shield hit; only lasers can damage the ordinary shield HP.
 ## The enhanced arc is indestructible while enhanced; stun and expiry still suppress it.
@@ -927,7 +927,7 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 
 ## Reduce live enemy health immediately, refresh the visual bar and handle death.
 ## Laser contacts use continuous local feedback instead of restarting the ordinary hit flash.
-func _take_damage(amount: int, laser_hit: bool = false) -> void:
+func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false) -> void:
 	if !alive:
 		return
 	var previous_health: int = health
@@ -946,7 +946,13 @@ func _take_damage(amount: int, laser_hit: bool = false) -> void:
 		if type == Wavecontrol.SUPPORT:
 			_retract_support_field()
 		Savecontrol.add_stat("Enemies defeated", 1)
-		Signalbus.score.emit(score_amount)
+		var points: int = score_amount
+		if campaign_generation == Wavecontrol.spawn_generation and campaign_spawn_id >= 0:
+			points = Savecontrol.score_kill(score_amount, dash_hit, stun_remaining > 0.0,
+				_inside_gravity_well(), enhancement_active)
+			if points > score_amount:
+				_show_score_bonus(points - score_amount)
+		Signalbus.score.emit(points)
 		Signalbus.money.emit(reward_amount)
 		Signalbus.kc_point.emit(campaign_generation, campaign_spawn_id)
 		queue_free()
@@ -1377,3 +1383,32 @@ func death_identity() -> Dictionary:
 		texture = skin.sprite_frames.get_frame_texture(skin.animation, skin.frame)
 	return {"name": Wavecontrol.DISPLAY_NAMES[type], "texture": texture,
 		"enhanced": enhancement_active}
+
+	
+## Return whether a deployed, active gravity well contains this enemy's current center.
+func _inside_gravity_well() -> bool:
+	for well: Node in get_tree().get_nodes_in_group("gravity_wells"):
+		if well.has_method("contains_active_point") and well.contains_active_point(global_position):
+			return true
+	return false
+
+## Display a short pixel-aligned earned score bonus independently of the dying enemy node.
+func _show_score_bonus(points: int) -> void:
+	var parent: Node = get_parent()
+	if parent == null:
+		return
+	var label: Label = Label.new()
+	label.text = "+%d SCORE" % points
+	label.add_theme_font_override("font", preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf"))
+	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_color_override("font_color", Color("#e2bc67"))
+	label.add_theme_color_override("font_outline_color", Color("#101318"))
+	label.add_theme_constant_override("outline_size", 4)
+	label.z_index = 20
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+	label.global_position = global_position + Vector2(-40, -40)
+	var tween: Tween = label.create_tween().set_parallel()
+	tween.tween_property(label, "position:y", label.position.y - 42.0, 0.7)
+	tween.tween_property(label, "modulate:a", 0.0, 0.7)
+	tween.chain().tween_callback(label.queue_free)

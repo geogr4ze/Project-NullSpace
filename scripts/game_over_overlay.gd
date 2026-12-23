@@ -9,80 +9,166 @@ func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
-## Build the result overlay for a win or loss, including the available restart and quit controls.
+const StatGlyphs = preload("res://scripts/visuals/stat_glyphs.gd")
+const RESULT_SIZE := Vector2(1120, 700)
+var result_frame: Control
+var result_shade: ColorRect
+
+## Display a responsive result page: prominent score and source at left, scrollable stats at right.
 func show_result(won: bool, result: Dictionary = {}) -> void:
-	var shade: ColorRect = ColorRect.new()
-	shade.color = Color("#101318ed")
-	add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center: CenterContainer = CenterContainer.new()
-	shade.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_shade = ColorRect.new()
+	result_shade.color = Color("#101318cc")
+	add_child(result_shade)
+	result_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	result_frame = Control.new()
+	result_shade.add_child(result_frame)
 	var panel: PanelContainer = PanelContainer.new()
-	center.add_child(panel)
 	panel.theme = CampaignMenu.menu_theme()
+	result_frame.add_child(panel)
+	panel.size = RESULT_SIZE
 	var content: VBoxContainer = VBoxContainer.new()
-	content.custom_minimum_size = Vector2(560, 0)
-	content.add_theme_constant_override("separation", 16)
+	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
-	var title: Label = Label.new()
-	title.text = "CAMPAIGN COMPLETE" if won else "SIGNAL LOST"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 38)
+	var title: Label = _label("CAMPAIGN COMPLETE" if won else "SIGNAL LOST", 38,
+		Color("#e2bc67") if won else Color("#e77c7c"))
 	content.add_child(title)
-	var summary: Label = Label.new()
-	summary.text = "Wave %d    |    Score %d" % [result.get("wave", Wavecontrol.wave),
-		result.get("score", 0)]
-	summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(summary)
-	var killer: Dictionary = result.get("killer", {})
-	if not won and not killer.is_empty():
-		var sprite: TextureRect = TextureRect.new()
-		sprite.texture = killer.get("texture")
-		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		sprite.custom_minimum_size = Vector2(150, 150)
-		sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		content.add_child(sprite)
-		var attribution: Label = Label.new()
-		attribution.text = "%s%s — %s" % ["Enhanced " if killer.get("enhanced", false) else "",
-			killer.get("name", "Unknown"), result.get("attack", "")]
-		attribution.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		content.add_child(attribution)
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 2
-	content.add_child(grid)
-	var statistics: Dictionary = result.get("stats", {})
-	for key: String in statistics:
-		var stat: Label = Label.new()
-		stat.text = "%s: %d" % [key, int(statistics[key])]
-		stat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(stat)
+	var body: HBoxContainer = HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 16)
+	content.add_child(body)
+	var summary: VBoxContainer = VBoxContainer.new()
+	summary.custom_minimum_size.x = 330.0
+	summary.add_theme_constant_override("separation", 8)
+	body.add_child(summary)
+	var statistics: Dictionary = Savecontrol.normalized_stats(result.get("stats", {}))
+	summary.add_child(_label("FINAL SCORE", 20, Color("#aeb8c5")))
+	summary.add_child(_label(str(result.get("score", 0)), 54, Color("#e2bc67")))
+	var seconds: int = int(statistics["Combat seconds"])
+	summary.add_child(_label("Wave %d   |   %02d:%02d" % [
+		result.get("wave", Wavecontrol.wave), floori(seconds / 60.0), seconds % 60], 22))
+	if not won:
+		_add_killer(summary, result)
+	if Savecontrol.enabled():
+		var recovery: String = "Endless mode • permanent death" if won else "Run ended permanently"
+		if not won and result.get("wave", Wavecontrol.wave) <= Wavecontrol.max_wave:
+			recovery = "Rollback to Wave %d" % Savecontrol.record.get("checkpoint", {}).get("wave", 1)
+		summary.add_child(_label(recovery, 20, Color("#aeb8c5")))
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	var groups: VBoxContainer = VBoxContainer.new()
+	groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	groups.add_theme_constant_override("separation", 10)
+	scroll.add_child(groups)
+	_add_group(groups, "COMBAT", ["Damage dealt", "Damage taken", "Enemies defeated",
+		"Hull healed", "Shield recovered", "Best kill streak"], statistics)
+	_add_group(groups, "PRIMARY WEAPONS", ["Default shots", "Shockwave shots",
+		"Laser shots"], statistics)
+	_add_group(groups, "ALTERNATE ABILITIES", ["Dashes used", "Stun pulses used",
+		"Gravity wells used", "Dash kills", "Stunned kills", "Gravity well kills"], statistics)
+	_add_group(groups, "ECONOMY", ["Credits earned", "Credits spent", "Energy collected",
+		"Energy consumed"], statistics)
+	_add_group(groups, "SCORING", ["Enhanced kills", "Kill bonus score", "Wave bonus score",
+		"Flawless waves"], statistics)
 	can_resume = Savecontrol.enabled() and not Savecontrol.record.is_empty() and (
-		not Savecontrol.record.get("ended", false)) and (won or Wavecontrol.wave <= 50) and result.get("saved", true)
+		not Savecontrol.record.get("ended", false)) and (won or Wavecontrol.wave <= 50) and (
+		result.get("saved", true))
 	if Savecontrol.enabled() and not result.get("saved", true):
-		var warning: Label = Label.new()
-		warning.text = "SAVE FAILED — check storage before leaving."
-		warning.add_theme_color_override("font_color", Color("#e77c7c"))
-		content.add_child(warning)
+		content.add_child(_label("SAVE FAILED — check storage before leaving.", 22,
+			Color("#e77c7c")))
+	var footer: HBoxContainer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 12)
+	content.add_child(footer)
 	var restart: Button = Button.new()
 	restart.text = "Restart" if not Savecontrol.enabled() else (
-		"Continue to endless (permanent death)" if won else "Retry from checkpoint")
+		"Continue to endless" if won else "Retry from checkpoint")
 	restart.visible = not Savecontrol.enabled() or can_resume
 	restart.pressed.connect(_restart)
-	content.add_child(restart)
+	footer.add_child(restart)
 	var home_button: Button = Button.new()
 	home_button.text = "Return to main menu"
 	home_button.pressed.connect(_home)
-	content.add_child(home_button)
+	footer.add_child(home_button)
 	var quit_button: Button = Button.new()
 	quit_button.text = "Quit"
 	quit_button.pressed.connect(_quit)
-	content.add_child(quit_button)
+	footer.add_child(quit_button)
+	for button: Button in [restart, home_button, quit_button]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_shade.resized.connect(_layout_result)
+	_layout_result()
+	result_frame.modulate.a = 0.0
+	create_tween().tween_property(result_frame, "modulate:a", 1.0, 0.25)
 	if restart.visible:
 		restart.grab_focus()
 	else:
 		home_button.grab_focus()
+
+## Create a readable label using the same font and accents as the other HUD panels.
+func _label(value: String, size: int, tint: Color = Color("#e9edf3")) -> Label:
+	var label: Label = Label.new()
+	label.text = value
+	label.add_theme_color_override("font_color", tint)
+	label.add_theme_font_size_override("font_size", size)
+	return label
+
+## Display the exact fatal enemy frame without upscaling it with linear filtering.
+func _add_killer(parent: VBoxContainer, result: Dictionary) -> void:
+	var killer: Dictionary = result.get("killer", {})
+	parent.add_child(_label("ELIMINATED BY", 20, Color("#aeb8c5")))
+	if killer.has("texture") and killer.texture != null:
+		var sprite: TextureRect = TextureRect.new()
+		sprite.texture = killer.texture
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.custom_minimum_size = Vector2(190, 190)
+		sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		parent.add_child(sprite)
+	var name_label: Label = _label("%s%s" % ["Enhanced " if killer.get("enhanced", false) else "",
+		killer.get("name", "Unknown")], 30)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(name_label)
+	parent.add_child(_label(result.get("attack", ""), 20, Color("#aeb8c5")))
+
+## Make a compact two-column category, each metric with its own hand-authored pixel icon.
+func _add_group(parent: VBoxContainer, heading: String, keys: Array, stats: Dictionary) -> void:
+	parent.add_child(_label(heading, 23, Color("#499bff")))
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	parent.add_child(grid)
+	for key: String in keys:
+		var card: PanelContainer = PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", CampaignMenu.style(
+			Color("#1c2129"), Color("#434b57"), 8))
+		grid.add_child(card)
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+		var glyph: TextureRect = TextureRect.new()
+		glyph.texture = StatGlyphs.texture(key)
+		glyph.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		glyph.modulate = Color("#e2bc67") if heading in ["ECONOMY", "SCORING"] else Color("#8daac7")
+		glyph.custom_minimum_size = Vector2(28, 28)
+		glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		glyph.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(glyph)
+		var labels: VBoxContainer = VBoxContainer.new()
+		labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(labels)
+		labels.add_child(_label(key, 17, Color("#aeb8c5")))
+		labels.add_child(_label(str(int(stats.get(key, 0))), 27))
+
+## Preserve the fixed logical layout across screen sizes, with scrollable categories inside.
+func _layout_result() -> void:
+	var available: Vector2 = (result_shade.size - Vector2(30, 30)).max(Vector2.ONE)
+	var fit: float = minf(1.0, minf(available.x / RESULT_SIZE.x, available.y / RESULT_SIZE.y))
+	result_frame.size = RESULT_SIZE
+	result_frame.scale = Vector2.ONE * fit
+	result_frame.position = (result_shade.size - RESULT_SIZE * fit) * 0.5
 
 ## Guard against repeated restart clicks and defer the reload out of the input callback.
 func _restart() -> void:

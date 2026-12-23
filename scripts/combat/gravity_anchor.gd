@@ -45,6 +45,7 @@ func configure(
 
 ## Create the world-space fading trail and the same pixel ball used at the player's muzzle.
 func _ready() -> void:
+	add_to_group("gravity_wells")
 	field_duration *= Shopcontrol.increase("anchor_duration", 0.1)
 	field_radius *= Shopcontrol.increase("anchor_radius", 0.1)
 	pull_speed *= Shopcontrol.increase("anchor_force", 0.1)
@@ -124,3 +125,9 @@ func _advance_collapse(delta: float) -> void:
 	)
 	if collapse_elapsed >= COLLAPSE_DURATION:
 		queue_free()
+
+	
+## Test actual active field geometry so launching and collapsing wells cannot award kill bonuses.
+func contains_active_point(point: Vector2) -> bool:
+	return deployed and not collapsing and remaining > 0.0 and (
+		global_position.distance_squared_to(point) <= field_radius * field_radius)

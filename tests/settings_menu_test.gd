@@ -66,6 +66,11 @@ func _run() -> void:
 	_check(Settingscontrol.value("damage_numbers") and toggle.text == "ON"
 		and toggle.icon_alignment == HORIZONTAL_ALIGNMENT_RIGHT,
 		"Actual gameplay toggle enables damage readouts and changes its pixel state")
+	menu._ask_reset()
+	_check(menu.confirm_reset and Settingscontrol.value("master") == 37,
+		"Reset first requests confirmation without changing preferences")
+	menu._cancel_home()
+	_check(Settingscontrol.value("master") == 37, "Cancellation preserves preferences")
 	menu._ask_home()
 	_check(menu.confirming and get_tree().paused, "Home requires explicit confirmation")
 	menu._cancel_home()
@@ -126,9 +131,13 @@ func _run() -> void:
 		and Wavecontrol.wave == 1 and Shopcontrol.shopmoney == 0.0
 		and Settingscontrol.value("master") == 37, "Confirmed home clears run but preserves preferences")
 	var home_menu: SettingsMenu = tree.current_scene.settings_menu
-	tree.current_scene.get_node("Button2").pressed.emit()
+	_check(home_menu.launch_button.visible and not home_menu.launch_button.disabled,
+		"Home keeps its top-right settings button visible")
+	home_menu.launch_button.pressed.emit()
 	_check(home_menu.open and not tree.paused, "Home Settings works without pausing the menu")
-	Settingscontrol.reset_defaults()
+	home_menu._ask_reset()
+	home_menu._confirm_reset()
+	_check(Settingscontrol.value("master") != 37, "Confirming reset restores defaults")
 	Settingscontrol.persist = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 	tree.quit(1 if failures > 0 else 0)

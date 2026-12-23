@@ -33,6 +33,23 @@ points, enemy kills, earned credits, collected energy and active combat time are
 tracked. Run statistics rewind with the checkpoint; settings and sandbox are
 independent. Sandbox retains free testing and refunds.
 
+### Score and additional statistics
+
+Each enemy retains its base score. Dash-blade kills, stunned kills and kills
+inside active gravity wells each add 50% of the base; enhanced targets add 100%.
+A kill within three seconds extends the streak; three kills add 25%, and six
+or more add 50%. The combined multiplier is capped at 3x. Each completed wave
+awards five points per wave number, plus up to that amount for damage avoidance
+(relative to hull and shield capacity at wave start), plus half that amount for
+a completely damage-free wave. Wave 50 grants another 500 points. These values
+are initial tuning targets.
+
+Confirmed spending, energy consumption, successful shots by weapon, successful
+alternate activations, ability-assisted kills, best streak, bonus score and
+flawless waves are recorded. Older slots retain their original statistics and
+score; newly introduced counters start at zero. The Upgrade Bay previews tiers
+without spending and animates the displayed balance only on confirmation.
+
 ## Validation
 
 Slot records use versioned, object-disabled Godot Variant storage and same-directory

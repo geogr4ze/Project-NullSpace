@@ -3,19 +3,23 @@ extends CanvasLayer
 signal slot_selected(slot: int)
 var content: VBoxContainer
 var status: Label
+var shade: ColorRect
+var panel: PanelContainer
+var leaving: bool = false
+signal dismissed
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 
 ## Construct the slot chooser using the existing square-edged shop palette and font.
 func _ready() -> void:
 	layer = 30
-	var shade: ColorRect = ColorRect.new()
-	shade.color = Color("#101318ed")
+	shade = ColorRect.new()
+	shade.color = Color("#10131866")
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center: CenterContainer = CenterContainer.new()
 	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel: PanelContainer = PanelContainer.new()
+	panel = PanelContainer.new()
 	center.add_child(panel)
 	panel.theme = menu_theme()
 	content = VBoxContainer.new()
@@ -23,13 +27,16 @@ func _ready() -> void:
 	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
 	refresh()
+	shade.modulate.a = 0.0
+	var tween: Tween = create_tween()
+	tween.tween_property(shade, "modulate:a", 1.0, 0.2)
 
 ## Shared square-edged menu style with readable margins and theme colours.
 static func style(fill: Color, border: Color, margin: int = 12) -> StyleBoxFlat:
 	var box: StyleBoxFlat = StyleBoxFlat.new()
 	box.bg_color = fill
 	box.border_color = border
-	box.set_border_width_all(2)
+	box.set_border_width_all(4)
 	box.content_margin_left = margin
 	box.content_margin_right = margin
 	box.content_margin_top = margin
@@ -71,8 +78,10 @@ func refresh() -> void:
 				wave = int(data.get("final_result", {}).get("wave", wave))
 			summary = "%s • Wave %d" % ["Ended" if data.ended else (
 				"Endless" if wave > Wavecontrol.max_wave else "Continue"), wave]
+			var score: int = data.auto.score
 			if data.ended:
-				summary += " • Score %d" % int(data.get("final_result", {}).get("score", 0))
+				score = int(data.get("final_result", {}).get("score", score))
+			summary += "  |  Score %d" % score
 		elif exists:
 			summary = "Invalid save"
 		button.text = "%02d  |  %s" % [slot, summary]
@@ -88,7 +97,7 @@ func refresh() -> void:
 	content.add_child(status)
 	var back: Button = Button.new()
 	back.text = "Back"
-	back.pressed.connect(queue_free)
+	back.pressed.connect(_close)
 	content.add_child(back)
 
 ## Select a valid slot and hand control back to the existing threaded scene loader.
@@ -115,3 +124,15 @@ func _delete(slot: int, dialog: ConfirmationDialog) -> void:
 		refresh()
 	else:
 		status.text = "Unable to delete the save."
+
+	
+## Fade the save panel out without replacing the persistent space background.
+func _close() -> void:
+	if leaving:
+		return
+	leaving = true
+	var tween: Tween = create_tween()
+	tween.tween_property(shade, "modulate:a", 0.0, 0.18)
+	await tween.finished
+	dismissed.emit()
+	queue_free()

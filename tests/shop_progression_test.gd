@@ -115,13 +115,30 @@ func _run() -> void:
 		and Shopcontrol.shopmoney == balance,
 		"Locked or unknown IDs never spend credits")
 	shop._select("Equipment")
-	shop.upgrade_buttons["unlock_mode1"].pressed.emit()
+	await get_tree().process_frame
+	var plus: Button = shop.upgrade_buttons["unlock_mode1"]
+	var plus_position: Vector2 = plus.global_position
+	plus.pressed.emit()
+	await get_tree().process_frame
+	_check(shop.upgrade_buttons["unlock_mode1"] == plus
+		and plus.global_position.is_equal_approx(plus_position),
+		"Adding a pending tier never moves or replaces its plus button")
 	_check(not Shopcontrol.bought_mode1 and Shopcontrol.shopmoney == balance,
 		"Pending purchase does not alter balance or build")
 	shop._remove_pending("unlock_mode1")
+	await get_tree().process_frame
+	_check(plus.global_position.is_equal_approx(plus_position),
+		"Removing a pending tier leaves the plus button stationary")
 	_check(shop.pending.is_empty(), "Pending tier can be removed")
 	shop.upgrade_buttons["unlock_mode1"].pressed.emit()
 	shop.purchase_button.pressed.emit()
+	var target: float = Shopcontrol.shopmoney
+	_check(shop.displayed_balance > target, "Confirmed purchase starts at old displayed balance")
+	shop.balance_tween.custom_step(0.15)
+	_check(shop.displayed_balance < balance and shop.displayed_balance > target,
+		"Credit display counts down toward actual balance")
+	shop.balance_tween.custom_step(0.6)
+	_check(is_equal_approx(shop.displayed_balance, target), "Credit animation reaches exact balance")
 	_check(Shopcontrol.bought_mode1 and shop.tab_buttons.has("Shockwave")
 		and not shop.tab_buttons.has("Heavy Armament"), "Wave purchase reveals only Shockwave")
 	shop.upgrade_buttons["unlock_mode2"].pressed.emit()
@@ -330,7 +347,7 @@ func _check_shop_layout(shop: Shop) -> void:
 			await get_tree().process_frame
 			var context: String = "%s at %s" % [tab, viewport_size]
 			var panel_bounds: Rect2 = _bounds(shop.panel)
-			var header_bounds: Rect2 = _bounds(shop.balance_label.get_parent())
+			var header_bounds: Rect2 = _bounds(shop.exit_button.get_parent())
 			var tabs_bounds: Rect2 = _bounds(shop.tab_row)
 			var scroll_bounds: Rect2 = _bounds(shop.scroll)
 			_check(Rect2(Vector2.ZERO, viewport_size).grow(0.5).encloses(panel_bounds),

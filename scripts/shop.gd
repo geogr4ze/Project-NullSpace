@@ -13,7 +13,7 @@ const ANIMATION_SECONDS: float = 0.20
 const MIN_PANEL_SIZE := Vector2(860.0, 490.0)
 const COMPACT_WIDTH: float = 1100.0
 
-var minimum_border: int = 2
+var minimum_border: int = 4
 var closing: bool = false
 var canvas: CanvasLayer
 var overlay: Control
@@ -23,6 +23,16 @@ var reveal_line: ColorRect
 var reveal_fraction: float = 0.0
 var panel: PanelContainer
 var balance_label: Label
+var spent_label: Label
+var displayed_balance: float = 0.0
+var balance_tween: Tween
+var spending_tween: Tween
+var category_tween: Tween
+var purchase_in_progress: bool = false
+var remove_buttons: Dictionary = {}
+var segment_rows: Dictionary = {}
+var progress_labels: Dictionary = {}
+var row_tweens: Dictionary = {}
 var exit_button: Button
 var tab_row: GridContainer
 var compact_rows: bool = false
@@ -73,11 +83,20 @@ func _ready() -> void:
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
-	var title: Label = _label("SHIP SYSTEMS", 34, TEXT)
+	var title: Label = _label("UPGRADE BAY", 34, TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
+	var balance_box: VBoxContainer = VBoxContainer.new()
+	balance_box.custom_minimum_size.x = 160.0
+	header.add_child(balance_box)
 	balance_label = _label("", 28, GOLD)
-	header.add_child(balance_label)
+	balance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	balance_box.add_child(balance_label)
+	spent_label = _label("", 18, Color("#f09494"))
+	spent_label.custom_minimum_size.y = 22.0
+	spent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	balance_box.add_child(spent_label)
+	_set_displayed_balance(Shopcontrol.shopmoney)
 	exit_button = Button.new()
 	exit_button.text = "Return to game"
 	exit_button.focus_mode = Control.FOCUS_NONE
@@ -211,6 +230,11 @@ func _select(tab: String) -> void:
 	_save_navigation()
 	active_tab = tab
 	_refresh()
+	if category_tween != null and category_tween.is_valid():
+		category_tween.kill()
+	items.modulate.a = 0.45
+	category_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	category_tween.tween_property(items, "modulate:a", 1.0, 0.18)
 
 ## Queue the next tier without changing the ship or deducting credits.
 func _purchase(id: String) -> void:
@@ -218,7 +242,7 @@ func _purchase(id: String) -> void:
 		return
 	if _can_queue(id):
 		pending[id] = int(pending.get(id, 0)) + 1
-		_rebuild_preserving_scroll()
+		_update_pending_rows(id)
 
 ## Refund the selected sandbox track; the balance signal rebuilds the affected rows.
 func _reset_upgrade(id: String) -> void:
@@ -229,12 +253,15 @@ func _reset_upgrade(id: String) -> void:
 ## Update live cash/affordability without replacing controls during background income.
 ## Rebuild only when a purchase changes upgrade levels or unlocks categories.
 func _on_balance_changed() -> void:
-	if closing:
+	if closing or purchase_in_progress:
 		return
 	if displayed_levels != Shopcontrol.upgrade_levels:
 		_rebuild_preserving_scroll()
 		return
-	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
+	if balance_tween == null or not balance_tween.is_valid():
+		_set_displayed_balance(Shopcontrol.shopmoney)
+	else:
+		_animate_balance(Shopcontrol.shopmoney)
 	for id: String in upgrade_buttons:
 		upgrade_buttons[id].disabled = not _can_queue(id)
 	_update_purchase_footer()
@@ -267,7 +294,8 @@ func _rebuild_preserving_scroll() -> void:
 func _refresh() -> void:
 	restoring_scroll = true
 	restore_generation += 1
-	balance_label.text = "$%d" % int(Shopcontrol.shopmoney)
+	if not purchase_in_progress and (balance_tween == null or not balance_tween.is_valid()):
+		_set_displayed_balance(Shopcontrol.shopmoney)
 	displayed_levels = Shopcontrol.upgrade_levels.duplicate()
 	_update_purchase_footer()
 	_clear(tab_row)
@@ -275,6 +303,13 @@ func _refresh() -> void:
 	tab_buttons.clear()
 	upgrade_buttons.clear()
 	reset_buttons.clear()
+	remove_buttons.clear()
+	segment_rows.clear()
+	progress_labels.clear()
+	for tween: Tween in row_tweens.values():
+		if tween.is_valid():
+			tween.kill()
+	row_tweens.clear()
 	Shopcontrol.reconcile_shop_navigation()
 	if not Shopcontrol.tab_available(active_tab):
 		active_tab = "Equipment"
@@ -344,11 +379,29 @@ func _add_item(id: String, item: Dictionary) -> void:
 		segment.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		segment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tiers.add_child(segment)
+	segment_rows[id] = tiers.get_children()
 	var progress: Label = _label("%d/%d" % [level + queued, count], 20, TEXT)
 	progress.custom_minimum_size.x = 55.0
 	controls.add_child(progress)
+	progress_labels[id] = progress
+	# A permanent slot keeps the addition button fixed when subtraction appears.
+	var remove_slot: Control = Control.new()
+	remove_slot.custom_minimum_size = Vector2(52.0, 44.0)
+	remove_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	remove_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls.add_child(remove_slot)
+	var remove: Button = Button.new()
+	remove.text = "−"
+	remove.focus_mode = Control.FOCUS_NONE
+	remove.size = remove_slot.custom_minimum_size
+	remove.disabled = queued <= 0
+	remove.modulate.a = 1.0 if queued > 0 else 0.0
+	remove.position.x = 0.0 if queued > 0 else 10.0
+	remove.pressed.connect(_remove_pending.bind(id))
+	remove_slot.add_child(remove)
+	remove_buttons[id] = remove
 	var button: Button = Button.new()
-	button.custom_minimum_size.x = 120.0
+	button.custom_minimum_size.x = 135.0
 	button.focus_mode = Control.FOCUS_NONE
 	button.text = ("Owned" if equipment else "MAX") if level + queued >= count else (
 		"+ $%d" % Shopcontrol.tier_cost(id, level + queued)
@@ -357,11 +410,6 @@ func _add_item(id: String, item: Dictionary) -> void:
 	button.pressed.connect(_purchase.bind(id))
 	controls.add_child(button)
 	upgrade_buttons[id] = button
-	if queued > 0:
-		var remove: Button = Button.new()
-		remove.text = "−"
-		remove.pressed.connect(_remove_pending.bind(id))
-		controls.add_child(remove)
 	if Wavecontrol.sandbox_mode:
 		var reset: Button = Button.new()
 		reset.text = "Reset"
@@ -393,6 +441,8 @@ func _on_button_pressed() -> void:
 	for button: Button in upgrade_buttons.values():
 		button.disabled = true
 	for button: Button in reset_buttons.values():
+		button.disabled = true
+	for button: Button in remove_buttons.values():
 		button.disabled = true
 	for button: Button in tab_buttons.values():
 		button.disabled = true
@@ -435,7 +485,7 @@ func _remove_pending(id: String) -> void:
 	pending[id] -= 1
 	if pending[id] <= 0:
 		pending.erase(id)
-	_rebuild_preserving_scroll()
+	_update_pending_rows(id)
 
 ## Show total and projected remaining balance, enabling only a nonempty affordable purchase.
 func _update_purchase_footer() -> void:
@@ -446,10 +496,76 @@ func _update_purchase_footer() -> void:
 
 ## Apply the validated selection once, then clear the preview; signal saves after all tiers apply.
 func _confirm_purchase() -> void:
-	if closing or pending.is_empty():
+	if closing or purchase_in_progress or pending.is_empty():
 		return
 	var selection: Dictionary = pending.duplicate()
+	var before: float = Shopcontrol.shopmoney
 	pending.clear()
-	if not Shopcontrol.buy_batch(selection):
+	purchase_in_progress = true
+	var bought: bool = Shopcontrol.buy_batch(selection)
+	if not bought:
 		pending = selection
 	_rebuild_preserving_scroll()
+	purchase_in_progress = false
+	if bought:
+		_animate_balance(Shopcontrol.shopmoney)
+		_show_spending(before - Shopcontrol.shopmoney)
+		for id: String in selection:
+			if segment_rows.has(id):
+				var level: int = Shopcontrol.upgrade_level(id)
+				for i: int in range(level - selection[id], level):
+					var segment: ColorRect = segment_rows[id][i]
+					segment.color = GOLD
+					create_tween().tween_property(segment, "color", BLUE, 0.25)
+
+	
+## Refresh only the existing controls; animate the changed tier and subtraction button in place.
+func _update_pending_rows(changed: String) -> void:
+	for id: String in upgrade_buttons:
+		var button: Button = upgrade_buttons[id]
+		var level: int = Shopcontrol.upgrade_level(id)
+		var queued: int = int(pending.get(id, 0))
+		var cap: int = Shopcontrol.UPGRADES[id].max
+		button.text = ("Owned" if id.begins_with("unlock_") else "MAX") if level + queued >= cap else (
+			"+ $%d" % Shopcontrol.tier_cost(id, level + queued))
+		button.disabled = not _can_queue(id)
+		progress_labels[id].text = "%d/%d" % [level + queued, cap]
+		if id != changed:
+			continue
+		var remove: Button = remove_buttons[id]
+		remove.disabled = queued <= 0
+		if row_tweens.has(id) and row_tweens[id].is_valid():
+			row_tweens[id].kill()
+		var tween: Tween = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD)
+		row_tweens[id] = tween
+		tween.tween_property(remove, "modulate:a", 1.0 if queued > 0 else 0.0, 0.16)
+		tween.tween_property(remove, "position:x", 0.0 if queued > 0 else 10.0, 0.16)
+		for index: int in cap:
+			var tint: Color = BLUE if index < level else (
+				GOLD if index < level + queued else Color("#343943"))
+			tween.tween_property(segment_rows[id][index], "color", tint, 0.16)
+		button.modulate = Color(1.25, 1.25, 1.25)
+		tween.tween_property(button, "modulate", Color.WHITE, 0.16)
+	_update_purchase_footer()
+
+## Update only the visual balance; purchases always use the authoritative shop balance.
+func _set_displayed_balance(value: float) -> void:
+	displayed_balance = value
+	balance_label.text = "$%d" % int(roundf(value))
+
+## Count smoothly from the current visible value even if a second purchase arrives mid-animation.
+func _animate_balance(target: float) -> void:
+	if balance_tween != null and balance_tween.is_valid():
+		balance_tween.kill()
+	balance_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	balance_tween.tween_method(_set_displayed_balance, displayed_balance, target, 0.5)
+
+## Show a short red deduction acknowledgement without shifting the header layout.
+func _show_spending(amount: float) -> void:
+	if spending_tween != null and spending_tween.is_valid():
+		spending_tween.kill()
+	spent_label.text = "−$%d" % int(roundf(amount))
+	spent_label.modulate.a = 1.0
+	spending_tween = create_tween()
+	spending_tween.tween_interval(0.45)
+	spending_tween.tween_property(spent_label, "modulate:a", 0.0, 0.45)

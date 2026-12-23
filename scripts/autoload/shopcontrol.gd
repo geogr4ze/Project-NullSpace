@@ -248,7 +248,9 @@ func can_buy(id: String) -> bool:
 func buy(id: String) -> bool:
 	if not can_buy(id):
 		return false
-	shopmoney -= upgrade_cost(id)
+	var cost: int = upgrade_cost(id)
+	shopmoney -= cost
+	Savecontrol.add_stat("Credits spent", cost)
 	upgrade_levels[id] = upgrade_level(id) + 1
 	match id:
 		"unlock_mode1":
