@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
 const SECONDS: float = 0.20
 const BLUE := Color("#499bff")
 
@@ -28,7 +29,7 @@ static func center(frame: Control, viewport_size: Vector2, logical_size: Vector2
 ## Scan a thin energy edge down the panel, clipping rather than scaling its contents.
 ## Fade the contents in and draw subtle scanlines only during the transition.
 static func apply_clip(clip: Control, panel: Control, line: ColorRect,
-		logical_size: Vector2, fraction: float, border: float = 4.0) -> void:
+		logical_size: Vector2, fraction: float, border: float = UITheme.BORDER) -> void:
 	var progress: float = clampf(fraction, 0.0, 1.0)
 	var height: float = maxf(border, logical_size.y * progress)
 	clip.size = Vector2(logical_size.x, height)

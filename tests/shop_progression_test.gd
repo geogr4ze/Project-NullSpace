@@ -349,7 +349,7 @@ func _check_shop_layout(shop: Shop) -> void:
 		var transform: Transform2D = (window.get_final_transform()
 			* shop.layout_frame.get_global_transform_with_canvas())
 		_check(shop.minimum_border == PixelAlignment.border_width(transform)
-			and (shop.minimum_border == 8
+			and (shop.minimum_border == 6
 				or shop.minimum_border * PixelAlignment.display_scale(transform) >= 1.499),
 			"Shop borders adapt to display scale without consuming content")
 		_check(shop.overlay.size.is_equal_approx(viewport_size),

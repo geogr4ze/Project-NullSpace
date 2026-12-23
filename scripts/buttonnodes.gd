@@ -4,6 +4,8 @@ var auto_start: bool = false
 var autoplay_generation: int = 0
 var shop_available: bool = true
 var ended: bool = false
+var shutdown_tabs: Dictionary = {}
+var pre_shutdown_ended: bool = false
 var click_scale: Vector2 = Vector2(0.005, 0.005)
 const SHOP_SCENE: PackedScene = preload("res://scenes/shop.tscn")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
@@ -235,6 +237,8 @@ func _move_tab(tab: Control, duration: float) -> void:
 		tab.set_indexed(property, target)
 		return
 	var tween: Tween = create_tween()
+	if not shutdown_tabs.is_empty():
+		tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tween.tween_property(tab, property, target, duration)
 	tab_tweens[tab] = tween
 
@@ -315,3 +319,27 @@ func on_test() -> void:
 	ended = true
 	shop_available = false
 	hide()
+
+
+## Retract every visible action button, even in a paused arena, and suppress their input.
+## Save only visual visibility for the unlikely scene-change error recovery path.
+func retract_for_shutdown() -> void:
+	pre_shutdown_ended = ended
+	ended = true
+	shutdown_tabs = tab_shown.duplicate()
+	for tab: Control in tab_shown:
+		tab_shown[tab] = false
+		tab_hovered[tab] = false
+		_move_tab(tab, 0.36)
+	_on_shop_open_changed(true)
+
+## Restore the exact prior availability after a failed scene switch.
+func recover_shutdown() -> void:
+	if shutdown_tabs.is_empty():
+		return
+	ended = pre_shutdown_ended
+	tab_shown = shutdown_tabs.duplicate()
+	shutdown_tabs.clear()
+	for tab: Control in tab_shown:
+		_move_tab(tab, 0.0)
+	_on_shop_open_changed(Shopcontrol.shop_open)

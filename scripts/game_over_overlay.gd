@@ -9,6 +9,8 @@ func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const StatGlyphs = preload("res://scripts/visuals/stat_glyphs.gd")
 const RESULT_SIZE := Vector2(1120, 700)
@@ -19,6 +21,7 @@ var result_clip: Control
 var result_line: ColorRect
 var result_transition: Tween
 var result_fraction: float = 0.0
+var result_border: int = UITheme.BORDER
 
 ## Display a responsive result page: prominent score and source at left, scrollable stats at right.
 func show_result(won: bool, result: Dictionary = {}) -> void:
@@ -137,7 +140,9 @@ func _add_killer(parent: VBoxContainer, result: Dictionary) -> void:
 		killer.get("name", "Unknown")], 30)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(name_label)
-	parent.add_child(_label(result.get("attack", ""), 20, Color("#aeb8c5")))
+	var attack: String = result.get("attack", "")
+	parent.add_child(_label("Contact Kill" if attack == "Collision" else attack,
+		20, Color("#aeb8c5")))
 
 ## Make a compact two-column category, each metric with its own hand-authored pixel icon.
 func _add_group(parent: VBoxContainer, heading: String, keys: Array, stats: Dictionary) -> void:
@@ -173,12 +178,17 @@ func _add_group(parent: VBoxContainer, heading: String, keys: Array, stats: Dict
 ## Preserve the fixed logical layout across screen sizes, with scrollable categories inside.
 func _layout_result() -> void:
 	Hologram.center(result_frame, result_shade.size, RESULT_SIZE)
+	var border: int = PixelAlignment.border_width(
+		get_viewport().get_final_transform().scaled(result_frame.scale))
+	if border != result_border:
+		result_border = border
+		result_panel.theme = UITheme.build(23, result_border, 10, 20)
 	_set_result_reveal(result_fraction)
 
 ## Reveal the fixed result layout with the same holographic scan as other menus.
 func _set_result_reveal(value: float) -> void:
 	result_fraction = value
-	Hologram.apply_clip(result_clip, result_panel, result_line, RESULT_SIZE, value)
+	Hologram.apply_clip(result_clip, result_panel, result_line, RESULT_SIZE, value, result_border)
 
 ## Reverse the reveal before navigation; keep the paused input barrier until the scene changes.
 func _retract_result() -> void:
@@ -221,8 +231,15 @@ func _home() -> void:
 ## Return to the existing home scene; restore result controls on failure.
 func _leave_for_home() -> void:
 	await _retract_result()
+	result_shade.hide()
+	var hud: Node = get_parent().get_node_or_null("UI")
+	if hud != null and hud.has_method("shutdown"):
+		await hud.shutdown()
 	var error: Error = Settingscontrol.return_home(get_tree())
 	if error != OK:
+		if hud != null and hud.has_method("recover_shutdown"):
+			hud.recover_shutdown()
+		result_shade.show()
 		restarting = false
 		result_transition = Hologram.animate(self, _set_result_reveal, 0.0, 1.0)
 		push_error("Could not return to main menu: " + str(error))

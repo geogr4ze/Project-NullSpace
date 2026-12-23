@@ -1,20 +1,21 @@
 extends Node2D
 
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
+
 const UpgradeTier = preload("res://scripts/visuals/upgrade_tier.gd")
 const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
-const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
-const INK := Color("#101318")
-const PANEL := Color("#1c2129")
-const FRAME := Color("#747b86")
-const BLUE := Color("#499bff")
-const TEXT := Color("#e9edf3")
+const INK = UITheme.INK
+const PANEL = UITheme.PANEL
+const FRAME = UITheme.FRAME
+const BLUE = UITheme.BLUE
+const TEXT = UITheme.TEXT
 const GOLD := Color("#e2bc67")
-const MUTED := Color("#aeb8c5")
+const MUTED = UITheme.MUTED
 const MIN_PANEL_SIZE := Vector2(860.0, 490.0)
 const COMPACT_WIDTH: float = 1100.0
 
-var minimum_border: int = 4
+var minimum_border: int = UITheme.BORDER
 var closing: bool = false
 var canvas: CanvasLayer
 var overlay: Control
@@ -142,29 +143,11 @@ func _ready() -> void:
 
 ## Create a square-edged HUD-style panel with fully opaque fill and uniform margins.
 func _style(fill: Color, outline: Color, border: int, margin: int = 8) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = outline
-	style.set_border_width_all(maxi(border, minimum_border))
-	style.content_margin_left = margin
-	style.content_margin_right = margin
-	style.content_margin_top = margin
-	style.content_margin_bottom = margin
-	return style
+	return UITheme.surface(fill, outline, maxi(border, minimum_border), margin)
 
-## Build theme colors and the same font family used by the compact player HUD.
+## Build shared theme colors and font at the current responsive scale.
 func _shop_theme() -> Theme:
-	var theme: Theme = Theme.new()
-	theme.default_font = FONT
-	theme.default_font_size = 22
-	theme.set_color("font_color", "Button", TEXT)
-	theme.set_color("font_disabled_color", "Button", MUTED)
-	theme.set_stylebox("normal", "Button", _style(PANEL, FRAME, 1))
-	theme.set_stylebox("hover", "Button", _style(Color("#253747"), BLUE, 2))
-	theme.set_stylebox("pressed", "Button", _style(Color("#20394c"), BLUE, 2))
-	theme.set_stylebox("disabled", "Button", _style(INK, Color("#353a43"), 1))
-	theme.set_stylebox("focus", "Button", _style(Color.TRANSPARENT, BLUE, 2))
-	return theme
+	return UITheme.build(22, minimum_border, 8, 20)
 
 ## Create a themed label with a requested font size and color.
 func _label(value: String, font_size: int, tint: Color) -> Label:

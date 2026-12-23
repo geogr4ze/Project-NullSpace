@@ -30,8 +30,11 @@ func _ready() -> void:
 	sandbox_panel = SandboxPanel.new()
 	add_child(sandbox_panel)
 	sandbox_panel.configure(STARTING_ENERGY, int(Shopcontrol.shopmoney))
+	sandbox_panel.dock_below(hud.get_node("Buttons/ShopTab"))
+	hud.status_hud.shop_row_changed.connect(sandbox_panel.follow_shop_row)
 	# Include the sandbox panel in the exact same proximity fade loop as HUD buttons.
 	hud.status_hud.tabs.append(sandbox_panel.panel)
+	hud.sandbox_panel = sandbox_panel
 	sandbox_panel.spawn_requested.connect(_spawn_selected)
 	sandbox_panel.energy_requested.connect(_spawn_portals)
 	sandbox_panel.wave_requested.connect(_start_selected_wave)
@@ -105,22 +108,19 @@ func _arena_bounds() -> Rect2:
 	return Rect2(inverse * view.position, inverse * view.end - inverse * view.position).abs()
 
 
-## Pick a random position just outside one of the four arena edges.
+## Pick a random position outside the right edge, matching the campaign's attack direction.
 func _random_edge_position() -> Vector2:
 	var bounds: Rect2 = _arena_bounds()
-	match randi_range(0, 3):
-		0:
-			return Vector2(bounds.position.x - SPAWN_MARGIN, randf_range(
-				bounds.position.y, bounds.end.y
-			))
-		1:
-			return Vector2(bounds.end.x + SPAWN_MARGIN, randf_range(
-				bounds.position.y, bounds.end.y
-			))
-		2:
-			return Vector2(randf_range(bounds.position.x, bounds.end.x),
-				bounds.position.y - SPAWN_MARGIN)
-	return Vector2(randf_range(bounds.position.x, bounds.end.x), bounds.end.y + SPAWN_MARGIN)
+	return Vector2(bounds.end.x + SPAWN_MARGIN, randf_range(bounds.position.y, bounds.end.y))
+
+
+## Route scheduled sandbox waves to the same right-edge spawn rule as manual random spawns.
+## Preserve explicit world positions used by the manual location picker.
+func spawn_enemy(enemy_type: int, generation: int = -1, spawn_id: int = -1,
+		spawn_position: Vector2 = Vector2.INF) -> EnemyShipScript:
+	var world_position: Vector2 = (_random_edge_position() if not spawn_position.is_finite()
+		else spawn_position)
+	return super.spawn_enemy(enemy_type, generation, spawn_id, world_position)
 
 
 ## Return a bounded, spaced grid of world positions near the clicked center.
@@ -145,7 +145,7 @@ func _formation_positions(center: Vector2, count: int) -> Array[Vector2]:
 
 
 ## Spawn the requested registered enemy type, up to the panel limit, independently of waves.
-## A non-finite viewport location selects random arena edges; finite clicks place a spaced group.
+## A non-finite viewport location selects the random right edge; finite clicks place a spaced group.
 func _spawn_selected(enemy_type: int, count: int, viewport_location: Vector2) -> void:
 	if hud.settings_menu.open or not Wavecontrol.enemies.has(enemy_type) or count <= 0:
 		return

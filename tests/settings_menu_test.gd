@@ -50,15 +50,25 @@ func _run() -> void:
 	_check(menu.reveal.clip_contents and menu.reveal.size.is_equal_approx(menu.panel.size),
 		"Opened settings use a fully revealed fixed-size panel")
 	await _test_layout(menu)
+	var saved_volume: int = Settingscontrol.value("master")
 	menu._select_tab("Audio")
+	_check(menu.tab_changing and menu.fraction == 1.0,
+		"Tab transition retracts only settings content")
+	await menu.content_tween.finished
+	await get_tree().process_frame
 	var slider: HSlider = menu.setting_controls["master"]
+	_check(Settingscontrol.value("master") == saved_volume,
+		"Animated slider values do not write preferences")
+	if menu.content_tween.is_running():
+		await menu.content_tween.finished
+	_check(slider.value == saved_volume, "Slider settles at the saved value")
 	slider.value = 37
 	_check(Settingscontrol.value("master") == 37, "Actual audio slider changes Master")
 	_check(slider.get_theme_stylebox("slider").get_minimum_size().y >= 14
 		and slider.get_theme_stylebox("grabber_area").get_minimum_size().y >= 14
 		and slider.get_theme_icon("grabber").get_size() == Vector2(14, 24),
 		"Audio slider uses a visible filled track and rectangular pixel handle")
-	menu._select_tab("Gameplay")
+	await menu._select_tab("Gameplay")
 	var toggle: Button = menu.setting_controls["damage_numbers"]
 	_check(toggle.text == "OFF" and toggle.size_flags_horizontal == Control.SIZE_SHRINK_BEGIN,
 		"Off state is explicit and the toggle does not stretch across the row")
@@ -71,7 +81,9 @@ func _run() -> void:
 		"Reset first requests confirmation without changing preferences")
 	menu._cancel_home()
 	_check(Settingscontrol.value("master") == 37, "Cancellation preserves preferences")
+	var outer_fraction: float = menu.fraction
 	menu._ask_home()
+	_check(menu.fraction == outer_fraction, "Return confirmation does not reopen outer panel")
 	_check(menu.confirming and get_tree().paused, "Home requires explicit confirmation")
 	menu._cancel_home()
 	menu.close_menu()
@@ -125,12 +137,27 @@ func _run() -> void:
 	current.hud.settings_menu.show_menu()
 	current.hud.settings_menu._ask_home()
 	current.hud.settings_menu._confirm_home()
+	await tree.process_frame
+	await current.hud.settings_menu.transition.finished
+	await tree.process_frame
+	_check(current.hud.power_down and Shopcontrol.shopmoney == 123.0,
+		"Paused shutdown renders a countdown without reducing real credits")
+	if current.hud.shutdown_tween != null and current.hud.shutdown_tween.is_running():
+		current.hud.shutdown_tween.custom_step(0.17)
+		_check(int(current.hud.get_node("MoneyCount").text.trim_prefix("$")) < 123
+			and Shopcontrol.shopmoney == 123.0, "Displayed money counts down independently")
 	await tree.scene_changed
 	await tree.process_frame
 	_check(tree.current_scene.scene_file_path == Settingscontrol.HOME and not tree.paused
 		and Wavecontrol.wave == 1 and Shopcontrol.shopmoney == 0.0
 		and Settingscontrol.value("master") == 37, "Confirmed home clears run but preserves preferences")
-	var home_menu: SettingsMenu = tree.current_scene.settings_menu
+	var home = tree.current_scene
+	_check(home.startup_running and home.settings_menu.gear_fraction == 0.0,
+		"Home return begins with a background-only intermission")
+	if home.startup_tween != null and home.startup_tween.is_running():
+		await home.startup_tween.finished
+	await tree.create_timer(0.25, true).timeout
+	var home_menu: SettingsMenu = home.settings_menu
 	_check(home_menu.launch_button.visible and not home_menu.launch_button.disabled,
 		"Home keeps its top-right settings button visible")
 	home_menu.launch_button.pressed.emit()
@@ -276,7 +303,7 @@ func _test_layout(menu: SettingsMenu) -> void:
 		_check(bounds.end.x <= menu.root.size.x + 1 and bounds.end.y <= menu.root.size.y + 1
 			and bounds.position.x >= 0 and bounds.position.y >= 0, "Panel fits %s" % size)
 		for tab: String in menu.TABS:
-			menu._select_tab(tab)
+			await menu._select_tab(tab)
 			await get_tree().process_frame
 			await get_tree().process_frame
 			for control: Control in menu.setting_controls.values():

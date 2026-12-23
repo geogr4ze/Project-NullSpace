@@ -817,7 +817,7 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		Savecontrol.add_stat("Damage taken", previous_health - health)
 		if health == 0:
 			fatal_enemy = attacker.duplicate()
-			fatal_attack = ["Collision", "Railgun projectile", "Void bomb", "Energy laser"][type]
+			fatal_attack = ["Contact Kill", "Railgun projectile", "Void bomb", "Energy laser"][type]
 		damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 		if type == RAILGUN:
 			var heading: Vector2 = travel.normalized()

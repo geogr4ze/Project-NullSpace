@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
+const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
+
 signal slot_selected(slot: int)
 signal dismissed
 var content: VBoxContainer
@@ -12,10 +15,10 @@ var clip: Control
 var line: ColorRect
 var transition: Tween
 var fraction: float = 0.0
+var border_width: int = UITheme.BORDER
 var confirming_slot: int = 0
 const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PANEL_SIZE := Vector2(760, 430)
-const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 
 ## Construct the slot chooser using the existing square-edged shop palette and font.
 func _ready() -> void:
@@ -43,13 +46,18 @@ func _ready() -> void:
 ## Update the centered logical layout whenever the window changes.
 func _layout() -> void:
 	Hologram.center(frame, shade.size, PANEL_SIZE)
+	var border: int = PixelAlignment.border_width(
+		get_viewport().get_final_transform().scaled(frame.scale))
+	if border != border_width:
+		border_width = border
+		panel.theme = UITheme.build(23, border_width, 10, 20)
 	panel.size = PANEL_SIZE
 	_set_reveal(fraction)
 
 ## Clip the panel and draw the same materialization edge used by Upgrade Bay.
 func _set_reveal(value: float) -> void:
 	fraction = value
-	Hologram.apply_clip(clip, panel, line, PANEL_SIZE, fraction)
+	Hologram.apply_clip(clip, panel, line, PANEL_SIZE, fraction, border_width)
 
 ## Reverse or restart a materialization from a known fraction without overlapping tweens.
 func _play_reveal(start: float, finish: float) -> void:
@@ -60,27 +68,11 @@ func _play_reveal(start: float, finish: float) -> void:
 
 ## Shared square-edged menu style with readable margins and theme colours.
 static func style(fill: Color, border: Color, margin: int = 12) -> StyleBoxFlat:
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = border
-	box.set_border_width_all(4)
-	box.content_margin_left = margin
-	box.content_margin_right = margin
-	box.content_margin_top = margin
-	box.content_margin_bottom = margin
-	return box
+	return UITheme.surface(fill, border, UITheme.BORDER, margin)
 
-## Return a new theme matching Upgrade Bay without mutating shared resources.
+## Return an independent theme using the shared menu standards.
 static func menu_theme() -> Theme:
-	var theme: Theme = Theme.new()
-	theme.default_font = FONT
-	theme.default_font_size = 23
-	theme.set_color("font_color", "Label", Color("#e9edf3"))
-	theme.set_stylebox("panel", "PanelContainer", style(Color("#101318"), Color("#499bff"), 20))
-	theme.set_stylebox("normal", "Button", style(Color("#1c2129"), Color("#747b86")))
-	theme.set_stylebox("hover", "Button", style(Color("#253747"), Color("#499bff")))
-	theme.set_stylebox("pressed", "Button", style(Color("#20394c"), Color("#499bff")))
-	return theme
+	return UITheme.build(23, UITheme.BORDER, 10, 20)
 
 ## Rebuild the three slot rows using current disk records, with delete confirmation.
 func refresh() -> void:
@@ -99,6 +91,7 @@ func refresh() -> void:
 		content.add_child(row)
 		var button: Button = Button.new()
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var summary: String = "New campaign"
 		if not data.is_empty():
 			var wave: int = data.auto.wave

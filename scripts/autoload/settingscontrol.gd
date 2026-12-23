@@ -29,6 +29,8 @@ var values: Dictionary = DEFAULTS.duplicate()
 var default_bindings: Dictionary = {}
 var config_path: String = SETTINGS_PATH
 var persist: bool = true
+# Transient presentation flag; not a preference and never written to disk.
+var home_reentry: bool = false
 
 ## Capture authored input bindings, initialize audio buses, then load only preferences.
 ## Headless runs do not read or write the player's real configuration.
@@ -255,6 +257,7 @@ func reset_defaults() -> void:
 func return_home(tree: SceneTree) -> Error:
 	var error: Error = tree.change_scene_to_file(HOME)
 	if error == OK:
+		home_reentry = true
 		Savecontrol.clear_session()
 		Wavecontrol.reset_run()
 		Modecontrol.reset_run()

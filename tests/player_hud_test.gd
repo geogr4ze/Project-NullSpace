@@ -121,7 +121,10 @@ func _test_style(status: StatusHUD) -> void:
 		var width: float = status.bar_font.get_string_size(
 			examples[index], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		_check(width + 2.0 * status.BAR_NUMBER_OUTLINE <= status.BAR_SIZES[index].x - 8.0,
-			"Bold value fits the unchanged gauge dimensions")
+			"Bold value fits the unchanged gauge width")
+		var height: float = status.bar_font.get_height(font_size) + 2.0 * status.BAR_NUMBER_OUTLINE
+		_check(height <= status.BAR_SIZES[index].y - 2.0 * PixelAlignment.border_width(
+			Transform2D.IDENTITY), "Bold text and outline fit inside the gauge border")
 
 ## Verify the broken shield is two substantial, disconnected fragments with a visible gap,
 ## unlike the single connected intact shield. Read only the cached masks.

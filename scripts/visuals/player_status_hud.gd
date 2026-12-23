@@ -1,16 +1,17 @@
 extends Node2D
 
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 
 const PlayerShip = preload("res://scripts/player.gd")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 
 signal shop_row_changed(row_y: float)
-const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
+const FONT = UITheme.FONT
 const TRANSITION_SECONDS: float = 0.30
-const COUNTER_SHIFT: float = 42.0
-const SHIELD_ROW_SHIFT: float = 37.0
-const COUNTER_ORIGIN_Y: float = 97.0
+const COUNTER_SHIFT: float = 52.0
+const SHIELD_ROW_SHIFT: float = 52.0
+const COUNTER_ORIGIN_Y: float = 130.0
 const COUNTER_SPACING: float = 41.0
 const SHOP_GAP: float = 12.0
 const COUNTER_FONT_SIZE: int = 31
@@ -49,9 +50,9 @@ const TRACK := Color("#343943")
 const TEXT := Color("#e9edf3")
 const COUNTER_COLORS: Array[Color] = [BLUE, Color("#e2bc67"), TEXT]
 const BAR_POSITIONS: Array[Vector2] = [
-	Vector2(BAR_ORIGIN_X, 20), Vector2(BAR_ORIGIN_X, 63), Vector2(BAR_ORIGIN_X, 100)
+	Vector2(BAR_ORIGIN_X, 20), Vector2(BAR_ORIGIN_X, 76), Vector2(BAR_ORIGIN_X, 128)
 ]
-const BAR_SIZES: Array[Vector2] = [Vector2(342, 38), Vector2(286, 29), Vector2(246, 29)]
+const BAR_SIZES: Array[Vector2] = [Vector2(342, 52), Vector2(286, 50), Vector2(246, 50)]
 
 
 # Display-only state shared by hull and shield. Actual game values never change here.
@@ -122,6 +123,8 @@ var overheat_elapsed: float = 0.0
 var bar_font := FontVariation.new()
 var health_display := VitalDisplay.new()
 var shield_display := VitalDisplay.new()
+var shutdown_fraction: float = 1.0
+var shutting_down: bool = false
 var row_opacity: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 ## Set HUD data sources and font family, using bold weight only for bar values.
@@ -195,7 +198,7 @@ func _sample_fps() -> void:
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
 ## Convert each HUD row to viewport coordinates so proximity fading follows responsive scaling.
 func _process(delta: float) -> void:
-	if not is_instance_valid(player):
+	if not is_instance_valid(player) or shutting_down:
 		return
 	var target: float = 1.0 if _should_show_heat() else 0.0
 	overheat_elapsed = overheat_elapsed + delta if player.m2_kill else 0.0
@@ -331,20 +334,21 @@ func _draw() -> void:
 			"%d / %d" % [_shield_points(), player.max_shield], BLUE, SHIELD_LOSS,
 			shield_transition)
 	if transition > 0.0:
-		var icon_alpha: float = smoothstep(0.22, 0.65, transition) * row_opacity[2]
-		var width_fraction: float = smoothstep(0.36, 1.0, transition)
+		var icon_alpha: float = smoothstep(0.22, 0.65, transition) * row_opacity[2] * shutdown_fraction
+		var width_fraction: float = smoothstep(0.36, 1.0, transition) * shutdown_fraction
 		var heat_fraction: float = clampf(player.laser_heat / maxf(player.maxoverheat, 0.001),
 			0.0, 1.0)
 		var heat_tint: Color = _heat_tint()
 		var icon_origin: Vector2 = _bar_icon_origin(2)
 		_draw_icon(2, icon_origin, heat_tint, icon_alpha)
-		_draw_gauge(2, heat_fraction, "%d%%" % ceili(100 * heat_fraction),
-			heat_tint, width_fraction, row_opacity[2])
+		_draw_gauge(2, heat_fraction * shutdown_fraction,
+			"%d%%" % ceili(100 * heat_fraction), heat_tint, width_fraction,
+			row_opacity[2] * shutdown_fraction)
 		_draw_steam(icon_origin, icon_alpha)
 	for index: int in counters.size():
 		var origin := Vector2(ICON_ORIGIN_X,
 			counters[index].position.y + (counters[index].size.y - ICON_SIZE) * 0.5)
-		_draw_icon(index + 3, origin, COUNTER_COLORS[index], row_opacity[index + 3])
+		_draw_icon(index + 3, origin, COUNTER_COLORS[index], row_opacity[index + 3] * shutdown_fraction)
 
 ## Return the vertical space reclaimed before the shield's expansion completes.
 func _missing_shield_space() -> float:
@@ -365,13 +369,13 @@ func _bar_icon_origin(index: int) -> Vector2:
 ## Draw a vital row and its damage flash, using live numbers and display-only fill fractions.
 func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: String,
 		tint: Color, loss_tint: Color, progress: float = 1.0) -> void:
-	var opacity: float = row_opacity[index]
+	var opacity: float = row_opacity[index] * shutdown_fraction
 	var icon_tint: Color = tint.lerp(Color.WHITE, display.flash_strength())
 	var icon_alpha: float = smoothstep(0.22, 0.65, progress) * opacity
-	var width_fraction: float = smoothstep(0.36, 1.0, progress)
+	var width_fraction: float = smoothstep(0.36, 1.0, progress) * shutdown_fraction
 	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, icon_alpha)
-	_draw_gauge(index, display.fill_fraction, value, tint, width_fraction, opacity,
-		display.trail_fraction, loss_tint)
+	_draw_gauge(index, display.fill_fraction * shutdown_fraction, value, tint,
+		width_fraction, opacity, display.trail_fraction * shutdown_fraction, loss_tint)
 
 ## Draw a gauge with independent width, solid fill and optional trailing damage segment.
 ## Draw bold live values directly over the fill with a subtle dark outline.
@@ -390,8 +394,8 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 			index != 2 or shield_transition <= 0.0 or shield_transition >= 1.0):
 		bounds = PixelAlignment.snap_rect(bounds, display_transform)
 	draw_rect(bounds, _alpha(INK, opacity))
-	draw_rect(bounds.grow(-border), _alpha(FRAME, opacity))
-	var track: Rect2 = bounds.grow(-2.0 * border)
+	draw_rect(bounds.grow(-1.0), _alpha(FRAME, opacity))
+	var track: Rect2 = bounds.grow(-border)
 	draw_rect(track, _alpha(TRACK, opacity))
 	var solid_width: float = track.size.x * clampf(fraction, 0.0, 1.0)
 	var trail_width: float = track.size.x * clampf(trail_fraction, 0.0, 1.0)
@@ -407,7 +411,7 @@ func _draw_gauge(index: int, fraction: float, value: String, tint: Color,
 	var font_size: int = 25 if index == 0 else 22
 	var text_width: float = bar_font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1,
 		font_size).x
-	if text_width + 2.0 * BAR_NUMBER_OUTLINE <= track.size.x:
+	if text_width + 2.0 * (BAR_NUMBER_OUTLINE + 2.0) <= track.size.x:
 		var baseline := Vector2(bounds.get_center().x - text_width / 2.0,
 			bounds.get_center().y + (bar_font.get_ascent(font_size)
 				- bar_font.get_descent(font_size)) / 2.0)
@@ -424,3 +428,15 @@ func _draw_icon(index: int, origin: Vector2, tint: Color, opacity: float) -> voi
 static func _alpha(color: Color, opacity: float) -> Color:
 	color.a *= opacity
 	return color
+
+
+## Freeze live sampling and scale only display opacity and gauge width during shutdown.
+## The actual counters and all resources remain untouched.
+func set_shutdown_fraction(value: float) -> void:
+	shutting_down = value < 1.0
+	shutdown_fraction = clampf(value, 0.0, 1.0)
+	for index: int in counters.size():
+		counters[index].modulate.a = row_opacity[index + 3] * shutdown_fraction
+	if is_instance_valid(fps_label):
+		fps_label.modulate.a = row_opacity[0] * shutdown_fraction
+	queue_redraw()

@@ -9,6 +9,12 @@ var status_hud: PlayerStatusHUD
 
 var wave_tween: Tween
 var energy_warning_tween: Tween
+var shutdown_tween: Tween
+var original_counter_text: Array[String] = []
+var original_wave_alpha: float = 0.0
+var power_down: bool = false
+var shutdown_values: Array[int] = []
+var sandbox_panel: CanvasLayer
 
 @onready var player: PlayerShipScript = $"../Player"
 @onready var wave_label: Label = $NextWaveMessage
@@ -49,6 +55,8 @@ func _center_wave_label() -> void:
 
 ## Show a temporary insufficient-energy message and replace any previous warning tween.
 func update_energy_low(energy: int) -> void:
+	if power_down:
+		return
 	$EnergyCount.text = str(energy) + " — Not enough energy"
 	if energy_warning_tween != null and energy_warning_tween.is_valid():
 		energy_warning_tween.kill()
@@ -63,6 +71,8 @@ func _restore_energy_label() -> void:
 
 ## Display only the current wave number, replacing the previous fade animation.
 func update_wave(wave: int) -> void:
+	if power_down:
+		return
 	wave_label.text = "Wave: %d" % wave
 	_center_wave_label()
 	if wave_tween != null and wave_tween.is_valid():
@@ -75,10 +85,14 @@ func update_wave(wave: int) -> void:
 
 ## Format the supplied balance as whole-dollar HUD text beside the money icon.
 func update_money(money: float) -> void:
+	if power_down:
+		return
 	$MoneyCount.text = "$%d" % int(money)
 
 ## Display energy remaining, or an out-of-energy message for nonpositive values.
 func update_energy(energy: int) -> void:
+	if power_down:
+		return
 	if energy <= 0:
 		$EnergyCount.text = "0 — Out of energy"
 	else:
@@ -86,4 +100,50 @@ func update_energy(energy: int) -> void:
 
 ## Replace HUD score text with the supplied total.
 func update_score(score: int) -> void:
+	if power_down:
+		return
 	$ScoreCount.text = str(score)
+
+
+## Animate a display-only systems shutdown while the arena remains paused.
+## No resource, save or score writes occur; the real scene is released by the caller.
+func shutdown() -> void:
+	if power_down:
+		return
+	power_down = true
+	original_counter_text.assign([$EnergyCount.text, $MoneyCount.text, $ScoreCount.text])
+	original_wave_alpha = wave_label.modulate.a
+	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney),
+		int($ScoreCount.text)])
+	if wave_tween != null and wave_tween.is_valid():
+		wave_tween.kill()
+	if energy_warning_tween != null and energy_warning_tween.is_valid():
+		energy_warning_tween.kill()
+	$Buttons.retract_for_shutdown()
+	if is_instance_valid(sandbox_panel):
+		sandbox_panel.retract_for_shutdown()
+	shutdown_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	shutdown_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	shutdown_tween.tween_method(_set_shutdown, 1.0, 0.0, 0.48)
+	await shutdown_tween.finished
+
+## Update only rendered values, preserving their existing formatting, font and color.
+func _set_shutdown(remaining: float) -> void:
+	$EnergyCount.text = str(roundi(shutdown_values[0] * remaining))
+	$MoneyCount.text = "$%d" % roundi(shutdown_values[1] * remaining)
+	$ScoreCount.text = str(roundi(shutdown_values[2] * remaining))
+	wave_label.modulate.a = minf(wave_label.modulate.a, remaining)
+	status_hud.set_shutdown_fraction(remaining)
+
+## Recover the pre-shutdown visual state if loading the main menu fails.
+func recover_shutdown() -> void:
+	if not power_down:
+		return
+	power_down = false
+	for index: int in original_counter_text.size():
+		status_hud.counters[index].text = original_counter_text[index]
+	status_hud.set_shutdown_fraction(1.0)
+	wave_label.modulate.a = original_wave_alpha
+	$Buttons.recover_shutdown()
+	if is_instance_valid(sandbox_panel):
+		sandbox_panel.recover_shutdown()

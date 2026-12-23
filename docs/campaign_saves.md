@@ -58,7 +58,15 @@ queued tiers remain gold until purchase, then transition to blue.
 All main, campaign and sandbox scenes instance the same viewport-covering
 background. Save selection, results, settings, confirmation panels and
 the Upgrade Bay use clipped holographic materialization (the content never
-stretches); the sandbox also reveals/retracts its control panel.
+stretches); the sandbox control panel docks under the left HUD and automatic
+enemies enter from the right. All menus use the common three-pixel theme with
+responsive text padding. Settings tab content fades/reveals independently of
+the outer panel, and animated slider values never write preferences.
+
+Returning to main menu closes the modal, retracts the HUD and counts the
+displayed resources and score down to zero without mutating the saved run.
+The same background remains during a short intermission before the navigation
+buttons materialize from their centers and the settings gear drops into place.
 
 ## Validation
 
