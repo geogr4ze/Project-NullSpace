@@ -54,7 +54,7 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	var statistics: Dictionary = Savecontrol.normalized_stats(result.get("stats", {}))
 	summary.add_child(_label("FINAL SCORE", 20, Color("#aeb8c5")))
 	summary.add_child(_label(str(result.get("score", 0)), 54, Color("#e2bc67")))
-	var seconds: int = int(statistics["Combat seconds"])
+	var seconds: int = int(statistics["combat_seconds"])
 	summary.add_child(_label("Wave %d   |   %02d:%02d" % [
 		result.get("wave", Wavecontrol.wave), floori(seconds / 60.0), seconds % 60], 22))
 	if not won:
@@ -72,16 +72,16 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	groups.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	groups.add_theme_constant_override("separation", 10)
 	scroll.add_child(groups)
-	_add_group(groups, "COMBAT", ["Damage dealt", "Damage taken", "Enemies defeated",
-		"Hull healed", "Shield recovered", "Best kill streak"], statistics)
-	_add_group(groups, "PRIMARY WEAPONS", ["Default shots", "Shockwave shots",
-		"Laser shots"], statistics)
-	_add_group(groups, "ALTERNATE ABILITIES", ["Dashes used", "Stun pulses used",
-		"Gravity wells used", "Dash kills", "Stunned kills", "Gravity well kills"], statistics)
-	_add_group(groups, "ECONOMY", ["Credits earned", "Credits spent", "Energy collected",
-		"Energy consumed"], statistics)
-	_add_group(groups, "SCORING", ["Enhanced kills", "Kill bonus score", "Wave bonus score",
-		"Flawless waves"], statistics)
+	_add_group(groups, "COMBAT", ["damage_dealt", "damage_taken", "enemies_defeated",
+		"hull_healed", "shield_recovered", "best_kill_streak"], statistics)
+	_add_group(groups, "PRIMARY WEAPONS", ["primary1_shots", "primary2_shots",
+		"primary3_shots"], statistics)
+	_add_group(groups, "ALTERNATE ABILITIES", ["alternate1_used", "alternate2_used",
+		"alternate3_used", "alternate1_kills", "alternate2_kills", "alternate3_kills"], statistics)
+	_add_group(groups, "ECONOMY", ["credits_earned", "credits_spent", "energy_collected",
+		"energy_consumed"], statistics)
+	_add_group(groups, "SCORING", ["enhanced_kills", "kill_bonus_score", "wave_bonus_score",
+		"flawless_waves"], statistics)
 	can_resume = Savecontrol.enabled() and not Savecontrol.record.is_empty() and (
 		not Savecontrol.record.get("ended", false)) and (won or Wavecontrol.wave <= 50) and (
 		result.get("saved", true))
@@ -137,7 +137,7 @@ func _add_killer(parent: VBoxContainer, result: Dictionary) -> void:
 		sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		parent.add_child(sprite)
 	var name_label: Label = _label("%s%s" % ["Enhanced " if killer.get("enhanced", false) else "",
-		killer.get("name", "Unknown")], 30)
+		Wavecontrol.enemy_display_name(killer.get("enemy_id", ""), killer.get("name", "Unknown"))], 30)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(name_label)
 	var attack: String = result.get("attack", "")
@@ -172,7 +172,7 @@ func _add_group(parent: VBoxContainer, heading: String, keys: Array, stats: Dict
 		var labels: VBoxContainer = VBoxContainer.new()
 		labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(labels)
-		labels.add_child(_label(key, 17, Color("#aeb8c5")))
+		labels.add_child(_label(Savecontrol.STAT_NAMES[key], 17, Color("#aeb8c5")))
 		labels.add_child(_label(str(int(stats.get(key, 0))), 27))
 
 ## Preserve the fixed logical layout across screen sizes, with scrollable categories inside.
@@ -212,9 +212,11 @@ func _reload() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
 	var tree: SceneTree = get_tree()
+	Settingscontrol.gameplay_entry = true
 	var error: Error = tree.reload_current_scene()
 	tree.paused = false
 	if error != OK:
+		Settingscontrol.gameplay_entry = false
 		push_error("Could not restart: " + str(error))
 		tree.paused = true
 		restarting = false
@@ -232,7 +234,7 @@ func _home() -> void:
 func _leave_for_home() -> void:
 	await _retract_result()
 	result_shade.hide()
-	var hud: Node = get_parent().get_node_or_null("UI")
+	var hud: Node = get_parent().get_node_or_null("game_hud")
 	if hud != null and hud.has_method("shutdown"):
 		await hud.shutdown()
 	var error: Error = Settingscontrol.return_home(get_tree())

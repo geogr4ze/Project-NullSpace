@@ -17,14 +17,23 @@ func _run() -> void:
 	_check(Savecontrol.save_snapshot(first, true), "initial save")
 	_check(Savecontrol.last_opened_slot() == 1, "first successful save establishes quick resume")
 	var legacy: Dictionary = Savecontrol.read_slot(1)
+	legacy.version = 1
 	for snapshot: Dictionary in [legacy.auto, legacy.checkpoint]:
-		for key: String in Savecontrol.new_stats():
-			if key not in ["Damage dealt", "Damage taken", "Hull healed", "Shield recovered",
-				"Enemies defeated", "Credits earned", "Energy collected", "Combat seconds"]:
-				snapshot.stats.erase(key)
+		snapshot.levels = {"weapon": 2, "unlock_mode1": 1, "wave_damage": 1}
+		var old_stats: Dictionary = {}
+		for old_key: String in Savecontrol.LEGACY_STATS:
+			var key: String = Savecontrol.LEGACY_STATS[old_key]
+			if key in ["damage_dealt", "damage_taken", "hull_healed", "shield_recovered",
+					"enemies_defeated", "credits_earned", "energy_collected", "combat_seconds"]:
+				old_stats[old_key] = snapshot.stats[key]
+		old_stats["Default shots"] = 17
+		snapshot.stats = old_stats
 	_check(Savecontrol.write_slot(1, legacy), "write previous-format save")
-	_check(Savecontrol.select_slot(1) and Savecontrol.stats["Credits spent"] == 0,
-		"Missing historical counters migrate to zero")
+	_check(Savecontrol.select_slot(1) and Savecontrol.stats["credits_spent"] == 0
+		and Savecontrol.stats["primary1_shots"] == 17
+		and Savecontrol.record.auto.levels.get("primary1_damage") == 2
+		and Savecontrol.record.checkpoint.levels.get("primary2_damage") == 1,
+		"Legacy display statistics and purchased upgrades migrate without loss")
 	Wavecontrol.wave_active = true
 	_check(Savecontrol.score_kill(10, false, true, false, false) == 15,
 		"Stunned enemy grants 50 percent extra score")
@@ -129,8 +138,8 @@ func _test_live_campaign() -> void:
 	var purchased: Dictionary = Savecontrol.read_slot(3)
 	_check(purchased.auto.health == 43 and purchased.auto.levels.hull == 1
 		and purchased.checkpoint.health == 33, "confirmed purchases update only autosave")
-	_check(purchased.auto.stats["Credits spent"] == 45
-		and purchased.checkpoint.stats["Credits spent"] == 0,
+	_check(purchased.auto.stats["credits_spent"] == 45
+		and purchased.checkpoint.stats["credits_spent"] == 0,
 		"Credit spending persists only after a confirmed transaction")
 	arena.free()
 	Wavecontrol.reset_run()
@@ -145,7 +154,7 @@ func _test_live_campaign() -> void:
 	_check(arena.hud.wave_label.text.is_empty(), "Restoring an idle save does not announce a wave")
 	var overlay: CanvasLayer = load("res://scripts/game_over_overlay.gd").new()
 	arena.add_child(overlay)
-	var icon: Texture2D = load("res://scripts/visuals/stat_glyphs.gd").texture("Damage dealt")
+	var icon: Texture2D = load("res://scripts/visuals/stat_glyphs.gd").texture("damage_dealt")
 	overlay.show_result(false, {"wave": 11, "score": 500, "stats": Savecontrol.stats,
 		"killer": {"name": "Test enemy", "texture": icon}, "attack": "Contact"})
 	await get_tree().process_frame
@@ -188,8 +197,8 @@ func _test_empty_home() -> void:
 			and art.get_parent().layer == home_art.get_parent().layer,
 			"Each scene uses the same shared background art and scaling")
 		arena.free()
-	_check(not home.has_node("Button2"), "Obsolete hidden Settings button is removed")
-	home.get_node("Button").pressed.emit()
+	_check(not home.has_node("autoplay_button"), "Obsolete hidden Settings button is removed")
+	home.get_node("start_button").pressed.emit()
 	var chooser = home.campaign_menu
 	_check(is_instance_valid(chooser) and not home.loading,
 		"Start opens the selector when no last save exists")
@@ -216,7 +225,7 @@ func _test_quick_resume() -> void:
 	tree.root.add_child(home)
 	tree.current_scene = home
 	await tree.process_frame
-	home.get_node("Button3").pressed.emit()
+	home.get_node("saves_button").pressed.emit()
 	var chooser = home.campaign_menu
 	_check(is_instance_valid(chooser) and not home.loading,
 		"Saves explicitly opens the selector even when quick resume is available")
@@ -227,8 +236,17 @@ func _test_quick_resume() -> void:
 	chooser._close()
 	await chooser.transition.finished
 	await tree.process_frame
-	home.get_node("Button").pressed.emit()
+	home.get_node("start_button").pressed.emit()
 	await tree.scene_changed
+	var hud = tree.current_scene.hud
+	_check(hud.powering_up and tree.paused and not Wavecontrol.can_start_wave(),
+		"Gameplay starts locked while the restored gauges power up")
+	_check(hud.status_hud.shutdown_fraction < 1.0,
+		"Gameplay gauge begins retracted")
+	while hud.powering_up:
+		await tree.process_frame
+	_check(not tree.paused and hud.status_hud.shutdown_fraction == 1.0,
+		"Power-up releases the arena after full HUD restoration")
 	_check(tree.current_scene.scene_file_path == "res://scenes/main.tscn"
 		and Savecontrol.active_slot == 3 and Wavecontrol.wave == 11,
 		"Start loads the most recently opened save without an intermediate selector")

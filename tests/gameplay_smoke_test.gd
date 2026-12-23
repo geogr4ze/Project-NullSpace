@@ -22,7 +22,7 @@ func _run() -> void:
 	get_tree().current_scene = main
 	await get_tree().process_frame
 	var player: CharacterBody2D = main.get_node("Player")
-	var buttons: Node2D = main.get_node("UI/Buttons")
+	var buttons: Node2D = main.get_node("game_hud/combat_controls")
 	_check(int(player.get("health")) == 50 and int(player.get("shield")) == 0
 		and int(player.get("energy")) == 150, "Initial player stats and campaign energy")
 	buttons.call("play_pause_control")
@@ -45,6 +45,11 @@ func _run() -> void:
 	if overlay != null:
 		overlay.call("_restart")
 		await get_tree().scene_changed
+		var entry_hud = get_tree().current_scene.hud
+		_check(entry_hud.powering_up and get_tree().paused,
+			"Restart starts with a locked power-up animation")
+		while entry_hud.powering_up:
+			await get_tree().process_frame
 		_check(not get_tree().paused and Wavecontrol.wave == 1 and not Wavecontrol.finished, "restart resumes a clean run")
 		_check(
 			get_tree().current_scene != null
@@ -53,12 +58,12 @@ func _run() -> void:
 		)
 		var restarted: Node = get_tree().current_scene
 		_check(restarted.get_node("Player").energy == 150, "Restart restores campaign energy")
-		restarted.get_node("UI/Buttons").shop_control()
+		restarted.get_node("game_hud/combat_controls").shop_control()
 		_check(Shopcontrol.shop_open and not get_tree().paused,
 			"Shop opens over a live restarted arena")
 		Signalbus.player_death.emit()
 		_check(not Shopcontrol.shop_open and get_tree().paused
-			and restarted.get_node("UI/Shop").is_queued_for_deletion(),
+			and restarted.get_node("game_hud/Shop").is_queued_for_deletion(),
 			"Death closes the shop without unpausing the result screen")
 	else:
 		get_tree().paused = false

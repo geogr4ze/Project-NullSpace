@@ -31,7 +31,7 @@ func _run() -> void:
 	arena.ship.set_physics_process(false)
 	await get_tree().process_frame
 	var menu: SettingsMenu = arena.hud.settings_menu
-	_check(arena.ship.energy == 150 and arena.hud.get_node("EnergyCount").text == "150",
+	_check(arena.ship.energy == 150 and arena.hud.get_node("energy_count").text == "150",
 		"Campaign starts at exactly 150 energy in both state and HUD")
 	menu.set_process(false)
 	_test_gear(menu)
@@ -50,25 +50,25 @@ func _run() -> void:
 	_check(menu.reveal.clip_contents and menu.reveal.size.is_equal_approx(menu.panel.size),
 		"Opened settings use a fully revealed fixed-size panel")
 	await _test_layout(menu)
-	var saved_volume: int = Settingscontrol.value("master")
-	menu._select_tab("Audio")
+	var saved_volume: int = Settingscontrol.value("master_volume")
+	menu._select_tab("audio")
 	_check(menu.tab_changing and menu.fraction == 1.0,
 		"Tab transition retracts only settings content")
 	await menu.content_tween.finished
 	await get_tree().process_frame
-	var slider: HSlider = menu.setting_controls["master"]
-	_check(Settingscontrol.value("master") == saved_volume,
+	var slider: HSlider = menu.setting_controls["master_volume"]
+	_check(Settingscontrol.value("master_volume") == saved_volume,
 		"Animated slider values do not write preferences")
 	if menu.content_tween.is_running():
 		await menu.content_tween.finished
 	_check(slider.value == saved_volume, "Slider settles at the saved value")
 	slider.value = 37
-	_check(Settingscontrol.value("master") == 37, "Actual audio slider changes Master")
+	_check(Settingscontrol.value("master_volume") == 37, "Actual audio slider changes Master")
 	_check(slider.get_theme_stylebox("slider").get_minimum_size().y >= 14
 		and slider.get_theme_stylebox("grabber_area").get_minimum_size().y >= 14
 		and slider.get_theme_icon("grabber").get_size() == Vector2(14, 24),
 		"Audio slider uses a visible filled track and rectangular pixel handle")
-	await menu._select_tab("Gameplay")
+	await menu._select_tab("gameplay")
 	var toggle: Button = menu.setting_controls["damage_numbers"]
 	_check(toggle.text == "OFF" and toggle.size_flags_horizontal == Control.SIZE_SHRINK_BEGIN,
 		"Off state is explicit and the toggle does not stretch across the row")
@@ -77,10 +77,10 @@ func _run() -> void:
 		and toggle.icon_alignment == HORIZONTAL_ALIGNMENT_RIGHT,
 		"Actual gameplay toggle enables damage readouts and changes its pixel state")
 	menu._ask_reset()
-	_check(menu.confirm_reset and Settingscontrol.value("master") == 37,
+	_check(menu.confirm_reset and Settingscontrol.value("master_volume") == 37,
 		"Reset first requests confirmation without changing preferences")
 	menu._cancel_home()
-	_check(Settingscontrol.value("master") == 37, "Cancellation preserves preferences")
+	_check(Settingscontrol.value("master_volume") == 37, "Cancellation preserves preferences")
 	var outer_fraction: float = menu.fraction
 	menu._ask_home()
 	_check(menu.fraction == outer_fraction, "Return confirmation does not reopen outer panel")
@@ -93,8 +93,8 @@ func _run() -> void:
 		"Resume restores gameplay and HUD without changing the current scene")
 	Wavecontrol.stop_run()
 	var enemy: EnemyShip = await _test_damage_lifetime(arena)
-	Settingscontrol.set_value("particles", 0)
-	Settingscontrol.set_value("glow", 0)
+	Settingscontrol.set_value("particle_density", 0)
+	Settingscontrol.set_value("glow_intensity", 0)
 	_check(Settingscontrol.particle_count(50) == 0 and enemy.ship_glow.modulate.a == 0.0,
 		"Visual intensity settings affect actual cosmetic work and halo opacity")
 	arena.free()
@@ -144,13 +144,13 @@ func _run() -> void:
 		"Paused shutdown renders a countdown without reducing real credits")
 	if current.hud.shutdown_tween != null and current.hud.shutdown_tween.is_running():
 		current.hud.shutdown_tween.custom_step(0.17)
-		_check(int(current.hud.get_node("MoneyCount").text.trim_prefix("$")) < 123
+		_check(int(current.hud.get_node("money_count").text.trim_prefix("$")) < 123
 			and Shopcontrol.shopmoney == 123.0, "Displayed money counts down independently")
 	await tree.scene_changed
 	await tree.process_frame
 	_check(tree.current_scene.scene_file_path == Settingscontrol.HOME and not tree.paused
 		and Wavecontrol.wave == 1 and Shopcontrol.shopmoney == 0.0
-		and Settingscontrol.value("master") == 37, "Confirmed home clears run but preserves preferences")
+		and Settingscontrol.value("master_volume") == 37, "Confirmed home clears run but preserves preferences")
 	var home = tree.current_scene
 	_check(home.startup_running and home.settings_menu.gear_fraction == 0.0,
 		"Home return begins with a background-only intermission")
@@ -164,7 +164,7 @@ func _run() -> void:
 	_check(home_menu.open and not tree.paused, "Home Settings works without pausing the menu")
 	home_menu._ask_reset()
 	home_menu._confirm_reset()
-	_check(Settingscontrol.value("master") != 37, "Confirming reset restores defaults")
+	_check(Settingscontrol.value("master_volume") != 37, "Confirming reset restores defaults")
 	Settingscontrol.persist = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
 	tree.quit(1 if failures > 0 else 0)
@@ -226,7 +226,7 @@ func _test_fps(arena: Main) -> void:
 
 ## Exercise real enemy and player damage after effects expire or are evicted by the visual cap.
 func _test_damage_lifetime(arena: Main) -> EnemyShip:
-	arena.spawn_enemy(Wavecontrol.TANK)
+	arena.spawn_enemy(Wavecontrol.ENEMY4)
 	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1]
 	enemy.set_physics_process(false)
 	var health: int = enemy.health
@@ -269,8 +269,8 @@ func _test_damage_lifetime(arena: Main) -> EnemyShip:
 
 ## Check real buses, conflict detection, saved values, restored bindings and defaults.
 func _test_preferences() -> void:
-	Settingscontrol.set_value("master", 42)
-	Settingscontrol.set_value("music", 0)
+	Settingscontrol.set_value("master_volume", 42)
+	Settingscontrol.set_value("music_volume", 0)
 	_check(is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.42))
 		and AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")), "Audio buses use linear sliders")
 	var key: InputEventKey = InputEventKey.new()
@@ -279,13 +279,25 @@ func _test_preferences() -> void:
 		and Settingscontrol.binding_name("shop") == "K", "Rebinding applies to InputMap")
 	_check(not Settingscontrol.rebind("next_wave", key).is_empty(),
 		"A conflicting binding is rejected")
-	Settingscontrol.values["master"] = 100
+	# Re-create an older settings file using the prior persisted identifiers.
+	var legacy: ConfigFile = ConfigFile.new()
+	_check(legacy.load(Settingscontrol.config_path) == OK, "Read settings fixture")
+	for preference: String in Settingscontrol.LEGACY_SETTINGS:
+		var old_key: String = Settingscontrol.LEGACY_SETTINGS[preference]
+		legacy.set_value("settings", old_key, legacy.get_value("settings", preference))
+		legacy.erase_section_key("settings", preference)
+	for action: String in Settingscontrol.LEGACY_ACTIONS:
+		var old_action: String = Settingscontrol.LEGACY_ACTIONS[action]
+		legacy.set_value("bindings", old_action, legacy.get_value("bindings", action))
+		legacy.erase_section_key("bindings", action)
+	_check(legacy.save(Settingscontrol.config_path) == OK, "Write legacy settings fixture")
+	Settingscontrol.values["master_volume"] = 100
 	InputMap.action_erase_events("shop")
 	Settingscontrol.load_preferences()
-	_check(Settingscontrol.value("master") == 42 and Settingscontrol.binding_name("shop") == "K",
+	_check(Settingscontrol.value("master_volume") == 42 and Settingscontrol.binding_name("shop") == "K",
 		"Preferences and rebound input restore from their separate settings file")
 	Settingscontrol.reset_defaults()
-	_check(Settingscontrol.value("master") == 100 and Settingscontrol.binding_name("shop") == "M"
+	_check(Settingscontrol.value("master_volume") == 100 and Settingscontrol.binding_name("shop") == "M"
 		and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")), "Reset restores defaults")
 
 

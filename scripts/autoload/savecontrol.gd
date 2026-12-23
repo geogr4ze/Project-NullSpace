@@ -1,7 +1,7 @@
 extends Node
 
 const SLOT_COUNT: int = 3
-const VERSION: int = 1
+const VERSION: int = 2
 var directory: String = "user://campaigns"
 var active_slot: int = 0
 var record: Dictionary = {}
@@ -9,8 +9,100 @@ var stats: Dictionary = {}
 var last_error: String = ""
 var streak: int = 0
 var streak_remaining: float = 0.0
-const PRIMARY_STATS: Array[String] = ["Default shots", "Shockwave shots", "Laser shots"]
-const ALTERNATE_STATS: Array[String] = ["Dashes used", "Stun pulses used", "Gravity wells used"]
+const STAT_NAMES: Dictionary = {
+	"damage_dealt": "Damage dealt",
+	"damage_taken": "Damage taken",
+	"hull_healed": "Hull healed",
+	"shield_recovered": "Shield recovered",
+	"enemies_defeated": "Enemies defeated",
+	"credits_earned": "Credits earned",
+	"energy_collected": "Energy collected",
+	"combat_seconds": "Combat seconds",
+	"credits_spent": "Credits spent",
+	"energy_consumed": "Energy consumed",
+	"primary1_shots": Modecontrol.DISPLAY_NAMES[0] + " shots",
+	"primary2_shots": Modecontrol.DISPLAY_NAMES[1] + " shots",
+	"primary3_shots": Modecontrol.DISPLAY_NAMES[2] + " shots",
+	"alternate1_used": "Dashes used",
+	"alternate2_used": "Stun pulses used",
+	"alternate3_used": "Gravity wells used",
+	"alternate1_kills": "Dash kills",
+	"alternate2_kills": "Stunned kills",
+	"alternate3_kills": "Gravity well kills",
+	"enhanced_kills": "Enhanced kills",
+	"kill_bonus_score": "Kill bonus score",
+	"wave_bonus_score": "Wave bonus score",
+	"flawless_waves": "Flawless waves",
+	"best_kill_streak": "Best kill streak",
+}
+const LEGACY_STATS: Dictionary = {
+	"Damage dealt": "damage_dealt",
+	"Damage taken": "damage_taken",
+	"Hull healed": "hull_healed",
+	"Shield recovered": "shield_recovered",
+	"Enemies defeated": "enemies_defeated",
+	"Credits earned": "credits_earned",
+	"Energy collected": "energy_collected",
+	"Combat seconds": "combat_seconds",
+	"Credits spent": "credits_spent",
+	"Energy consumed": "energy_consumed",
+	"Default shots": "primary1_shots",
+	"Shockwave shots": "primary2_shots",
+	"Laser shots": "primary3_shots",
+	"Dashes used": "alternate1_used",
+	"Stun pulses used": "alternate2_used",
+	"Gravity wells used": "alternate3_used",
+	"Dash kills": "alternate1_kills",
+	"Stunned kills": "alternate2_kills",
+	"Gravity well kills": "alternate3_kills",
+	"Enhanced kills": "enhanced_kills",
+	"Kill bonus score": "kill_bonus_score",
+	"Wave bonus score": "wave_bonus_score",
+	"Flawless waves": "flawless_waves",
+	"Best kill streak": "best_kill_streak",
+}
+const LEGACY_UPGRADES: Dictionary = {
+	"unlock_mode1": "unlock_primary2",
+	"unlock_mode2": "unlock_primary3",
+	"weapon": "primary1_damage",
+	"fire_rate": "primary1_fire_rate",
+	"autofire": "primary1_autofire",
+	"accuracy": "primary1_accuracy",
+	"bullet_speed": "primary1_speed",
+	"bullet_range": "primary1_range",
+	"bullet_pierce": "primary1_pierce",
+	"blade_size": "alternate1_blade_size",
+	"dash_distance": "alternate1_distance",
+	"dash_speed": "alternate1_speed",
+	"dash_charge": "alternate1_charge",
+	"dash_cooldown": "alternate1_cooldown",
+	"dash_damage": "alternate1_damage",
+	"wave_damage": "primary2_damage",
+	"wave_range": "primary2_range",
+	"wave_speed": "primary2_speed",
+	"wave_charge": "primary2_charge",
+	"wave_pierce": "primary2_pierce",
+	"stun_radius": "alternate2_radius",
+	"stun_duration": "alternate2_duration",
+	"stun_cooldown": "alternate2_cooldown",
+	"stun_force": "alternate2_force",
+	"stun_energy": "alternate2_energy",
+	"laser_damage": "primary3_damage",
+	"laser_efficiency": "primary3_efficiency",
+	"laser_range": "primary3_range",
+	"laser_charge": "primary3_charge",
+	"laser_turn": "primary3_turn",
+	"anchor_radius": "alternate3_radius",
+	"anchor_force": "alternate3_force",
+	"anchor_duration": "alternate3_duration",
+	"anchor_distance": "alternate3_distance",
+	"anchor_charge": "alternate3_charge",
+	"anchor_cooldown": "alternate3_cooldown",
+	"anchor_energy": "alternate3_energy",
+	"anchor_heat": "alternate3_heat",
+}
+const PRIMARY_STATS: Array[String] = ["primary1_shots", "primary2_shots", "primary3_shots"]
+const ALTERNATE_STATS: Array[String] = ["alternate1_used", "alternate2_used", "alternate3_used"]
 
 ## Return the path for an individual slot; callers must validate the slot first.
 func slot_path(slot: int) -> String:
@@ -18,14 +110,14 @@ func slot_path(slot: int) -> String:
 
 ## Return a fresh set of run counters (actual damage and recovered points).
 func new_stats() -> Dictionary:
-	return {"Damage dealt": 0, "Damage taken": 0, "Hull healed": 0,
-		"Shield recovered": 0, "Enemies defeated": 0, "Credits earned": 0.0,
-		"Energy collected": 0, "Combat seconds": 0.0, "Credits spent": 0.0,
-		"Energy consumed": 0, "Default shots": 0, "Shockwave shots": 0, "Laser shots": 0,
-		"Dashes used": 0, "Stun pulses used": 0, "Gravity wells used": 0,
-		"Dash kills": 0, "Stunned kills": 0, "Gravity well kills": 0, "Enhanced kills": 0,
-		"Kill bonus score": 0, "Wave bonus score": 0, "Flawless waves": 0,
-		"Best kill streak": 0}
+	return {"damage_dealt": 0, "damage_taken": 0, "hull_healed": 0,
+		"shield_recovered": 0, "enemies_defeated": 0, "credits_earned": 0.0,
+		"energy_collected": 0, "combat_seconds": 0.0, "credits_spent": 0.0,
+		"energy_consumed": 0, "primary1_shots": 0, "primary2_shots": 0, "primary3_shots": 0,
+		"alternate1_used": 0, "alternate2_used": 0, "alternate3_used": 0,
+		"alternate1_kills": 0, "alternate2_kills": 0, "alternate3_kills": 0, "enhanced_kills": 0,
+		"kill_bonus_score": 0, "wave_bonus_score": 0, "flawless_waves": 0,
+		"best_kill_streak": 0}
 
 ## Return true only for a selected, non-sandbox campaign.
 func enabled() -> bool:
@@ -43,9 +135,29 @@ func clear_session() -> void:
 	stats = new_stats()
 	reset_streak()
 
+## Translate old display-text statistics and upgrade IDs without dropping unknown keys.
+## Reject ambiguous duplicate identifiers; no disk writes occur during migration.
+func _canonical_snapshot(snapshot: Variant) -> Dictionary:
+	if not snapshot is Dictionary:
+		return {}
+	var result: Dictionary = snapshot.duplicate(true)
+	for section: String in ["levels", "stats"]:
+		if not result.get(section) is Dictionary:
+			return {}
+		var aliases: Dictionary = LEGACY_UPGRADES if section == "levels" else LEGACY_STATS
+		var translated: Dictionary = {}
+		for key: Variant in result[section]:
+			var canonical: Variant = aliases.get(key, key)
+			if translated.has(canonical):
+				return {}
+			translated[canonical] = result[section][key]
+		result[section] = translated
+	return result
+
 ## Validate a snapshot's required types, bounds and known purchased upgrade IDs.
 func valid_snapshot(value: Variant) -> bool:
-	if not value is Dictionary:
+	value = _canonical_snapshot(value)
+	if value.is_empty():
 		return false
 	for key: String in ["wave", "health", "shield", "energy", "score", "mode"]:
 		if not value.get(key) is int or value[key] < 0:
@@ -70,8 +182,8 @@ func valid_snapshot(value: Variant) -> bool:
 		var requirement: String = Shopcontrol.UPGRADES[id].requires
 		if not requirement.is_empty() and value.levels.get(requirement, 0) == 0:
 			return false
-	for key: String in ["Damage dealt", "Damage taken", "Hull healed", "Shield recovered",
-		"Enemies defeated", "Credits earned", "Energy collected", "Combat seconds"]:
+	for key: String in ["damage_dealt", "damage_taken", "hull_healed", "shield_recovered",
+		"enemies_defeated", "credits_earned", "energy_collected", "combat_seconds"]:
 		if not value.stats.has(key):
 			return false
 	for key: String in new_stats():
@@ -88,14 +200,24 @@ func read_slot(slot: int) -> Dictionary:
 	if file == null:
 		return {}
 	var data: Variant = file.get_var(false)
-	if file.get_error() != OK or not data is Dictionary or data.get("version") != VERSION:
+	if file.get_error() != OK or not data is Dictionary or data.get("version") not in [1, VERSION]:
 		return {}
-	if not data.get("ended") is bool or not valid_snapshot(data.get("auto")):
+	if not data.get("ended") is bool:
 		return {}
-	if not valid_snapshot(data.get("checkpoint")):
-		return {}
-	data.auto.stats = normalized_stats(data.auto.stats)
-	data.checkpoint.stats = normalized_stats(data.checkpoint.stats)
+	for section: String in ["auto", "checkpoint"]:
+		var snapshot: Dictionary = _canonical_snapshot(data.get(section))
+		if not valid_snapshot(snapshot):
+			return {}
+		snapshot.stats = normalized_stats(snapshot.stats)
+		data[section] = snapshot
+	data["version"] = VERSION
+	if data.get("final_result") is Dictionary:
+		if data.final_result.get("stats") is Dictionary:
+			data.final_result.stats = normalized_stats(data.final_result.stats)
+		var old_name: String = str(data.final_result.get("killer", ""))
+		var type: int = Wavecontrol.DISPLAY_NAMES.find(old_name)
+		if type >= 0:
+			data.final_result.killer = Wavecontrol.enemies[type].id
 	return data
 
 ## Persist an entire slot atomically through a sibling temporary file.
@@ -186,9 +308,9 @@ func save_snapshot(snapshot: Dictionary, checkpoint: bool = false) -> bool:
 	var next: Dictionary = record.duplicate(true)
 	next["version"] = VERSION
 	next["ended"] = false
-	next["auto"] = snapshot.duplicate(true)
+	next["auto"] = _canonical_snapshot(snapshot)
 	if checkpoint or not next.has("checkpoint"):
-		next["checkpoint"] = snapshot.duplicate(true)
+		next["checkpoint"] = next.auto.duplicate(true)
 	if not write_slot(active_slot, next):
 		return false
 	var first_save: bool = record.is_empty()
@@ -213,12 +335,15 @@ func record_death(wave: int, result: Dictionary) -> bool:
 	return true
 
 	
-## Upgrade version-one statistics in memory without invalidating existing save slots.
+## Return canonical counters, translating prior display keys and initializing missing counters.
 func normalized_stats(previous: Dictionary) -> Dictionary:
 	var result: Dictionary = new_stats()
-	for key: String in result:
+	for legacy: String in LEGACY_STATS:
+		var key: String = LEGACY_STATS[legacy]
 		if previous.has(key):
 			result[key] = previous[key]
+		elif previous.has(legacy):
+			result[key] = previous[legacy]
 	return result
 
 ## Clear the transient kill streak at wave boundaries; best streak is persisted separately.
@@ -239,16 +364,16 @@ func score_kill(base: int, dash: bool, stunned: bool, gravity: bool, enhanced: b
 		return base
 	streak += 1
 	streak_remaining = 3.0
-	stats["Best kill streak"] = maxi(int(stats.get("Best kill streak", 0)), streak)
+	stats["best_kill_streak"] = maxi(int(stats.get("best_kill_streak", 0)), streak)
 	var bonus: float = 0.0
-	for pair: Array in [[dash, "Dash kills"], [stunned, "Stunned kills"],
-		[gravity, "Gravity well kills"], [enhanced, "Enhanced kills"]]:
+	for pair: Array in [[dash, "alternate1_kills"], [stunned, "alternate2_kills"],
+		[gravity, "alternate3_kills"], [enhanced, "enhanced_kills"]]:
 		if pair[0]:
 			add_stat(pair[1], 1)
-			bonus += 1.0 if pair[1] == "Enhanced kills" else 0.5
+			bonus += 1.0 if pair[1] == "enhanced_kills" else 0.5
 	bonus += 0.5 if streak >= 6 else (0.25 if streak >= 3 else 0.0)
 	var points: int = roundi(base * minf(3.0, 1.0 + bonus))
-	add_stat("Kill bonus score", points - base)
+	add_stat("kill_bonus_score", points - base)
 	return points
 
 ## Return wave completion, damage avoidance, flawless and one-time campaign victory points.
@@ -261,8 +386,8 @@ func score_wave(number: int, damage: float, capacity: int) -> int:
 	var flawless: int = 0
 	if damage == 0.0:
 		flawless = roundi(completion * 0.5)
-		add_stat("Flawless waves", 1)
+		add_stat("flawless_waves", 1)
 	var points: int = completion + avoidance + flawless + (500 if number == 50 else 0)
-	add_stat("Wave bonus score", points)
+	add_stat("wave_bonus_score", points)
 	reset_streak()
 	return points

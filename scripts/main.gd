@@ -2,12 +2,12 @@ extends Node2D
 
 const PlayerShipScript = preload("res://scripts/player.gd")
 const EnemyShipScript = preload("res://scripts/enemy.gd")
-const PlayerProjectileScript = preload("res://scripts/bullet.gd")
-const GameHUDScript = preload("res://scripts/ui.gd")
+const PlayerProjectileScript = preload("res://scripts/player_projectile.gd")
+const GameHUDScript = preload("res://scripts/game_hud.gd")
 const VoidBattlefieldEffect = preload("res://scripts/visuals/void_battlefield_effect.gd")
 
 var enemy_scene: PackedScene = preload("res://scenes/enemy.tscn")
-var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn") 
+var bullet_scene: PackedScene = preload("res://scenes/player_projectile.tscn") 
 var portal_scene: PackedScene = preload("res://scenes/portal.tscn")
 var score: int = 0
 var wave_damage_start: float = 0.0
@@ -18,7 +18,7 @@ var run_finished: bool = false
 const GameOverOverlay = preload("res://scripts/game_over_overlay.gd")
 
 @onready var ship: PlayerShipScript = $Player
-@onready var hud: GameHUDScript = $UI
+@onready var hud: GameHUDScript = $game_hud
 @onready var muzzle: Marker2D = $Player/Muzzle
 @onready var enemy_spawn_location: PathFollow2D = $%EnemySpawnLocation
 
@@ -51,6 +51,8 @@ func _ready():
 	Modecontrol.mode_changed.connect(_change_bp)
 	if Savecontrol.enabled() and not Wavecontrol.test_enable:
 		_restore_campaign()
+	if not Wavecontrol.sandbox_mode and Settingscontrol.gameplay_entry:
+		hud.power_up(score)
 	if Wavecontrol.test_enable and not Wavecontrol.finished:
 		# Autoloads initialize before the start screen. Start test enemies
 		# only after Main and the UI have connected to Signalbus.
@@ -79,7 +81,7 @@ func _on_game_over(won: bool) -> void:
 		else:
 			result["saved"] = Savecontrol.record_death(Wavecontrol.wave, {
 				"wave": Wavecontrol.wave, "score": score, "stats": Savecontrol.stats,
-				"killer": ship.fatal_enemy.get("name", "Unknown"),
+				"killer": ship.fatal_enemy.get("enemy_id", ""),
 				"attack": ship.fatal_attack})
 			if not result.saved:
 				push_error(Savecontrol.last_error)
@@ -105,7 +107,7 @@ func _on_energy_low() -> void:
 ## Apply the reward multiplier, increase shared shop money and refresh HUD.
 func _on_money(reward_amount: int) -> void:
 	Shopcontrol.shopmoney += reward_amount * Shopcontrol.money_multi
-	Savecontrol.add_stat("Credits earned", reward_amount * Shopcontrol.money_multi)
+	Savecontrol.add_stat("credits_earned", reward_amount * Shopcontrol.money_multi)
 	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
@@ -118,7 +120,7 @@ func _on_energy() -> void:
 
 ## Update wave HUD and initiate energy spawns for the wave.
 func _on_next_wave(wave_number: int) -> void:
-	wave_damage_start = float(Savecontrol.stats.get("Damage taken", 0))
+	wave_damage_start = float(Savecontrol.stats.get("damage_taken", 0))
 	wave_defense_capacity = ship.max_health + ship.max_shield
 	Savecontrol.reset_streak()
 	hud.update_wave(wave_number)
@@ -146,15 +148,15 @@ func _on_shot() -> void:
 		return
 	bullet.configure_mode(Modecontrol.mode)
 	var direction: float = ship.rotation
-	if Modecontrol.mode == Modecontrol.DEFAULT:
+	if Modecontrol.mode == Modecontrol.PRIMARY1:
 		direction += randf_range(-Shopcontrol.spread, Shopcontrol.spread)
 	bullet.position = muzzle.global_position
 	bullet.rotation = direction
 	var speed: float = bullet_speed
-	if Modecontrol.mode == Modecontrol.DEFAULT:
-		speed *= Shopcontrol.increase("bullet_speed", 0.1)
-	elif Modecontrol.mode == Modecontrol.MODE1:
-		speed *= Shopcontrol.increase("wave_speed", 0.1)
+	if Modecontrol.mode == Modecontrol.PRIMARY1:
+		speed *= Shopcontrol.increase("primary1_speed", 0.1)
+	elif Modecontrol.mode == Modecontrol.PRIMARY2:
+		speed *= Shopcontrol.increase("primary2_speed", 0.1)
 	var velocity_bullet: Vector2 = Vector2(0, speed)
 	bullet.linear_velocity = velocity_bullet.rotated(direction)
 	add_child(bullet)
@@ -203,7 +205,7 @@ func _on_spawn_energy(energy: RigidBody2D) -> void:
 ## Count active combat time only, excluding menu and between-wave preparation.
 func _process(delta: float) -> void:
 	if Wavecontrol.wave_active and not run_finished:
-		Savecontrol.add_stat("Combat seconds", delta)
+		Savecontrol.add_stat("combat_seconds", delta)
 		Savecontrol.tick_streak(delta)
 
 ## Restore a validated checkpoint into live campaign state and rebuild cached ship stats.
@@ -255,7 +257,7 @@ func _save_purchase() -> void:
 	
 ## Award completion bonuses before autosaving; compare actual damage against start-of-wave capacity.
 func _award_wave_bonus(completed: int) -> void:
-	var damage: float = maxf(0.0, float(Savecontrol.stats.get("Damage taken", 0)) - wave_damage_start)
+	var damage: float = maxf(0.0, float(Savecontrol.stats.get("damage_taken", 0)) - wave_damage_start)
 	var bonus: int = Savecontrol.score_wave(completed, damage, wave_defense_capacity)
 	if bonus > 0:
 		_on_score(bonus)

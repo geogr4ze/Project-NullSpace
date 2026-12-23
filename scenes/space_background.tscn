@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Texture2D" path="res://assets/background/Space attack background v2.png" id="1_art"]
+[ext_resource type="Texture2D" path="res://assets/background/space_background.png" id="1_art"]
 
 [node name="SpaceBackground" type="CanvasLayer"]
 layer = -100

@@ -3,7 +3,7 @@ extends Node
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const StatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 const Player = preload("res://scripts/player.gd")
-const ButtonControls = preload("res://scripts/buttonnodes.gd")
+const ButtonControls = preload("res://scripts/combat_controls.gd")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
 var failures: int = 0
 
@@ -16,8 +16,8 @@ func _ready() -> void:
 func _run() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
-	Shopcontrol.bought_mode1 = true
-	Shopcontrol.bought_mode2 = true
+	Shopcontrol.bought_primary2 = true
+	Shopcontrol.bought_primary3 = true
 	Shopcontrol.bought_shield = true
 	Wavecontrol.reset_run()
 	var main: Node2D = (load("res://scenes/main.tscn") as PackedScene).instantiate()
@@ -25,11 +25,11 @@ func _run() -> void:
 	var player: Player = main.get_node("Player")
 	player.set_physics_process(false)
 	await get_tree().process_frame
-	var ui = main.get_node("UI")
+	var ui = main.get_node("game_hud")
 	var status: StatusHUD = ui.status_hud
 	status.set_process(false)
 	_test_style(status)
-	var base: float = ui.get_node("EnergyCount").position.y
+	var base: float = ui.get_node("energy_count").position.y
 	_check(status.BAR_SIZES[0].x >= 340 and status.BAR_SIZES[0].y >= 37
 		and status.BAR_SIZES[1].x >= 285 and status.BAR_SIZES[2].x >= 245
 		and status.ICON_SIZE >= 29 and status.COUNTER_FONT_SIZE >= 30,
@@ -45,32 +45,32 @@ func _run() -> void:
 	ui.update_energy(42)
 	ui.update_money(125)
 	ui.update_score(800)
-	_check(ui.get_node("EnergyCount").text == "42" and ui.get_node("MoneyCount").text == "$125"
-		and ui.get_node("ScoreCount").text == "800", "Counters keep values without word labels")
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	_check(ui.get_node("energy_count").text == "42" and ui.get_node("money_count").text == "$125"
+		and ui.get_node("score_count").text == "800", "Counters keep values without word labels")
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	status._process(0.09)
-	var intermediate: float = ui.get_node("EnergyCount").position.y
+	var intermediate: float = ui.get_node("energy_count").position.y
 	_check(intermediate > base and intermediate < base + status.COUNTER_SHIFT,
 		"Counters slide down before heat fully expands")
 	status._process(0.21)
 	_check(is_equal_approx(status.transition, 1.0) and is_equal_approx(
-		ui.get_node("EnergyCount").position.y, base + status.COUNTER_SHIFT),
+		ui.get_node("energy_count").position.y, base + status.COUNTER_SHIFT),
 		"Heat expansion completes with counters displaced")
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	status._process(0.12)
 	_check(status.transition > 0.0 and status.transition < 1.0, "Exit retracts smoothly")
 	var reverse_start: float = status.transition
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	status._process(0.03)
 	_check(status.transition > reverse_start and status.transition < 1.0,
 		"Rapid mode switches reverse smoothly")
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	status._process(0.3)
 	_check(is_zero_approx(status.transition)
-		and is_equal_approx(ui.get_node("EnergyCount").position.y, base),
+		and is_equal_approx(ui.get_node("energy_count").position.y, base),
 		"Leaving laser restores the compact layout")
-	_test_retained_heat(player, status, base, ui.get_node("EnergyCount"))
-	_test_overheat_warning(player, status, base, ui.get_node("EnergyCount"))
+	_test_retained_heat(player, status, base, ui.get_node("energy_count"))
+	_test_overheat_warning(player, status, base, ui.get_node("energy_count"))
 	_test_vitals(player, status)
 	_test_live_caps(player, status)
 	player.global_position = Vector2(30, 15)
@@ -83,7 +83,7 @@ func _run() -> void:
 	ui.update_wave(17)
 	_check(ui.wave_label.text == "Wave: 17", "Wave message remains intact")
 	ui.update_energy_low(2)
-	_check(ui.get_node("EnergyCount").text.contains("Not enough energy"),
+	_check(ui.get_node("energy_count").text.contains("Not enough energy"),
 		"Insufficient energy warning is preserved")
 	await _test_button_layout(main, player, status)
 	main.free()
@@ -170,16 +170,16 @@ func _component_sizes(mask: PackedByteArray) -> Array[int]:
 
 ## Verify positive heat retains the expanded HUD in either other mode until cooling reaches zero.
 func _test_retained_heat(player: Player, status: StatusHUD, base: float, energy: Label) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.laser_heat = 1.0
 	status._process(0.3)
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player._update_laser_heat(0.2)
 	status._process(0.5)
 	_check(player.laser_heat > 0.0 and is_equal_approx(status.transition, 1.0)
 		and is_equal_approx(energy.position.y, base + status.COUNTER_SHIFT),
 		"Residual heat keeps the bar and counters expanded outside Mode 3")
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	player._update_laser_heat(0.2)
 	status._process(0.5)
 	_check(is_equal_approx(status.transition, 1.0), "Mode 2 also retains positive heat")
@@ -190,16 +190,16 @@ func _test_retained_heat(player: Player, status: StatusHUD, base: float, energy:
 	status._process(0.3)
 	_check(is_zero_approx(status.transition) and is_equal_approx(energy.position.y, base),
 		"Fully cooled heat retracts and restores the original counter positions")
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	status._process(0.3)
 	_check(is_equal_approx(status.transition, 1.0), "Mode 3 shows heat even at zero")
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	status._process(0.3)
 
 ## Drive the real laser heat/lockout callbacks and check the synchronized warning,
 ## bounded steam lifecycle and mode-switch behavior without changing weapon logic.
 func _test_overheat_warning(player: Player, status: StatusHUD, base: float, energy: Label) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.laser_heat = player.maxoverheat - 0.05
 	status._process(0.3)
 	_check(status._heat_tint() == status.HEAT and status._steam_pixel_count() == 0,
@@ -208,20 +208,20 @@ func _test_overheat_warning(player: Player, status: StatusHUD, base: float, ener
 	player._update_laser_heat(0.1)
 	player.laser_fired_this_tick = false
 	status._process(0.0)
-	_check(player.m2_kill and is_equal_approx(player.laser_heat, player.maxoverheat)
+	_check(player.primary3_overheated and is_equal_approx(player.laser_heat, player.maxoverheat)
 		and status._heat_tint().is_equal_approx(status.OVERHEAT_RED)
 		and status._steam_pixel_count() == 1,
 		"Actual overheat lockout starts the pulse at red and emits steam")
 	var half_period: float = status.OVERHEAT_PULSE_SECONDS * 0.5
 	player._update_laser_heat(half_period)
 	status._process(half_period)
-	_check(player.m2_kill and status._heat_tint().is_equal_approx(status.HEAT)
+	_check(player.primary3_overheated and status._heat_tint().is_equal_approx(status.HEAT)
 		and status._steam_pixel_count() > 1,
 		"Forced cooling reaches amber halfway through the pulse and continues emitting")
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player._update_laser_heat(half_period)
 	status._process(half_period)
-	_check(player.m2_kill and player.laser_heat > 0.0
+	_check(player.primary3_overheated and player.laser_heat > 0.0
 		and status._heat_tint().is_equal_approx(status.OVERHEAT_RED)
 		and status._steam_pixel_count() == status.STEAM_PIXEL_COUNT
 		and is_equal_approx(status.transition, 1.0),
@@ -229,7 +229,7 @@ func _test_overheat_warning(player: Player, status: StatusHUD, base: float, ener
 	_test_steam_style(status)
 	player._update_laser_heat(10.0)
 	status._process(0.1)
-	_check(not player.m2_kill and is_zero_approx(player.laser_heat)
+	_check(not player.primary3_overheated and is_zero_approx(player.laser_heat)
 		and status._heat_tint() == status.HEAT and status._steam_pixel_count() == 0
 		and is_zero_approx(status.overheat_elapsed) and status.transition < 1.0,
 		"Lockout end resets warning and steam and starts the existing heat retraction")
@@ -384,15 +384,15 @@ func _test_live_caps(player: Player, status: StatusHUD) -> void:
 ## Exercise action control styling and real wave lifecycle while the heat layout changes.
 ## Advance independent slide tweens deterministically without relying on frame rate.
 func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> void:
-	var ui = main.get_node("UI")
-	var buttons: ButtonControls = ui.get_node("Buttons")
-	var shop_tab: Control = buttons.get_node("ShopTab")
-	var shop_button: Button = shop_tab.get_node("Button3")
-	var play_tab: Control = buttons.get_node("Play_PauseTab")
-	var play_button: Button = play_tab.get_node("Button1")
-	var auto_tab: Control = buttons.get_node("AutoPlayTab")
-	var auto_button: Button = auto_tab.get_node("Button2")
-	var score: Label = ui.get_node("ScoreCount")
+	var ui = main.get_node("game_hud")
+	var buttons: ButtonControls = ui.get_node("combat_controls")
+	var shop_tab: Control = buttons.get_node("shop_tab")
+	var shop_button: Button = shop_tab.get_node("shop_button")
+	var play_tab: Control = buttons.get_node("play_tab")
+	var play_button: Button = play_tab.get_node("play_button")
+	var auto_tab: Control = buttons.get_node("autoplay_tab")
+	var auto_button: Button = auto_tab.get_node("autoplay_button")
+	var score: Label = ui.get_node("score_count")
 	for button: Button in [shop_button, play_button, auto_button]:
 		var style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
 		var transform: Transform2D = (get_viewport().get_final_transform()
@@ -411,7 +411,7 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 	status.shop_row_changed.connect(record_row)
 	status._process(0.1)
 	_check(row_updates.is_empty(), "Unchanged shop row does not emit redundant updates")
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	status._process(0.3)
 	status._process(0.1)
 	_check(row_updates.size() == 1, "Heat expansion emits one new row, not repeated updates")
@@ -453,7 +453,7 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 		"Wave start disables shop input before it retracts")
 	buttons.tab_tweens[shop_tab].custom_step(0.5)
 	var retract_x: float = shop_tab.position.x
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	status._process(0.3)
 	_check(is_equal_approx(shop_tab.position.x, retract_x)
 		and is_equal_approx(shop_tab.position.y, cool_y),
@@ -463,7 +463,7 @@ func _test_button_layout(main: Node2D, player: Player, status: StatusHUD) -> voi
 		"Shop retracts fully offscreen during a wave")
 	shop_button.pressed.emit()
 	_check(not Shopcontrol.shop_open, "Retracted shop cannot open during waves")
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	status._process(0.3)
 	_check(shop_tab.position.x + shop_tab.size.x < 0.0
 		and is_equal_approx(shop_tab.position.y, score.position.y + score.size.y + status.SHOP_GAP),

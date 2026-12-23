@@ -1,6 +1,6 @@
 extends Node
 
-var default_collision: PackedVector2Array = PackedVector2Array([
+var primary1_collision: PackedVector2Array = PackedVector2Array([
 	Vector2(-30, -21),
 	Vector2(-30, 30),
 	Vector2(-26, 30),
@@ -61,7 +61,7 @@ var default_collision: PackedVector2Array = PackedVector2Array([
 	Vector2(-27, -27),
 	Vector2(-27, -21)
 ])
-var mode1_collision: PackedVector2Array = PackedVector2Array([
+var primary2_collision: PackedVector2Array = PackedVector2Array([
 	Vector2(-70, 17),
 	Vector2(-70, 24),
 	Vector2(-67, 24),
@@ -112,7 +112,7 @@ var mode1_collision: PackedVector2Array = PackedVector2Array([
 	Vector2(-63, 20),
 	Vector2(-63, 17)
 ])
-var mode2_collision: PackedVector2Array = PackedVector2Array([
+var primary3_collision: PackedVector2Array = PackedVector2Array([
 	Vector2(-2, 33),
 	Vector2(2, 33),
 	Vector2(2, 21),
@@ -136,42 +136,43 @@ var mode2_collision: PackedVector2Array = PackedVector2Array([
 	Vector2(-5, 21),
 	Vector2(-2, 21),
 ])
-enum {DEFAULT = 0, MODE1, MODE2}
-var mode: int = DEFAULT
+enum {PRIMARY1 = 0, PRIMARY2, PRIMARY3}
+const DISPLAY_NAMES: Array[String] = ["Ion Blaster", "Shockwave", "Heavy Armament"]
+var mode: int = PRIMARY1
 signal mode_changed(mode_number: int)
 var modes: Dictionary = {
-	DEFAULT: {
+	PRIMARY1: {
 		"delay": 0.5,
 		"bullet_speed": -1000,
 		"energy": 3,
 		"player_movement": 2,
 		"pierce": 1,
 		"damage": 1,
-		"collision": default_collision,
-		"skin": "default",
-		"bullet_skin": "bullet"
+		"collision": primary1_collision,
+		"skin": "primary1",
+		"bullet_skin": "primary1"
 	},
-	MODE1: {
+	PRIMARY2: {
 		"delay": 1.5,
 		"bullet_speed": -750,
 		"energy": 8,
 		"player_movement": 1.5,
 		"pierce": 10,
 		"damage": 2,
-		"collision": mode1_collision,
-		"skin": "mode1",
-		"bullet_skin": "wave"
+		"collision": primary2_collision,
+		"skin": "primary2",
+		"bullet_skin": "primary2"
 	},
-	MODE2: {
+	PRIMARY3: {
 		"delay": 0.005,
 		"bullet_speed": -8000,
 		"energy": 3,
 		"player_movement": 1.5,
 		"pierce": 1000000,
 		"damage": 1,
-		"collision": mode2_collision,
-		"skin": "mode2",
-		"bullet_skin": "laser"
+		"collision": primary3_collision,
+		"skin": "primary3",
+		"bullet_skin": "primary3"
 	}
 }
 
@@ -182,9 +183,9 @@ func set_mode(mode_number: int) -> void:
 	if !modes.has(mode_number):
 		push_warning("Unknown weapon mode: " + str(mode_number))
 		return
-	if mode_number == MODE1 and not Shopcontrol.bought_mode1:
+	if mode_number == PRIMARY2 and not Shopcontrol.bought_primary2:
 		return
-	if mode_number == MODE2 and not Shopcontrol.bought_mode2:
+	if mode_number == PRIMARY3 and not Shopcontrol.bought_primary3:
 		return
 	mode = mode_number
 	mode_changed.emit(mode)
@@ -192,4 +193,4 @@ func set_mode(mode_number: int) -> void:
 ## Restore the default weapon mode without notifying the outgoing player.
 func reset_run() -> void:
 	# No mode-change notification to the outgoing player during a reload.
-	mode = DEFAULT
+	mode = PRIMARY1

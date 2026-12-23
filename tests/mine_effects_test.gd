@@ -1,12 +1,12 @@
 extends Node
 
-const Mine = preload("res://scripts/enemy_mine.gd")
-const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
+const Mine = preload("res://scripts/enemy6_mine.gd")
+const Anchor = preload("res://scripts/combat/alternate3_well.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
 const Player = preload("res://scripts/player.gd")
-const Projectile = preload("res://scripts/bullet.gd")
-const MINE_SCENE: PackedScene = preload("res://scenes/enemy_mine.tscn")
-const BULLET_SCENE: PackedScene = preload("res://scenes/bullet.tscn")
+const Projectile = preload("res://scripts/player_projectile.gd")
+const MINE_SCENE: PackedScene = preload("res://scenes/enemy6_mine.tscn")
+const BULLET_SCENE: PackedScene = preload("res://scenes/player_projectile.tscn")
 
 var failures: int = 0
 
@@ -113,7 +113,7 @@ func _test_blast(main: Node2D, player: Player) -> void:
 	var center: Vector2 = Vector2(850.0, 450.0)
 	var mine: Mine = _spawn_mine(main, center)
 	var shot: Projectile = BULLET_SCENE.instantiate() as Projectile
-	shot.configure_mode(Modecontrol.DEFAULT)
+	shot.configure_mode(Modecontrol.PRIMARY1)
 	shot.position = center + Vector2(-500.0, 0.0)
 	main.add_child(shot)
 	shot.damage = 10

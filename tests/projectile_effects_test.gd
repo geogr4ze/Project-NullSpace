@@ -1,7 +1,7 @@
 extends Node
 # Run: godot --headless --path . res://tests/test_runner.tscn -- res://tests/projectile_effects_test.gd
-const Projectile = preload("res://scripts/bullet.gd")
-const WavePixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
+const Projectile = preload("res://scripts/player_projectile.gd")
+const WavePixelTrail = preload("res://scripts/visuals/primary2_trail.gd")
 var failures: int = 0
 
 ## Defer projectile tests until scene-tree initialization.
@@ -10,13 +10,13 @@ func _ready() -> void:
 
 ## Instantiate projectile scenes for each weapon mode and verify effects and cleanup behavior; fail early if the scene cannot load.
 func _run() -> void:
-	var scene: PackedScene = load("res://scenes/bullet.tscn") as PackedScene
+	var scene: PackedScene = load("res://scenes/player_projectile.tscn") as PackedScene
 	_check(scene != null, "Projectile scene loads")
 	if scene == null:
 		get_tree().quit(1)
 		return
 
-	for mode: int in [Modecontrol.DEFAULT, Modecontrol.MODE1, Modecontrol.MODE2]:
+	for mode: int in [Modecontrol.PRIMARY1, Modecontrol.PRIMARY2, Modecontrol.PRIMARY3]:
 		var bullet: RigidBody2D = scene.instantiate() as RigidBody2D
 		_check(bullet != null, "Projectile can instantiate")
 		if bullet == null:
@@ -32,14 +32,14 @@ func _run() -> void:
 		var skin: AnimatedSprite2D = bullet.get_node("Skin") as AnimatedSprite2D
 		var hitbox: CollisionShape2D = bullet.get_node("CollisionShape2D") as CollisionShape2D
 		var authored: CollisionShape2D
-		if mode == Modecontrol.DEFAULT:
+		if mode == Modecontrol.PRIMARY1:
 			authored = bullet.get_node("BulletCollision") as CollisionShape2D
-		elif mode == Modecontrol.MODE1:
+		elif mode == Modecontrol.PRIMARY2:
 			authored = bullet.get_node("WaveCollision") as CollisionShape2D
 		else:
 			authored = bullet.get_node("LaserCollision") as CollisionShape2D
 
-		_check(glow.visible == (mode != Modecontrol.MODE2),
+		_check(glow.visible == (mode != Modecontrol.PRIMARY3),
 			"Default and wave glow while invisible laser shots do not")
 		# Background and projectile both use z=0. A negative effect z-index
 		# hides the glow and wake under the full-screen background TextureRect.
@@ -50,7 +50,7 @@ func _run() -> void:
 			"Glow and wake draw before the original sprite at the same z-index")
 		_check(glow.texture is GradientTexture2D,
 			"Projectile glow uses a softly fading radial gradient")
-		_check(trail.emitting == (mode == Modecontrol.MODE1),
+		_check(trail.emitting == (mode == Modecontrol.PRIMARY2),
 			"Only moving wave projectiles emit a particle wake")
 		_check(trail.lifetime >= 0.42 and trail.lifetime <= 0.50 and
 			trail.amount >= 72 and trail.amount <= 84,
@@ -64,14 +64,14 @@ func _run() -> void:
 			"Wave trail pixels retain sharp edges")
 		_check(trail.material == null,
 			"Wave pixels use normal blending rather than additive bloom")
-		_check(not trail.pixels.is_empty() if mode == Modecontrol.MODE1 else trail.pixels.is_empty(),
+		_check(not trail.pixels.is_empty() if mode == Modecontrol.PRIMARY2 else trail.pixels.is_empty(),
 			"Only wave mode creates visible particles")
-		if mode == Modecontrol.DEFAULT:
+		if mode == Modecontrol.PRIMARY1:
 			_check(float(glow.get("intensity")) <= 0.34,
 				"Default bullet glow is reduced")
 			_check(glow.material == null,
 				"Default bullet glow uses normal instead of additive blending")
-		if mode == Modecontrol.MODE1:
+		if mode == Modecontrol.PRIMARY2:
 			_check(float(glow.get("intensity")) <= 0.09 and
 				float(glow.get("intensity")) >= 0.07,
 				"Wave halo is barely visible instead of overpowering the pixels")
@@ -82,7 +82,7 @@ func _run() -> void:
 			_check(trail.position.y > glow.position.y,
 				"Wave particles originate behind the wave in local +Y")
 			_check_pixel_motion_and_fade(trail)
-		if mode == Modecontrol.MODE1:
+		if mode == Modecontrol.PRIMARY2:
 			_check(hitbox.disabled and bullet.collision_layer == 0
 				and bullet.get("wave_sections").size() == Projectile.WAVE_STRIP_COUNT,
 				"Wave uses only its shared visual and collision strips")
@@ -96,7 +96,7 @@ func _run() -> void:
 	await _test_wave_absorption(scene)
 	await _test_regular_shield_impact(scene)
 
-	var enemy_scene: PackedScene = load("res://scenes/enemy_bullet.tscn") as PackedScene
+	var enemy_scene: PackedScene = load("res://scenes/enemy5_projectile.tscn") as PackedScene
 	var enemy_bullet: RigidBody2D = enemy_scene.instantiate() as RigidBody2D
 	get_tree().root.add_child(enemy_bullet)
 	_check_offscreen_cleanup(enemy_bullet)
@@ -109,7 +109,7 @@ func _run() -> void:
 ## Expire a gun shot inside the arena; verify immediate damage rejection and animated cleanup.
 func _test_range_fizzle(scene: PackedScene) -> void:
 	var shot: Projectile = scene.instantiate() as Projectile
-	shot.configure_mode(Modecontrol.DEFAULT)
+	shot.configure_mode(Modecontrol.PRIMARY1)
 	shot.position = Vector2(150, 350)
 	add_child(shot)
 	shot.global_position = shot.launch_position + Vector2.RIGHT * (shot.travel_limit + 5.0)
@@ -145,22 +145,22 @@ func _test_wave_absorption(scene: PackedScene) -> void:
 	player.set_physics_process(false)
 	var enemy_scene: PackedScene = load("res://scenes/enemy.tscn") as PackedScene
 	var tank: EnemyShip = enemy_scene.instantiate() as EnemyShip
-	tank.configure_enemy(Wavecontrol.TANK)
+	tank.configure_enemy(Wavecontrol.ENEMY4)
 	tank.position = Vector2(630, 450)
 	add_child(tank)
 	tank.set_physics_process(false)
 	var gap_target: EnemyShip = enemy_scene.instantiate() as EnemyShip
-	gap_target.configure_enemy(Wavecontrol.BASIC)
+	gap_target.configure_enemy(Wavecontrol.ENEMY1)
 	gap_target.position = Vector2(565, 225)
 	add_child(gap_target)
 	gap_target.set_physics_process(false)
 	var wing_target: EnemyShip = enemy_scene.instantiate() as EnemyShip
-	wing_target.configure_enemy(Wavecontrol.BASIC)
+	wing_target.configure_enemy(Wavecontrol.ENEMY1)
 	wing_target.position = Vector2(435, 225)
 	add_child(wing_target)
 	wing_target.set_physics_process(false)
 	var bullet: Projectile = scene.instantiate() as Projectile
-	bullet.configure_mode(Modecontrol.MODE1)
+	bullet.configure_mode(Modecontrol.PRIMARY2)
 	bullet.position = Vector2(500, 650)
 	add_child(bullet)
 	bullet.set_physics_process(false)
@@ -177,7 +177,7 @@ func _test_wave_absorption(scene: PackedScene) -> void:
 		"Offset shield absorbs only the overlapping wave strips")
 	_check(tank.tank_shield_hp == shield_before and tank.health == tank_before,
 		"Active tank shield remains undamaged and protects hull")
-	_check(bullet.pierce == Modecontrol.modes[Modecontrol.MODE1]["pierce"] - 1,
+	_check(bullet.pierce == Modecontrol.modes[Modecontrol.PRIMARY2]["pierce"] - 1,
 		"Multiple strips against one shield consume only one pierce")
 	_check(not bullet.get_node("Skin").visible and not bullet.projectile_glow.visible,
 		"No intact wave artwork or glow remains over the absorbed gap")
@@ -210,12 +210,12 @@ func _test_regular_shield_impact(scene: PackedScene) -> void:
 	add_child(player)
 	player.set_physics_process(false)
 	var tank: EnemyShip = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
-	tank.configure_enemy(Wavecontrol.TANK)
+	tank.configure_enemy(Wavecontrol.ENEMY4)
 	tank.position = Vector2(630, 450)
 	add_child(tank)
 	tank.set_physics_process(false)
 	var bullet: Projectile = scene.instantiate() as Projectile
-	bullet.configure_mode(Modecontrol.DEFAULT)
+	bullet.configure_mode(Modecontrol.PRIMARY1)
 	bullet.position = Vector2(630, 650)
 	add_child(bullet)
 	bullet.set_physics_process(false)
@@ -250,7 +250,7 @@ func _test_regular_shield_impact(scene: PackedScene) -> void:
 		_check(impact.is_queued_for_deletion(), "Impact frees itself when all pixels expire")
 	# Exercise an actual body-entered callback as well as the high-speed sweep.
 	var direct: Projectile = scene.instantiate() as Projectile
-	direct.configure_mode(Modecontrol.DEFAULT)
+	direct.configure_mode(Modecontrol.PRIMARY1)
 	direct.position = tank.position + Vector2(0, 45)
 	add_child(direct)
 	direct.set_physics_process(false)

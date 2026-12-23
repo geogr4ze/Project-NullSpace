@@ -224,7 +224,7 @@ static func collision_half_width(
 # selected mode (which may have changed after firing).
 ## Return whether the enemy should evade the specified projectile mode; tanks ignore modes other than MODE2.
 static func can_evade_weapon(enemy_type: int, projectile_weapon_mode: int) -> bool:
-	return enemy_type != Wavecontrol.TANK or projectile_weapon_mode == Modecontrol.MODE2
+	return enemy_type != Wavecontrol.ENEMY4 or projectile_weapon_mode == Modecontrol.PRIMARY3
 
 # An Object can be queued/freed while a tank still holds a reference to it.
 # Check validity before accessing or casting it.

@@ -26,3 +26,18 @@
   clear for combat. Use the shared space background.
 - Animation-only values must never write to Savecontrol, Shopcontrol, player
   stats or preferences. Test both full-size and compact windows.
+
+
+## Internal naming standards
+
+- Use lowercase snake_case for paths, persistent keys, input actions, node paths
+  and identifiers. Number interchangeable ships and weapons: enemy1–enemy7,
+  primary1–primary3 and alternate1–alternate3. Keep the existing numeric enum
+  values permanent; use descriptive names for functions, behaviors and shared
+  systems. Assets use the entity prefix, purpose and zero-padded frame number.
+- Keep presentation strings in the owning registry; never use display names as
+  lookup keys, save fields, upgrade IDs or input actions. Use stable IDs for
+  shop tabs/groups, upgrades, statistics, settings and wave rosters.
+- Preserve existing resource UIDs when moving files. Update all scene references,
+  import metadata, documentation, and tests together. Migrate old save and
+  settings identifiers before validation; do not discard valid historical data.

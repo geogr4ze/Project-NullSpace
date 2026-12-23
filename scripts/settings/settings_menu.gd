@@ -15,16 +15,19 @@ const PANEL_SIZE := Vector2(880, 610)
 const GEAR_SECONDS: float = 0.16
 const GEAR_TRIGGER := Vector2(108.0, 92.0)
 const GEAR_RETAIN := Vector2(145.0, 106.0)
-const TABS: Array[String] = ["Audio", "Display", "Graphics", "Gameplay", "Controls"]
+const TABS: Array[String] = ["audio", "display", "graphics", "gameplay", "controls"]
+const TAB_NAMES: Dictionary = {"audio": "Audio", "display": "Display",
+	"graphics": "Graphics", "gameplay": "Gameplay", "controls": "Controls"}
 
 var in_game: bool = false
 var blocked: bool = false
+var entry_revealing: bool = false
 var open: bool = false
 var closing: bool = false
 var confirming: bool = false
 var confirm_reset: bool = false
 var previous_pause: bool = false
-var active_tab: String = "Audio"
+var active_tab: String = "audio"
 var capture_action: String = ""
 var root: Control
 var launch_button: Button
@@ -175,7 +178,7 @@ func _build_menu() -> void:
 	tabs.add_theme_constant_override("separation", 6)
 	content.add_child(tabs)
 	for tab: String in TABS:
-		var button: Button = _button(tab, _select_tab.bind(tab))
+		var button: Button = _button(TAB_NAMES[tab], _select_tab.bind(tab))
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(button)
@@ -259,7 +262,7 @@ func _layout_gear() -> void:
 				style.border_color = FRAME
 			launch_button.add_theme_stylebox_override(state, style)
 	var available: bool = not blocked and not open and not closing and not Shopcontrol.shop_open
-	launch_button.visible = available and gear_fraction > 0.0
+	launch_button.visible = (available or entry_revealing) and gear_fraction > 0.0
 	var clickable: bool = available and gear_requested and is_equal_approx(gear_fraction, 1.0)
 	launch_button.disabled = not clickable
 	launch_button.mouse_filter = Control.MOUSE_FILTER_STOP if clickable else Control.MOUSE_FILTER_IGNORE
@@ -495,11 +498,11 @@ func _populate() -> void:
 		footer.add_child(confirm)
 		return
 	match active_tab:
-		"Audio":
-			_slider("master", "Master volume")
-			_slider("music", "Music volume")
-			_slider("sfx", "Sound effects volume")
-		"Display":
+		"audio":
+			_slider("master_volume", "Master volume")
+			_slider("music_volume", "Music volume")
+			_slider("sfx_volume", "Sound effects volume")
+		"display":
 			_toggle("fullscreen", "Fullscreen")
 			var sizes: Array[String] = []
 			for size: Vector2i in Settingscontrol.RESOLUTIONS:
@@ -508,15 +511,15 @@ func _populate() -> void:
 			_toggle("vsync", "VSync")
 			_options("fps_limit", "FPS limit", ["Unlimited", "30", "60", "120", "144", "165", "240"],
 				Settingscontrol.FPS_LIMITS)
-		"Graphics":
-			_slider("particles", "Combat particle density")
-			_slider("glow", "Ship glow intensity")
-			_slider("shake", "Screen shake intensity")
-		"Gameplay":
+		"graphics":
+			_slider("particle_density", "Combat particle density")
+			_slider("glow_intensity", "Ship glow intensity")
+			_slider("shake_intensity", "Screen shake intensity")
+		"gameplay":
 			_toggle("show_fps", "Show FPS")
 			_toggle("damage_numbers", "Damage numbers")
 			_toggle("crosshair", "Custom crosshair")
-		"Controls":
+		"controls":
 			for action: String in Settingscontrol.ACTIONS:
 				var row: HBoxContainer = _row(Settingscontrol.ACTIONS[action])
 				var button: Button = _button(Settingscontrol.binding_name(action),

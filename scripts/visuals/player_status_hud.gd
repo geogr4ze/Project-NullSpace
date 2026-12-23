@@ -201,7 +201,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(player) or shutting_down:
 		return
 	var target: float = 1.0 if _should_show_heat() else 0.0
-	overheat_elapsed = overheat_elapsed + delta if player.m2_kill else 0.0
+	overheat_elapsed = overheat_elapsed + delta if player.primary3_overheated else 0.0
 	health_display.advance(player.health, player.max_health, delta)
 	shield_display.advance(_shield_points(), player.max_shield, delta)
 	transition = move_toward(transition, target, delta / TRANSITION_SECONDS)
@@ -259,11 +259,11 @@ func _layout_counters() -> void:
 
 ## Keep heat visible for Mode 3 or any positive residual heat in another mode.
 func _should_show_heat() -> bool:
-	return Modecontrol.mode == Modecontrol.MODE2 or player.laser_heat > 0.0
+	return Modecontrol.mode == Modecontrol.PRIMARY3 or player.laser_heat > 0.0
 
 ## Return the shared icon/bar tint. Only a real laser lockout pulses from red to amber.
 func _heat_tint() -> Color:
-	if not player.m2_kill:
+	if not player.primary3_overheated:
 		return HEAT
 	var pulse: float = 0.5 + 0.5 * cos(TAU * overheat_elapsed / OVERHEAT_PULSE_SECONDS)
 	return HEAT.lerp(OVERHEAT_RED, pulse)
@@ -271,7 +271,7 @@ func _heat_tint() -> Color:
 ## Return the number of live steam pixels, capped to the short emission window.
 ## Stop emitting immediately when the player's actual lockout clears.
 func _steam_pixel_count() -> int:
-	if not player.m2_kill:
+	if not player.primary3_overheated:
 		return 0
 	return mini(STEAM_PIXEL_COUNT, floori(overheat_elapsed / STEAM_INTERVAL) + 1)
 
@@ -440,3 +440,14 @@ func set_shutdown_fraction(value: float) -> void:
 	if is_instance_valid(fps_label):
 		fps_label.modulate.a = row_opacity[0] * shutdown_fraction
 	queue_redraw()
+
+
+## Capture the restored ship capacity and heat state before the entry animation.
+## The normal HUD sampling resumes when its shared presentation fraction reaches one.
+func prepare_power_up() -> void:
+	health_display.reset(player.health, player.max_health)
+	shield_display.reset(_shield_points(), player.max_shield)
+	shield_transition = 1.0 if player.shield_conf else 0.0
+	transition = 1.0 if _should_show_heat() else 0.0
+	_layout_counters()
+	set_shutdown_fraction(0.0)

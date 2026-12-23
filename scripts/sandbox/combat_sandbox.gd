@@ -1,10 +1,10 @@
 extends "res://scripts/main.gd"
 
 const SandboxPanel = preload("res://scripts/sandbox/sandbox_panel.gd")
-const EnemyBullet = preload("res://scripts/enemy_bullet.gd")
-const EnemyMine = preload("res://scripts/enemy_mine.gd")
-const RailgunFlash = preload("res://scripts/visuals/railgun_muzzle_flash.gd")
-const PixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
+const EnemyBullet = preload("res://scripts/enemy5_projectile.gd")
+const EnemyMine = preload("res://scripts/enemy6_mine.gd")
+const RailgunFlash = preload("res://scripts/visuals/enemy5_muzzle_flash.gd")
+const PixelTrail = preload("res://scripts/visuals/primary2_trail.gd")
 const Portal = preload("res://scripts/portal.gd")
 
 const STARTING_ENERGY: int = 10000
@@ -30,7 +30,7 @@ func _ready() -> void:
 	sandbox_panel = SandboxPanel.new()
 	add_child(sandbox_panel)
 	sandbox_panel.configure(STARTING_ENERGY, int(Shopcontrol.shopmoney))
-	sandbox_panel.dock_below(hud.get_node("Buttons/ShopTab"))
+	sandbox_panel.dock_below(hud.get_node("combat_controls/shop_tab"))
 	hud.status_hud.shop_row_changed.connect(sandbox_panel.follow_shop_row)
 	# Include the sandbox panel in the exact same proximity fade loop as HUD buttons.
 	hud.status_hud.tabs.append(sandbox_panel.panel)
@@ -45,6 +45,8 @@ func _ready() -> void:
 	sandbox_panel.reset_requested.connect(reset_ship)
 	sandbox_panel.reset_progression_requested.connect(reset_progression)
 	sandbox_panel.exit_requested.connect(_leave)
+	if Settingscontrol.gameplay_entry:
+		hud.power_up(score)
 
 
 ## Restore ordinary campaign defaults when the sandbox tree exits, including menu navigation.
@@ -205,7 +207,7 @@ func clear_combatants() -> void:
 			continue
 		child.process_mode = Node.PROCESS_MODE_DISABLED
 		child.queue_free()
-	hud.get_node("Buttons").configure_sandbox()
+	hud.get_node("combat_controls").configure_sandbox()
 	sandbox_panel.set_wave_active(false)
 	sandbox_panel.set_notice("Arena cleared; pending spawns cancelled.")
 

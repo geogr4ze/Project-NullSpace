@@ -74,3 +74,11 @@ Slot records use versioned, object-disabled Godot Variant storage and same-direc
 temporary-file replacement. A failed write leaves the previous save intact and
 reports an error. No cloud synchronization or anti-tamper protection is provided.
 Tests use isolated temporary user directories and exercise the real campaign scene.
+
+## Stable IDs and compatibility
+
+Version-two saves write snake_case statistic IDs and numbered weapon/ability
+upgrade IDs. Version-one saves are migrated in memory before validation, including
+both autosave and rollback checkpoint. Original mode numbers and all purchased
+levels and statistics are preserved. The next successful save writes version two.
+Settings binding and preference names likewise accept the prior keys.

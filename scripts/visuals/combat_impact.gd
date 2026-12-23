@@ -1,5 +1,5 @@
 class_name CombatImpact
-extends "res://scripts/visuals/wave_pixel_trail.gd"
+extends "res://scripts/visuals/primary2_trail.gd"
 
 const MAX_ACTIVE: int = 80
 const SHAKE_SECONDS: float = 0.18

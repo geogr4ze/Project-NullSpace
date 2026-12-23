@@ -77,7 +77,7 @@ func _run() -> void:
 			"Original animated skin still exists: " + path)
 		ship.free()
 
-	var mine_scene: PackedScene = load("res://scenes/enemy_mine.tscn") as PackedScene
+	var mine_scene: PackedScene = load("res://scenes/enemy6_mine.tscn") as PackedScene
 	_check(mine_scene != null, "Mine scene loads")
 	if mine_scene != null:
 		var mine: RigidBody2D = mine_scene.instantiate() as RigidBody2D

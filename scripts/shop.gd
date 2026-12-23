@@ -41,7 +41,7 @@ var tab_row: GridContainer
 var compact_rows: bool = false
 var items: VBoxContainer
 var scroll: ScrollContainer
-var active_tab: String = "Ship"
+var active_tab: String = "ship"
 var tab_buttons: Dictionary = {}
 var upgrade_buttons: Dictionary = {}
 var reset_buttons: Dictionary = {}
@@ -296,13 +296,13 @@ func _refresh() -> void:
 	row_tweens.clear()
 	Shopcontrol.reconcile_shop_navigation()
 	if not Shopcontrol.tab_available(active_tab):
-		active_tab = "Equipment"
+		active_tab = "equipment"
 	Shopcontrol.shop_tab = active_tab
 	for tab: String in Shopcontrol.TABS:
 		if not Shopcontrol.tab_available(tab):
 			continue
 		var button: Button = Button.new()
-		button.text = tab
+		button.text = Shopcontrol.TAB_NAMES[tab]
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
 		button.button_pressed = tab == active_tab
@@ -318,7 +318,7 @@ func _refresh() -> void:
 			continue
 		if group != item["group"]:
 			group = item["group"]
-			items.add_child(_label(group, 22, BLUE))
+			items.add_child(_label(Shopcontrol.GROUP_NAMES[group], 22, BLUE))
 		_add_item(id, item)
 	_restore_scroll(restore_generation, Shopcontrol.shop_scroll_position(active_tab))
 

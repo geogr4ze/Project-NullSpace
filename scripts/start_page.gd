@@ -22,16 +22,16 @@ var loading_screen: LoadingScreen
 
 ## Connect settings and the three-slot campaign selector.
 func _ready() -> void:
-	navigation_buttons.assign([$Button, $SandboxButton, $Button3])
+	navigation_buttons.assign([$start_button, $sandbox_button, $saves_button])
 	settings_menu = SettingsMenu.new()
-	settings_menu.name = "SettingsMenu"
+	settings_menu.name = "settings_menu"
 	add_child(settings_menu)
 	loading_screen = LoadingScreen.new()
-	loading_screen.name = "LoadingScreen"
+	loading_screen.name = "loading_screen"
 	add_child(loading_screen)
 	get_viewport().size_changed.connect(_layout_home)
 	_layout_home()
-	$Button3.pressed.connect(_open_campaign_menu)
+	$saves_button.pressed.connect(_open_campaign_menu)
 	if Settingscontrol.home_reentry:
 		Settingscontrol.home_reentry = false
 		_startup()
@@ -108,8 +108,10 @@ func _load_scene(scene_path: String) -> void:
 			Wavecontrol.reset_run()
 			Modecontrol.reset_run()
 			Shopcontrol.reset_run()
+			Settingscontrol.gameplay_entry = true
 			if get_tree().change_scene_to_packed(scene) == OK:
 				return
+			Settingscontrol.gameplay_entry = false
 
 	_fail_loading("Unable to load the selected game scene.")
 
@@ -117,9 +119,9 @@ func _load_scene(scene_path: String) -> void:
 func _fail_loading(message: String) -> void:
 	push_error(message)
 	loading_screen.dismiss()
-	$Button.disabled = false
-	$SandboxButton.disabled = false
-	$Button3.disabled = false
+	$start_button.disabled = false
+	$sandbox_button.disabled = false
+	$saves_button.disabled = false
 	settings_menu.blocked = false
 	loading = false
 	_show_home_navigation()

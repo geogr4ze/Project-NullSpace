@@ -71,3 +71,9 @@ text remains visible for half a second before the screen retracts.
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/loading_screen_test.gd`
 for quote rotation, cursor, actual progress gating and responsive centering.
+
+After loading a gameplay scene or retrying a result, the HUD reverses the shutdown
+sequence: gauges expand and fill based on restored capacities, counters rise
+from zero, controls slide into place, the sandbox panel reveals where applicable,
+and the settings gear drops down. Gameplay remains locked until entry completes;
+the shared background and persisted quantities never change during the animation.

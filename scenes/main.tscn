@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://uoy2tj7b30uj" path="res://scripts/main.gd" id="1_61y8c"]
 [ext_resource type="PackedScene" uid="uid://btufqd8r4aj6d" path="res://scenes/player.tscn" id="1_216my"]
-[ext_resource type="PackedScene" uid="uid://bsfyfpt5smo58" path="res://scenes/ui.tscn" id="3_ogbuj"]
+[ext_resource type="PackedScene" uid="uid://bsfyfpt5smo58" path="res://scenes/game_hud.tscn" id="3_ogbuj"]
 [ext_resource type="PackedScene" path="res://scenes/space_background.tscn" id="3_background"]
 [ext_resource type="Script" uid="uid://bebggp05tfixm" path="res://scripts/ai/enemy_squad_manager.gd" id="5_squad"]
 [ext_resource type="Script" uid="uid://boulayasam285" path="res://scripts/ai/projectile_threat_manager.gd" id="6_threat"]
@@ -25,7 +25,7 @@ collision_mask = 0
 [node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="Collision barrier/StaticBody2D" unique_id=1250431000]
 polygon = PackedVector2Array(0, 0, 0, 900, 1700, 900, 1700, 0, 0, 0, 0, -16, 1718, -15, 1719, 928, -16, 928, -18, 844, -16, -16, 0, -16)
 
-[node name="UI" parent="." unique_id=2081308492 instance=ExtResource("3_ogbuj")]
+[node name="game_hud" parent="." unique_id=2081308492 instance=ExtResource("3_ogbuj")]
 
 [node name="SpaceBackground" parent="." instance=ExtResource("3_background")]
 

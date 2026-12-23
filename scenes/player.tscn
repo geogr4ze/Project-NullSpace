@@ -1,58 +1,58 @@
 [gd_scene format=3 uid="uid://btufqd8r4aj6d"]
 
 [ext_resource type="Script" uid="uid://tclyrb4y7ton" path="res://scripts/player.gd" id="1_d5hlx"]
-[ext_resource type="Texture2D" uid="uid://c4ymbhre3xcxx" path="res://assets/player/Player_mode0.png" id="2_hv3sw"]
-[ext_resource type="Texture2D" uid="uid://bg8lvx3jolokd" path="res://assets/player/mode2/Player Mode2 Animation-17.png.png" id="2_u4dl4"]
-[ext_resource type="Texture2D" uid="uid://cntjcawwrkrfj" path="res://assets/player/mode2/Player Mode2 Animation-16.png.png" id="3_ynwet"]
-[ext_resource type="Texture2D" uid="uid://5y8qle1nx81k" path="res://assets/player/mode2/Player Mode2 Animation-1.png.png" id="4_ewvgn"]
-[ext_resource type="Texture2D" uid="uid://t8v47mnd8aci" path="res://assets/player/mode2/Player Mode2 Animation-2.png.png" id="5_3522b"]
-[ext_resource type="Texture2D" uid="uid://dtr03ekcqyrel" path="res://assets/player/mode2/Player Mode2 Animation-3.png.png" id="6_o3lat"]
-[ext_resource type="Texture2D" uid="uid://du0sj4gkavwh2" path="res://assets/player/mode2/Player Mode2 Animation-4.png.png" id="7_u4dl4"]
-[ext_resource type="Texture2D" uid="uid://l2ymg2fxd5q6" path="res://assets/player/mode2/Player Mode2 Animation-5.png.png" id="8_ynwet"]
-[ext_resource type="Texture2D" uid="uid://b57f2mbknugge" path="res://assets/player/mode2/Player Mode2 Animation-2_2.png.png" id="9_3522b"]
-[ext_resource type="Texture2D" uid="uid://ssqc3nyc5lck" path="res://assets/player/mode1/Player Mode1 Animation-1.png.png" id="9_mxytg"]
-[ext_resource type="Texture2D" uid="uid://dxn1khnxcbjhy" path="res://assets/player/mode2/Player Mode2 Animation-6.png.png" id="9_wvmdh"]
-[ext_resource type="Texture2D" uid="uid://ckiqe3ltamse4" path="res://assets/player/mode2/Player Mode2 Animation-7.png.png" id="10_bcmgr"]
-[ext_resource type="Texture2D" uid="uid://dkwq0cvlewvtj" path="res://assets/player/mode1/Player Mode1 Animation-2.png.png" id="10_jipxv"]
-[ext_resource type="Texture2D" uid="uid://cd5o8ipxugnum" path="res://assets/player/mode1/Player Mode1 Animation-3.png.png" id="11_i4ylw"]
-[ext_resource type="Texture2D" uid="uid://dscttd2bvdymj" path="res://assets/player/mode2/Player Mode2 Animation-8.png.png" id="11_vvsb4"]
-[ext_resource type="Texture2D" uid="uid://bilrxj8innxt4" path="res://assets/player/mode1/Player Mode1 Animation-4.png.png" id="12_a0qoi"]
-[ext_resource type="Texture2D" uid="uid://bxo113rlydclc" path="res://assets/player/mode2/Player Mode2 Animation-9.png.png" id="12_vuwr8"]
-[ext_resource type="Texture2D" uid="uid://bqqqe2ocwelyf" path="res://assets/player/mode1/Player Mode1 Animation-5.png.png" id="13_lq17c"]
-[ext_resource type="Texture2D" uid="uid://d1yhagl1w5tbf" path="res://assets/player/mode2/Player Mode2 Animation-10.png.png" id="13_srole"]
-[ext_resource type="Texture2D" uid="uid://cduta2b8l6400" path="res://assets/player/mode2/Player Mode2 Animation-11.png.png" id="14_qftjl"]
-[ext_resource type="Texture2D" uid="uid://bwuphwoy6ydtj" path="res://assets/player/mode1/Player Mode1 Animation-6.png.png" id="14_tcxps"]
-[ext_resource type="Texture2D" uid="uid://b5s6s5fpagqxr" path="res://assets/player/mode2/Player Mode2 Animation-12.png.png" id="15_o6xqe"]
-[ext_resource type="Texture2D" uid="uid://bhiqaw7e6lhdp" path="res://assets/player/mode1/Player Mode1 Animation-7.png.png" id="15_uhu3d"]
-[ext_resource type="Texture2D" uid="uid://camo1vyecy8lx" path="res://assets/player/mode2/Player Mode2 Animation-13.png.png" id="16_bg76i"]
-[ext_resource type="Texture2D" uid="uid://cdvkq5p61k70r" path="res://assets/player/mode1/Player Mode1 Animation-8.png.png" id="16_hvqaw"]
-[ext_resource type="Texture2D" uid="uid://bysk3fmd53kyb" path="res://assets/player/mode1/Player Mode1 Animation-9.png.png" id="17_867iw"]
-[ext_resource type="Texture2D" uid="uid://d8t4patt0ror" path="res://assets/player/mode2/Player Mode2 Animation-14.png.png" id="17_u84n6"]
-[ext_resource type="Texture2D" uid="uid://b33sqm8fam2o3" path="res://assets/player/mode1/Player Mode1 Animation-10.png.png" id="18_fepoj"]
-[ext_resource type="Texture2D" uid="uid://67g0dermyb66" path="res://assets/player/mode1/Player Mode1 Animation-11.png.png" id="19_32n4f"]
-[ext_resource type="Texture2D" uid="uid://b1gxj0imxnko4" path="res://assets/player/shield_animations/default/Player Shield Skins-15.png.png" id="33_6atm3"]
-[ext_resource type="Texture2D" uid="uid://1sou1libcjpn" path="res://assets/player/shield_animations/default/Player Shield Skins-16.png.png" id="34_npvc4"]
-[ext_resource type="Texture2D" uid="uid://b68jesj745gjv" path="res://assets/player/shield_animations/default/Player Shield Skins-17.png.png" id="35_qdqju"]
-[ext_resource type="Texture2D" uid="uid://11qknefpkste" path="res://assets/player/shield_animations/default/Player Shield Skins-18.png.png" id="36_mlga1"]
-[ext_resource type="Texture2D" uid="uid://cgm2seoqpr7o4" path="res://assets/player/shield_animations/default/Player Shield Skins-19.png.png" id="37_8kvmc"]
-[ext_resource type="Texture2D" uid="uid://0ig7pd4cmcyy" path="res://assets/player/shield_animations/default/Player Shield Skins-20.png.png" id="38_r1oc5"]
-[ext_resource type="Texture2D" uid="uid://5s8y5owaxyfy" path="res://assets/player/shield_animations/default/Player Shield Skins-21.png.png" id="39_b7p6i"]
-[ext_resource type="Texture2D" uid="uid://cso76xvcokm7v" path="res://assets/player/shield_animations/mode1/Player Shield Skins-8.png.png" id="40_m4nhj"]
-[ext_resource type="Texture2D" uid="uid://ct4wd4juwwiv4" path="res://assets/player/shield_animations/mode1/Player Shield Skins-9.png.png" id="41_uby11"]
-[ext_resource type="Texture2D" uid="uid://dxprfukexuy73" path="res://assets/player/shield_animations/mode1/Player Shield Skins-10.png.png" id="42_vxy83"]
-[ext_resource type="Texture2D" uid="uid://b6rr8ry34m1c0" path="res://assets/player/shield_animations/mode1/Player Shield Skins-11.png.png" id="43_hk3ox"]
-[ext_resource type="Texture2D" uid="uid://df5bnnvhwfb2f" path="res://assets/player/shield_animations/mode1/Player Shield Skins-12.png.png" id="44_h4ysr"]
-[ext_resource type="Texture2D" uid="uid://jvt1nwmgtwp7" path="res://assets/player/shield_animations/mode1/Player Shield Skins-13.png.png" id="45_qgjks"]
-[ext_resource type="Texture2D" uid="uid://lgjgssgc3w3f" path="res://assets/player/shield_animations/mode1/Player Shield Skins-14.png.png" id="46_7xen8"]
-[ext_resource type="Texture2D" uid="uid://coerlf4pke07m" path="res://assets/player/shield_animations/mode2/Player Shield Skins-1.png.png" id="47_obp5p"]
-[ext_resource type="Texture2D" uid="uid://cclbl52v2qtny" path="res://assets/player/shield_animations/mode2/Player Shield Skins-2.png.png" id="48_mpbnr"]
-[ext_resource type="Texture2D" uid="uid://bmqidm7glv0fe" path="res://assets/player/shield_animations/mode2/Player Shield Skins-3.png.png" id="49_0b78j"]
+[ext_resource type="Texture2D" uid="uid://c4ymbhre3xcxx" path="res://assets/player/primary1/primary1_skin.png" id="2_hv3sw"]
+[ext_resource type="Texture2D" uid="uid://bg8lvx3jolokd" path="res://assets/player/primary3/primary3_skin_17.png" id="2_u4dl4"]
+[ext_resource type="Texture2D" uid="uid://cntjcawwrkrfj" path="res://assets/player/primary3/primary3_skin_16.png" id="3_ynwet"]
+[ext_resource type="Texture2D" uid="uid://5y8qle1nx81k" path="res://assets/player/primary3/primary3_skin_01.png" id="4_ewvgn"]
+[ext_resource type="Texture2D" uid="uid://t8v47mnd8aci" path="res://assets/player/primary3/primary3_skin_02.png" id="5_3522b"]
+[ext_resource type="Texture2D" uid="uid://dtr03ekcqyrel" path="res://assets/player/primary3/primary3_skin_03.png" id="6_o3lat"]
+[ext_resource type="Texture2D" uid="uid://du0sj4gkavwh2" path="res://assets/player/primary3/primary3_skin_04.png" id="7_u4dl4"]
+[ext_resource type="Texture2D" uid="uid://l2ymg2fxd5q6" path="res://assets/player/primary3/primary3_skin_05.png" id="8_ynwet"]
+[ext_resource type="Texture2D" uid="uid://b57f2mbknugge" path="res://assets/player/primary3/primary3_skin_02_2.png" id="9_3522b"]
+[ext_resource type="Texture2D" uid="uid://ssqc3nyc5lck" path="res://assets/player/primary2/primary2_skin_01.png" id="9_mxytg"]
+[ext_resource type="Texture2D" uid="uid://dxn1khnxcbjhy" path="res://assets/player/primary3/primary3_skin_06.png" id="9_wvmdh"]
+[ext_resource type="Texture2D" uid="uid://ckiqe3ltamse4" path="res://assets/player/primary3/primary3_skin_07.png" id="10_bcmgr"]
+[ext_resource type="Texture2D" uid="uid://dkwq0cvlewvtj" path="res://assets/player/primary2/primary2_skin_02.png" id="10_jipxv"]
+[ext_resource type="Texture2D" uid="uid://cd5o8ipxugnum" path="res://assets/player/primary2/primary2_skin_03.png" id="11_i4ylw"]
+[ext_resource type="Texture2D" uid="uid://dscttd2bvdymj" path="res://assets/player/primary3/primary3_skin_08.png" id="11_vvsb4"]
+[ext_resource type="Texture2D" uid="uid://bilrxj8innxt4" path="res://assets/player/primary2/primary2_skin_04.png" id="12_a0qoi"]
+[ext_resource type="Texture2D" uid="uid://bxo113rlydclc" path="res://assets/player/primary3/primary3_skin_09.png" id="12_vuwr8"]
+[ext_resource type="Texture2D" uid="uid://bqqqe2ocwelyf" path="res://assets/player/primary2/primary2_skin_05.png" id="13_lq17c"]
+[ext_resource type="Texture2D" uid="uid://d1yhagl1w5tbf" path="res://assets/player/primary3/primary3_skin_10.png" id="13_srole"]
+[ext_resource type="Texture2D" uid="uid://cduta2b8l6400" path="res://assets/player/primary3/primary3_skin_11.png" id="14_qftjl"]
+[ext_resource type="Texture2D" uid="uid://bwuphwoy6ydtj" path="res://assets/player/primary2/primary2_skin_06.png" id="14_tcxps"]
+[ext_resource type="Texture2D" uid="uid://b5s6s5fpagqxr" path="res://assets/player/primary3/primary3_skin_12.png" id="15_o6xqe"]
+[ext_resource type="Texture2D" uid="uid://bhiqaw7e6lhdp" path="res://assets/player/primary2/primary2_skin_07.png" id="15_uhu3d"]
+[ext_resource type="Texture2D" uid="uid://camo1vyecy8lx" path="res://assets/player/primary3/primary3_skin_13.png" id="16_bg76i"]
+[ext_resource type="Texture2D" uid="uid://cdvkq5p61k70r" path="res://assets/player/primary2/primary2_skin_08.png" id="16_hvqaw"]
+[ext_resource type="Texture2D" uid="uid://bysk3fmd53kyb" path="res://assets/player/primary2/primary2_skin_09.png" id="17_867iw"]
+[ext_resource type="Texture2D" uid="uid://d8t4patt0ror" path="res://assets/player/primary3/primary3_skin_14.png" id="17_u84n6"]
+[ext_resource type="Texture2D" uid="uid://b33sqm8fam2o3" path="res://assets/player/primary2/primary2_skin_10.png" id="18_fepoj"]
+[ext_resource type="Texture2D" uid="uid://67g0dermyb66" path="res://assets/player/primary2/primary2_skin_11.png" id="19_32n4f"]
+[ext_resource type="Texture2D" uid="uid://b1gxj0imxnko4" path="res://assets/player/primary1/primary1_shield_15.png" id="33_6atm3"]
+[ext_resource type="Texture2D" uid="uid://1sou1libcjpn" path="res://assets/player/primary1/primary1_shield_16.png" id="34_npvc4"]
+[ext_resource type="Texture2D" uid="uid://b68jesj745gjv" path="res://assets/player/primary1/primary1_shield_17.png" id="35_qdqju"]
+[ext_resource type="Texture2D" uid="uid://11qknefpkste" path="res://assets/player/primary1/primary1_shield_18.png" id="36_mlga1"]
+[ext_resource type="Texture2D" uid="uid://cgm2seoqpr7o4" path="res://assets/player/primary1/primary1_shield_19.png" id="37_8kvmc"]
+[ext_resource type="Texture2D" uid="uid://0ig7pd4cmcyy" path="res://assets/player/primary1/primary1_shield_20.png" id="38_r1oc5"]
+[ext_resource type="Texture2D" uid="uid://5s8y5owaxyfy" path="res://assets/player/primary1/primary1_shield_21.png" id="39_b7p6i"]
+[ext_resource type="Texture2D" uid="uid://cso76xvcokm7v" path="res://assets/player/primary2/primary2_shield_08.png" id="40_m4nhj"]
+[ext_resource type="Texture2D" uid="uid://ct4wd4juwwiv4" path="res://assets/player/primary2/primary2_shield_09.png" id="41_uby11"]
+[ext_resource type="Texture2D" uid="uid://dxprfukexuy73" path="res://assets/player/primary2/primary2_shield_10.png" id="42_vxy83"]
+[ext_resource type="Texture2D" uid="uid://b6rr8ry34m1c0" path="res://assets/player/primary2/primary2_shield_11.png" id="43_hk3ox"]
+[ext_resource type="Texture2D" uid="uid://df5bnnvhwfb2f" path="res://assets/player/primary2/primary2_shield_12.png" id="44_h4ysr"]
+[ext_resource type="Texture2D" uid="uid://jvt1nwmgtwp7" path="res://assets/player/primary2/primary2_shield_13.png" id="45_qgjks"]
+[ext_resource type="Texture2D" uid="uid://lgjgssgc3w3f" path="res://assets/player/primary2/primary2_shield_14.png" id="46_7xen8"]
+[ext_resource type="Texture2D" uid="uid://coerlf4pke07m" path="res://assets/player/primary3/primary3_shield_01.png" id="47_obp5p"]
+[ext_resource type="Texture2D" uid="uid://cclbl52v2qtny" path="res://assets/player/primary3/primary3_shield_02.png" id="48_mpbnr"]
+[ext_resource type="Texture2D" uid="uid://bmqidm7glv0fe" path="res://assets/player/primary3/primary3_shield_03.png" id="49_0b78j"]
 [ext_resource type="Script" uid="uid://b6fdjof8sah80" path="res://scripts/visuals/ship_glow.gd" id="50_glow"]
-[ext_resource type="Script" path="res://scripts/visuals/beam_pixel_particles.gd" id="51_beam_pixels"]
-[ext_resource type="Texture2D" uid="uid://cbhrt24mk0mcl" path="res://assets/player/shield_animations/mode2/Player Shield Skins-4.png.png" id="50_mic6c"]
-[ext_resource type="Texture2D" uid="uid://cs1qdnei3lxon" path="res://assets/player/shield_animations/mode2/Player Shield Skins-5.png.png" id="51_l024v"]
-[ext_resource type="Texture2D" uid="uid://3q5b32r0pvit" path="res://assets/player/shield_animations/mode2/Player Shield Skins-6.png.png" id="52_rrmto"]
-[ext_resource type="Texture2D" uid="uid://c5l48nmn0pfad" path="res://assets/player/shield_animations/mode2/Player Shield Skins-7.png.png" id="53_56fq7"]
+[ext_resource type="Script" path="res://scripts/visuals/primary3_particles.gd" id="51_beam_pixels"]
+[ext_resource type="Texture2D" uid="uid://cbhrt24mk0mcl" path="res://assets/player/primary3/primary3_shield_04.png" id="50_mic6c"]
+[ext_resource type="Texture2D" uid="uid://cs1qdnei3lxon" path="res://assets/player/primary3/primary3_shield_05.png" id="51_l024v"]
+[ext_resource type="Texture2D" uid="uid://3q5b32r0pvit" path="res://assets/player/primary3/primary3_shield_06.png" id="52_rrmto"]
+[ext_resource type="Texture2D" uid="uid://c5l48nmn0pfad" path="res://assets/player/primary3/primary3_shield_07.png" id="53_56fq7"]
 
 [sub_resource type="Gradient" id="Gradient_ship_halo"]
 offsets = PackedFloat32Array(0, 0.42, 1)
@@ -79,7 +79,7 @@ animations = [{
 "texture": ExtResource("3_ynwet")
 }],
 "loop": 1,
-"name": &"CD_mode2",
+"name": &"primary3_cooldown",
 "speed": 1.0
 }, {
 "frames": [{
@@ -96,7 +96,7 @@ animations = [{
 "texture": ExtResource("17_u84n6")
 }],
 "loop": 0,
-"name": &"Stage2_mode2",
+"name": &"primary3_stage2",
 "speed": 15.0
 }, {
 "frames": [{
@@ -104,7 +104,7 @@ animations = [{
 "texture": ExtResource("2_hv3sw")
 }],
 "loop": 1,
-"name": &"default",
+"name": &"primary1",
 "speed": 5.0
 }, {
 "frames": [{
@@ -142,7 +142,7 @@ animations = [{
 "texture": ExtResource("19_32n4f")
 }],
 "loop": 1,
-"name": &"mode1",
+"name": &"primary2",
 "speed": 5.0
 }, {
 "frames": [{
@@ -225,7 +225,7 @@ animations = [{
 "texture": ExtResource("13_srole")
 }],
 "loop": 0,
-"name": &"mode2",
+"name": &"primary3",
 "speed": 10.0
 }]
 
@@ -260,7 +260,7 @@ animations = [{
 "texture": null
 }],
 "loop": 0,
-"name": &"default",
+"name": &"primary1",
 "speed": 16.0
 }, {
 "frames": [{
@@ -289,7 +289,7 @@ animations = [{
 "texture": null
 }],
 "loop": 0,
-"name": &"mode1",
+"name": &"primary2",
 "speed": 16.0
 }, {
 "frames": [{
@@ -318,7 +318,7 @@ animations = [{
 "texture": null
 }],
 "loop": 0,
-"name": &"mode2",
+"name": &"primary3",
 "speed": 16.0
 }]
 
