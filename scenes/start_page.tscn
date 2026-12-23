@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://bkdc5mcuu4yl5"]
 
 [ext_resource type="Script" uid="uid://u4ygxb3gx7ks" path="res://scripts/start_page.gd" id="1_qtdbp"]
-[ext_resource type="Texture2D" uid="uid://4g24qsch3f7a" path="res://assets/background/Space attack background v2.png" id="2_td4dn"]
+[ext_resource type="PackedScene" path="res://scenes/space_background.tscn" id="2_background"]
 [ext_resource type="Theme" uid="uid://cboblgvuot2cq" path="res://resources/ui/loading_bar.tres" id="3_td4dn"]
 [ext_resource type="FontFile" uid="uid://be7xtvtak0ppg" path="res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf" id="4_cjq25"]
 
@@ -18,13 +18,6 @@ offset_top = 773.0
 offset_right = 886.0
 offset_bottom = 838.0
 text = "Saves"
-
-[node name="Button2" type="Button" parent="." unique_id=210647590]
-offset_left = 794.0
-offset_top = 677.0
-offset_right = 886.0
-offset_bottom = 742.0
-text = "Settings"
 
 [node name="Button" type="Button" parent="." unique_id=1514830458]
 offset_left = 794.0
@@ -74,15 +67,7 @@ text = "Text"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="TextureRect" type="TextureRect" parent="." unique_id=882593979]
-z_index = -11
-offset_left = -16.0
-offset_top = -16.0
-offset_right = 17334.0
-offset_bottom = 9424.0
-scale = Vector2(0.1, 0.1)
-mouse_filter = 2
-texture = ExtResource("2_td4dn")
+[node name="SpaceBackground" parent="." instance=ExtResource("2_background")]
 
 [connection signal="pressed" from="Button" to="." method="_on_button_pressed"]
 [connection signal="pressed" from="SandboxButton" to="." method="_on_sandbox_pressed"]

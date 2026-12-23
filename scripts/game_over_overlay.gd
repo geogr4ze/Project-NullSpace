@@ -9,10 +9,16 @@ func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
+const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const StatGlyphs = preload("res://scripts/visuals/stat_glyphs.gd")
 const RESULT_SIZE := Vector2(1120, 700)
 var result_frame: Control
 var result_shade: ColorRect
+var result_panel: PanelContainer
+var result_clip: Control
+var result_line: ColorRect
+var result_transition: Tween
+var result_fraction: float = 0.0
 
 ## Display a responsive result page: prominent score and source at left, scrollable stats at right.
 func show_result(won: bool, result: Dictionary = {}) -> void:
@@ -22,13 +28,15 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	result_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	result_frame = Control.new()
 	result_shade.add_child(result_frame)
-	var panel: PanelContainer = PanelContainer.new()
-	panel.theme = CampaignMenu.menu_theme()
-	result_frame.add_child(panel)
-	panel.size = RESULT_SIZE
+	result_panel = PanelContainer.new()
+	result_panel.theme = CampaignMenu.menu_theme()
+	var reveal: Dictionary = Hologram.attach(result_frame, result_panel)
+	result_clip = reveal.clip
+	result_line = reveal.line
+	result_panel.size = RESULT_SIZE
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
-	panel.add_child(content)
+	result_panel.add_child(content)
 	var title: Label = _label("CAMPAIGN COMPLETE" if won else "SIGNAL LOST", 38,
 		Color("#e2bc67") if won else Color("#e77c7c"))
 	content.add_child(title)
@@ -98,8 +106,8 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	result_shade.resized.connect(_layout_result)
 	_layout_result()
-	result_frame.modulate.a = 0.0
-	create_tween().tween_property(result_frame, "modulate:a", 1.0, 0.25)
+	_set_result_reveal(0.0)
+	result_transition = Hologram.animate(self, _set_result_reveal, 0.0, 1.0)
 	if restart.visible:
 		restart.grab_focus()
 	else:
@@ -164,11 +172,20 @@ func _add_group(parent: VBoxContainer, heading: String, keys: Array, stats: Dict
 
 ## Preserve the fixed logical layout across screen sizes, with scrollable categories inside.
 func _layout_result() -> void:
-	var available: Vector2 = (result_shade.size - Vector2(30, 30)).max(Vector2.ONE)
-	var fit: float = minf(1.0, minf(available.x / RESULT_SIZE.x, available.y / RESULT_SIZE.y))
-	result_frame.size = RESULT_SIZE
-	result_frame.scale = Vector2.ONE * fit
-	result_frame.position = (result_shade.size - RESULT_SIZE * fit) * 0.5
+	Hologram.center(result_frame, result_shade.size, RESULT_SIZE)
+	_set_result_reveal(result_fraction)
+
+## Reveal the fixed result layout with the same holographic scan as other menus.
+func _set_result_reveal(value: float) -> void:
+	result_fraction = value
+	Hologram.apply_clip(result_clip, result_panel, result_line, RESULT_SIZE, value)
+
+## Reverse the reveal before navigation; keep the paused input barrier until the scene changes.
+func _retract_result() -> void:
+	if result_transition != null and result_transition.is_valid():
+		result_transition.kill()
+	result_transition = Hologram.animate(self, _set_result_reveal, result_fraction, 0.0)
+	await result_transition.finished
 
 ## Guard against repeated restart clicks and defer the reload out of the input callback.
 func _restart() -> void:
@@ -180,6 +197,7 @@ func _restart() -> void:
 
 ## Reset shared run state and reload the current scene; unpause on success and report errors.
 func _reload() -> void:
+	await _retract_result()
 	Wavecontrol.reset_run()
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
@@ -190,6 +208,7 @@ func _reload() -> void:
 		push_error("Could not restart: " + str(error))
 		tree.paused = true
 		restarting = false
+		result_transition = Hologram.animate(self, _set_result_reveal, 0.0, 1.0)
 
 ## Leave the completed run without saving, deferring scene replacement outside the button event.
 func _home() -> void:
@@ -201,9 +220,11 @@ func _home() -> void:
 
 ## Return to the existing home scene; restore result controls on failure.
 func _leave_for_home() -> void:
+	await _retract_result()
 	var error: Error = Settingscontrol.return_home(get_tree())
 	if error != OK:
 		restarting = false
+		result_transition = Hologram.animate(self, _set_result_reveal, 0.0, 1.0)
 		push_error("Could not return to main menu: " + str(error))
 
 

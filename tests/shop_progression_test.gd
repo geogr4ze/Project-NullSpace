@@ -117,15 +117,30 @@ func _run() -> void:
 	shop._select("Equipment")
 	await get_tree().process_frame
 	var plus: Button = shop.upgrade_buttons["unlock_mode1"]
+	var tier = shop.segment_rows["unlock_mode1"][0]
+	tier.set_process(false)
 	var plus_position: Vector2 = plus.global_position
 	plus.pressed.emit()
+	tier.set_process(false)
+	_check(tier.fill_fraction == 0.0 and tier.fill_target == 1.0,
+		"Queued tier retargets its fill without snapping")
+	tier._process(0.035)
+	_check(tier.fill_fraction > 0.0 and tier.fill_fraction < 1.0,
+		"Tier fill moves smoothly using the HUD response")
 	await get_tree().process_frame
 	_check(shop.upgrade_buttons["unlock_mode1"] == plus
 		and plus.global_position.is_equal_approx(plus_position),
 		"Adding a pending tier never moves or replaces its plus button")
 	_check(not Shopcontrol.bought_mode1 and Shopcontrol.shopmoney == balance,
 		"Pending purchase does not alter balance or build")
+	var shown: float = tier.fill_fraction
 	shop._remove_pending("unlock_mode1")
+	tier.set_process(false)
+	tier._process(0.035)
+	_check(tier.fill_fraction < shown and tier.fill_fraction > 0.0,
+		"Removing a pending tier smoothly reverses its fill")
+	tier._process(1.0)
+	_check(tier.fill_fraction == 0.0, "Removed tier finishes empty")
 	await get_tree().process_frame
 	_check(plus.global_position.is_equal_approx(plus_position),
 		"Removing a pending tier leaves the plus button stationary")

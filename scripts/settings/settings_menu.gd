@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
+const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const INK := Color("#101318")
 const PANEL := Color("#1c2129")
@@ -10,7 +11,6 @@ const BLUE := Color("#499bff")
 const TEXT := Color("#e9edf3")
 const MUTED := Color("#aeb8c5")
 const PANEL_SIZE := Vector2(880, 610)
-const SECONDS: float = 0.20
 const GEAR_SECONDS: float = 0.16
 const GEAR_TRIGGER := Vector2(108.0, 92.0)
 const GEAR_RETAIN := Vector2(145.0, 106.0)
@@ -290,11 +290,7 @@ func _reset_gear() -> void:
 ## Animate a full-width line downward; content remains clipped and never stretched.
 func _set_reveal(progress: float) -> void:
 	fraction = clampf(progress, 0.0, 1.0)
-	var height: float = maxf(border_width, PANEL_SIZE.y * fraction)
-	reveal.size = Vector2(PANEL_SIZE.x, height)
-	line.size = Vector2(PANEL_SIZE.x, border_width)
-	line.position = Vector2(0, height - border_width)
-	line.visible = fraction < 1.0
+	Hologram.apply_clip(reveal, panel, line, PANEL_SIZE, fraction, border_width)
 
 
 ## Pause only active gameplay, and prevent settings opening on top of the shop or result.
@@ -311,8 +307,7 @@ func show_menu() -> void:
 	modal.show()
 	_populate()
 	_set_reveal(0.0)
-	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-	transition.tween_method(_set_reveal, 0.0, 1.0, SECONDS)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
 
 
 ## Retract the modal, restoring the prior pause state only after its input barrier closes.
@@ -326,8 +321,7 @@ func close_menu() -> void:
 	closing = true
 	if transition != null and transition.is_valid():
 		transition.kill()
-	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	transition.tween_method(_set_reveal, fraction, 0.0, SECONDS)
+	transition = Hologram.animate(self, _set_reveal, fraction, 0.0)
 	await transition.finished
 	open = false
 	closing = false
@@ -582,13 +576,22 @@ func _ask_home() -> void:
 	confirm_reset = false
 	confirming = true
 	_populate()
+	_reveal_confirmation()
 
+
+## Materialize a new confirmation through the shared reveal without changing pause or layout.
+func _reveal_confirmation() -> void:
+	if transition != null and transition.is_valid():
+		transition.kill()
+	_set_reveal(0.0)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
 
 ## Cancel leaving the run, keeping the settings modal and game pause intact.
 func _cancel_home() -> void:
 	confirming = false
 	confirm_reset = false
 	_populate()
+	_reveal_confirmation()
 
 
 ## Defer the scene change outside the input event; prevent repeated confirmation clicks.
@@ -603,12 +606,15 @@ func _confirm_home() -> void:
 func _go_home() -> void:
 	if transition != null and transition.is_valid():
 		transition.kill()
+	transition = Hologram.animate(self, _set_reveal, fraction, 0.0)
+	await transition.finished
 	var error: Error = Settingscontrol.return_home(get_tree())
 	if error != OK:
 		closing = false
 		confirming = false
 		_populate()
 		notice.text = "Unable to return to main menu."
+		_reveal_confirmation()
 
 	
 ## State-specific notice describing the persisted checkpoint rather than claiming all progress is lost.
@@ -626,6 +632,7 @@ func _ask_reset() -> void:
 	confirm_reset = true
 	confirming = true
 	_populate()
+	_reveal_confirmation()
 
 ## Restore default preferences only after explicit confirmation; never touch campaign slots.
 func _confirm_reset() -> void:
@@ -635,3 +642,4 @@ func _confirm_reset() -> void:
 	confirming = false
 	Settingscontrol.reset_defaults()
 	_populate()
+	_reveal_confirmation()

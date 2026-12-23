@@ -1,5 +1,6 @@
 extends CanvasLayer
 
+const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 var minimum_border: int = 4
 
@@ -25,6 +26,11 @@ var quantity: SpinBox
 var location_selector: OptionButton
 var placement: Control
 var panel: PanelContainer
+var frame: Control
+var clip: Control
+var line: ColorRect
+var fraction: float = 0.0
+var transition: Tween
 var body: VBoxContainer
 var root: Control
 var body_scroll: ScrollContainer
@@ -64,8 +70,13 @@ func _ready() -> void:
 	placement.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	placement.gui_input.connect(_on_placement_input)
 
+	frame = Control.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(frame)
 	panel = PanelContainer.new()
-	root.add_child(panel)
+	var reveal: Dictionary = Hologram.attach(frame, panel)
+	clip = reveal.clip
+	line = reveal.line
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
@@ -130,7 +141,7 @@ func _ready() -> void:
 	notice.custom_minimum_size = Vector2(0.0, 50.0)
 	Signalbus.shop_open_changed.connect(_on_shop_open_changed)
 	root.resized.connect(_layout_panel)
-	_layout_panel.call_deferred()
+	_open_panel.call_deferred()
 
 
 ## Seed the resource edit fields with the starting live balances; no edits are emitted.
@@ -144,6 +155,26 @@ func _on_shop_open_changed(open: bool) -> void:
 	if open:
 		_cancel_placement()
 	visible = not open
+	if not open:
+		if toggle_button.disabled:
+			body.hide()
+			body_scroll.hide()
+			toggle_button.text = "Show"
+			toggle_button.disabled = false
+		_open_panel()
+
+## Materialize the sandbox UI when entering the scene or returning from Upgrade Bay.
+func _open_panel() -> void:
+	_layout_panel()
+	if transition != null and transition.is_valid():
+		transition.kill()
+	_set_reveal(0.0)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
+
+## Clip the panel independently of its proximity opacity, which the player HUD controls.
+func _set_reveal(value: float) -> void:
+	fraction = value
+	Hologram.apply_clip(clip, clip, line, panel.size, fraction, minimum_border)
 
 ## Keep the sandbox panel inside short or narrow windows, scrolling its body when needed.
 ## Reserve the top-right gear slot even when retracted so sandbox controls never move.
@@ -157,14 +188,16 @@ func _layout_panel() -> void:
 		desired_height += body.get_combined_minimum_size().y + 10.0
 	var available_height: float = maxf(1.0, (root.size.y - top - margin) / fit)
 	panel.size = Vector2(380.0, minf(available_height, desired_height))
-	panel.scale = Vector2.ONE * fit
+	frame.size = panel.size
+	frame.scale = Vector2.ONE * fit
 	var display_transform: Transform2D = get_viewport().get_final_transform()
-	panel.position = PixelAlignment.snap_point(
+	frame.position = PixelAlignment.snap_point(
 		Vector2(root.size.x - panel.size.x * fit - margin, top), display_transform)
 	var border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
 	if border != minimum_border:
 		minimum_border = border
 		root.theme = _build_theme()
+	_set_reveal(fraction)
 
 
 ## Prevent overlapping wave requests while a selected wave is active.
@@ -247,13 +280,35 @@ func set_notice(message: String) -> void:
 	notice.text = message
 
 
-## Collapse the panel to its header, cancelling placement and releasing the arena input.
+## Retract the body while preserving a clickable header, or materialize the expanded panel.
+## Cancel targeting immediately so interaction cannot leak into the arena during the transition.
 func _toggle_panel() -> void:
+	if toggle_button.disabled:
+		return
 	_cancel_placement()
-	body.visible = not body.visible
-	body_scroll.visible = body.visible
-	toggle_button.text = "Hide" if body.visible else "Show"
-	_layout_panel.call_deferred()
+	if transition != null and transition.is_valid():
+		transition.kill()
+	var header_fraction: float = clampf(
+		(header.get_combined_minimum_size().y + 24.0) / maxf(1.0, panel.size.y), 0.0, 1.0)
+	if body.visible:
+		toggle_button.disabled = true
+		transition = Hologram.animate(self, _set_reveal, fraction, header_fraction)
+		await transition.finished
+		body.hide()
+		body_scroll.hide()
+		toggle_button.text = "Show"
+		toggle_button.disabled = false
+		fraction = 1.0
+		_layout_panel()
+	else:
+		body.show()
+		body_scroll.show()
+		toggle_button.text = "Hide"
+		_layout_panel()
+		header_fraction = clampf(
+			(header.get_combined_minimum_size().y + 24.0) / maxf(1.0, panel.size.y), 0.0, 1.0)
+		_set_reveal(header_fraction)
+		transition = Hologram.animate(self, _set_reveal, header_fraction, 1.0)
 
 
 ## Spawn immediately at the edges or arm a manual placement using the selected type and count.

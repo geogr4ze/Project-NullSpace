@@ -6,6 +6,7 @@ const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
 var settings_menu: SettingsMenu
 var loading: bool = false
 var campaign_menu: CanvasLayer
+var navigation_tween: Tween
 const CampaignMenu = preload("res://scripts/campaign_menu.gd")
 
 @onready var loading_bar: ProgressBar = $"Loading Bar"
@@ -16,16 +17,20 @@ func _ready() -> void:
 	settings_menu = SettingsMenu.new()
 	settings_menu.name = "SettingsMenu"
 	add_child(settings_menu)
-	$Button2.hide()
-	$Button2.pressed.connect(settings_menu.show_menu)
 	get_viewport().size_changed.connect(_layout_home)
 	_layout_home()
 	$Button3.pressed.connect(_open_campaign_menu)
 
 
-## Open the campaign selector before loading the ordinary campaign.
+## Resume the last valid opened save, falling back to the selector if none is resumable.
 func _on_button_pressed() -> void:
-	_open_campaign_menu()
+	if loading or settings_menu.open or is_instance_valid(campaign_menu):
+		return
+	var slot: int = Savecontrol.last_opened_slot()
+	if slot > 0 and Savecontrol.select_slot(slot):
+		_load_campaign(slot)
+	else:
+		_open_campaign_menu()
 
 ## Open one modal campaign selector unless another screen is already active.
 func _open_campaign_menu() -> void:
@@ -53,10 +58,7 @@ func _load_scene(scene_path: String) -> void:
 	if loading or settings_menu.open:
 		return
 	loading = true
-	$Button.disabled = true
-	$SandboxButton.disabled = true
-	$Button2.disabled = true
-	$Button3.disabled = true
+	_set_navigation_visible(false)
 	settings_menu.blocked = true
 	settings_menu._layout_gear()
 	loading_bar.visible = true
@@ -92,9 +94,9 @@ func _load_scene(scene_path: String) -> void:
 func _fail_loading(message: String) -> void:
 	push_error(message)
 	filler_text.text = "Loading failed"
+	loading_bar.hide()
 	$Button.disabled = false
 	$SandboxButton.disabled = false
-	$Button2.disabled = false
 	$Button3.disabled = false
 	settings_menu.blocked = false
 	loading = false
@@ -102,18 +104,13 @@ func _fail_loading(message: String) -> void:
 	settings_menu._layout_gear()
 
 	
-## Fit the authored background to the viewport and keep navigation above it at every size.
+## Center navigation over the shared space backdrop at every viewport size.
 func _layout_home() -> void:
 	var size: Vector2 = get_viewport_rect().size
-	var background: TextureRect = $TextureRect
-	background.position = Vector2.ZERO
-	background.scale = Vector2.ONE
-	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	background.size = size
-	background.z_index = -10
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fit: float = minf(1.0, minf(size.x / 900.0, size.y / 600.0))
+	loading_bar.size = Vector2(minf(size.x * 0.8, 1000.0), 42.0)
+	loading_bar.position = (size - loading_bar.size) * 0.5
+	filler_text.size.x = loading_bar.size.x
 	var buttons: Array[Button] = [$Button, $SandboxButton, $Button3]
 	for index: int in buttons.size():
 		var button: Button = buttons[index]
@@ -125,10 +122,12 @@ func _layout_home() -> void:
 
 ## Fade the menu buttons as the save page opens or closes, without changing the background.
 func _set_navigation_visible(shown: bool) -> void:
+	if navigation_tween != null and navigation_tween.is_valid():
+		navigation_tween.kill()
+	navigation_tween = create_tween().set_parallel()
 	for button: Button in [$Button, $SandboxButton, $Button3]:
 		button.disabled = not shown
-		var tween: Tween = button.create_tween()
-		tween.tween_property(button, "modulate:a", 1.0 if shown else 0.0, 0.18)
+		navigation_tween.tween_property(button, "modulate:a", 1.0 if shown else 0.0, 0.18)
 
 ## Restore the home navigation after dismissing the save page or a failed load.
 func _show_home_navigation() -> void:

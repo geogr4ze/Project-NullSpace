@@ -1,5 +1,7 @@
 extends Node2D
 
+const UpgradeTier = preload("res://scripts/visuals/upgrade_tier.gd")
+const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
 const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 const INK := Color("#101318")
@@ -9,7 +11,6 @@ const BLUE := Color("#499bff")
 const TEXT := Color("#e9edf3")
 const GOLD := Color("#e2bc67")
 const MUTED := Color("#aeb8c5")
-const ANIMATION_SECONDS: float = 0.20
 const MIN_PANEL_SIZE := Vector2(860.0, 490.0)
 const COMPACT_WIDTH: float = 1100.0
 
@@ -137,8 +138,7 @@ func _ready() -> void:
 	overlay.resized.connect(_layout_panel)
 	_refresh()
 	_set_reveal(0.0)
-	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-	transition.tween_method(_set_reveal, 0.0, 1.0, ANIMATION_SECONDS)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
 
 ## Create a square-edged HUD-style panel with fully opaque fill and uniform margins.
 func _style(fill: Color, outline: Color, border: int, margin: int = 8) -> StyleBoxFlat:
@@ -208,11 +208,8 @@ func _layout_panel() -> void:
 ## A bright scan line follows the clipped lower edge; content is never stretched.
 func _set_reveal(fraction: float) -> void:
 	reveal_fraction = clampf(fraction, 0.0, 1.0)
-	var height: float = maxf(minimum_border, layout_frame.size.y * reveal_fraction)
-	reveal_frame.size = Vector2(layout_frame.size.x, height)
-	reveal_line.size = Vector2(layout_frame.size.x, minimum_border)
-	reveal_line.position = Vector2(0.0, height - minimum_border)
-	reveal_line.visible = reveal_fraction < 1.0
+	Hologram.apply_clip(reveal_frame, panel, reveal_line, layout_frame.size,
+		reveal_fraction, minimum_border)
 
 ## Remove UI children immediately from layout, deferring instance destruction safely.
 func _clear(container: Control) -> void:
@@ -373,8 +370,9 @@ func _add_item(id: String, item: Dictionary) -> void:
 	tiers.custom_minimum_size = Vector2(124.0, 0.0)
 	controls.add_child(tiers)
 	for index: int in count:
-		var segment: ColorRect = ColorRect.new()
-		segment.color = BLUE if index < level else (GOLD if index < level + queued else Color("#343943"))
+		var segment: UpgradeTier = UpgradeTier.new()
+		segment.configure(index < level, index < level + queued)
+		segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		segment.custom_minimum_size = Vector2(16, 16)
 		segment.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		segment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -448,8 +446,7 @@ func _on_button_pressed() -> void:
 		button.disabled = true
 	if transition != null and transition.is_valid():
 		transition.kill()
-	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	transition.tween_method(_set_reveal, reveal_fraction, 0.0, ANIMATION_SECONDS)
+	transition = Hologram.animate(self, _set_reveal, reveal_fraction, 0.0)
 	await transition.finished
 	Shopcontrol.set_shop_open(false)
 	queue_free()
@@ -500,6 +497,13 @@ func _confirm_purchase() -> void:
 		return
 	var selection: Dictionary = pending.duplicate()
 	var before: float = Shopcontrol.shopmoney
+	var preview_fills: Dictionary = {}
+	for id: String in selection:
+		if segment_rows.has(id):
+			var fractions: Array[float] = []
+			for tier: UpgradeTier in segment_rows[id]:
+				fractions.append(tier.fill_fraction)
+			preview_fills[id] = fractions
 	pending.clear()
 	purchase_in_progress = true
 	var bought: bool = Shopcontrol.buy_batch(selection)
@@ -514,9 +518,10 @@ func _confirm_purchase() -> void:
 			if segment_rows.has(id):
 				var level: int = Shopcontrol.upgrade_level(id)
 				for i: int in range(level - selection[id], level):
-					var segment: ColorRect = segment_rows[id][i]
-					segment.color = GOLD
-					create_tween().tween_property(segment, "color", BLUE, 0.25)
+					var segment: UpgradeTier = segment_rows[id][i]
+					segment.fill_fraction = preview_fills[id][i] if preview_fills.has(id) else 1.0
+					segment.fill_color = UpgradeTier.PREVIEW
+					segment.set_target(true, false)
 
 	
 ## Refresh only the existing controls; animate the changed tier and subtraction button in place.
@@ -541,9 +546,8 @@ func _update_pending_rows(changed: String) -> void:
 		tween.tween_property(remove, "modulate:a", 1.0 if queued > 0 else 0.0, 0.16)
 		tween.tween_property(remove, "position:x", 0.0 if queued > 0 else 10.0, 0.16)
 		for index: int in cap:
-			var tint: Color = BLUE if index < level else (
-				GOLD if index < level + queued else Color("#343943"))
-			tween.tween_property(segment_rows[id][index], "color", tint, 0.16)
+			var tier: UpgradeTier = segment_rows[id][index]
+			tier.set_target(index < level, index < level + queued)
 		button.modulate = Color(1.25, 1.25, 1.25)
 		tween.tween_property(button, "modulate", Color.WHITE, 0.16)
 	_update_purchase_footer()

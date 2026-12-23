@@ -127,6 +127,35 @@ func write_slot(slot: int, data: Dictionary) -> bool:
 		return false
 	return true
 
+## Return the most recently opened valid campaign, or zero for a missing/ended/corrupt slot.
+## The pointer is independent of preferences and is validated against the actual save record.
+func last_opened_slot() -> int:
+	var file: FileAccess = FileAccess.open(directory.path_join("last_slot"), FileAccess.READ)
+	if file == null:
+		return 0
+	var slot: int = int(file.get_8())
+	if file.get_error() != OK or slot < 1 or slot > SLOT_COUNT:
+		return 0
+	var data: Dictionary = read_slot(slot)
+	return slot if not data.is_empty() and not data.ended else 0
+
+## Remember a valid opened slot with an atomic, optional metadata write.
+## Failure does not invalidate or change the underlying campaign save.
+func _remember_opened_slot(slot: int) -> void:
+	var path: String = directory.path_join("last_slot")
+	var temporary: String = path + ".tmp"
+	var file: FileAccess = FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_8(slot)
+	file.flush()
+	var error: Error = file.get_error()
+	file.close()
+	if error == OK:
+		error = DirAccess.rename_absolute(temporary, path)
+	if error != OK:
+		DirAccess.remove_absolute(temporary)
+
 ## Select a new or existing campaign; refuse corrupt existing files or ended runs.
 func select_slot(slot: int) -> bool:
 	if slot < 1 or slot > SLOT_COUNT:
@@ -137,6 +166,8 @@ func select_slot(slot: int) -> bool:
 	active_slot = slot
 	record = data
 	stats = new_stats() if data.is_empty() else normalized_stats(data.auto.stats)
+	if not data.is_empty():
+		_remember_opened_slot(slot)
 	reset_streak()
 	return true
 
@@ -160,7 +191,10 @@ func save_snapshot(snapshot: Dictionary, checkpoint: bool = false) -> bool:
 		next["checkpoint"] = snapshot.duplicate(true)
 	if not write_slot(active_slot, next):
 		return false
+	var first_save: bool = record.is_empty()
 	record = next
+	if first_save:
+		_remember_opened_slot(active_slot)
 	return true
 
 ## Record death before displaying UI; campaign deaths replace autosave with the last checkpoint.

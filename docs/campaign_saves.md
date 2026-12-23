@@ -1,7 +1,10 @@
 # Campaign saves and endless mode
 
-The three slots are independent local files in `user://campaigns`. Start and Saves
-both open the slot selector. Deletion requires explicit confirmation; invalid or
+The three slots are independent local files in `user://campaigns`. Start
+resumes the most recently opened valid slot, while Saves always opens the selector.
+The most recent slot is remembered separately from settings; a missing, corrupt,
+deleted or ended last slot falls back to the selector. Deletion requires explicit
+confirmation; invalid or
 unsupported-version saves are not silently overwritten. Settings are still global.
 Godot's existing .gitignore already excludes .godot and generated translations,
 while retaining resource UID and import metadata.
@@ -49,6 +52,13 @@ alternate activations, ability-assisted kills, best streak, bonus score and
 flawless waves are recorded. Older slots retain their original statistics and
 score; newly introduced counters start at zero. The Upgrade Bay previews tiers
 without spending and animates the displayed balance only on confirmation.
+Each tier fills and retracts with the same response as the hull/shield display;
+queued tiers remain gold until purchase, then transition to blue.
+
+All main, campaign and sandbox scenes instance the same viewport-covering
+background. Save selection, results, settings, confirmation panels and
+the Upgrade Bay use clipped holographic materialization (the content never
+stretches); the sandbox also reveals/retracts its control panel.
 
 ## Validation
 

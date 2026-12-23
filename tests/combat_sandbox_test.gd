@@ -39,6 +39,8 @@ func _run() -> void:
 		"enemy selector follows the enemy registry")
 
 	await _test_balances_shop_and_fade(sandbox)
+	if panel.transition != null and panel.transition.is_running():
+		await panel.transition.finished
 	var center: Vector2 = sandbox.get_viewport_rect().size * Vector2(0.40, 0.6)
 	for index: int in panel.enemy_selector.item_count:
 		panel.enemy_selector.select(index)
@@ -88,10 +90,12 @@ func _run() -> void:
 	await get_tree().create_timer(1.1).timeout
 	_check(_pickups(sandbox) == 2, "original portal timers release ordinary energy pickups")
 	panel._toggle_panel()
+	await panel.transition.finished
 	await get_tree().process_frame
 	_check(not panel.body.visible and panel.placement_kind == panel.Placement.NONE,
 		"panel collapses and releases arena input")
 	panel._toggle_panel()
+	await panel.transition.finished
 	await get_tree().process_frame
 	_check(panel.body.visible, "panel expands again")
 
