@@ -23,9 +23,20 @@ var click_tweens: Dictionary = {}
 var click_bases: Dictionary = {}
 var button_glyphs: Dictionary = {}
 var minimum_border: int = 0
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
+var finished_wave_label: Label
+var completed_wave_number: int = 0
 
 ## Connect wave lifecycle signals and initialize themed, independently moving tabs.
 func _ready() -> void:
+	finished_wave_label = Label.new()
+	finished_wave_label.theme = UITheme.build(23)
+	finished_wave_label.add_theme_color_override("font_color", UITheme.BLUE)
+	finished_wave_label.add_theme_color_override("font_outline_color", UITheme.INK)
+	finished_wave_label.add_theme_constant_override("outline_size", 4)
+	finished_wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	finished_wave_label.hide()
+	add_child(finished_wave_label)
 	Signalbus.wave_complete.connect(on_wave_complete)
 	Signalbus.shop_open_changed.connect(_on_shop_open_changed)
 	Signalbus.next_wave.connect(_on_wave_started)
@@ -177,6 +188,8 @@ func _reposition_wave_tabs() -> void:
 		var base: Vector2 = tab_bases[tab]
 		tab.position.x = PixelAlignment.snap_point(base, display_transform).x
 		_move_tab(tab, 0.0)
+	finished_wave_label.position = tab_bases[auto_tab] + Vector2(auto_tab.size.x + 18.0,
+		(auto_tab.size.y - finished_wave_label.get_combined_minimum_size().y) * 0.5)
 	var shop_tab: Control = $shop_tab
 	_move_tab(shop_tab, 0.0)
 
@@ -245,6 +258,8 @@ func _move_tab(tab: Control, duration: float) -> void:
 ## Apply control visibility once on any actual wave start, including external starts.
 ## Autoplay keeps only the pause control; normal waves retract all three controls.
 func _on_wave_started(_wave: int) -> void:
+	completed_wave_number = 0
+	finished_wave_label.hide()
 	if not ended:
 		_set_controls(auto_start, false, false)
 
@@ -298,6 +313,10 @@ func on_wave_complete(completed_wave: int) -> void:
 		return
 	if completed_wave == Wavecontrol.max_wave:
 		return
+	completed_wave_number = completed_wave
+	finished_wave_label.text = "Wave %d complete" % completed_wave
+	finished_wave_label.show()
+	_reposition_wave_tabs()
 	if auto_start:
 		var generation: int = autoplay_generation
 		await get_tree().create_timer(2.0, false).timeout
@@ -325,6 +344,7 @@ func on_test() -> void:
 ## Save only visual visibility for the unlikely scene-change error recovery path.
 func retract_for_shutdown() -> void:
 	pre_shutdown_ended = ended
+	finished_wave_label.hide()
 	ended = true
 	shutdown_tabs = tab_shown.duplicate()
 	for tab: Control in tab_shown:
@@ -338,6 +358,7 @@ func recover_shutdown() -> void:
 	if shutdown_tabs.is_empty():
 		return
 	ended = pre_shutdown_ended
+	finished_wave_label.visible = completed_wave_number > 0 and not ended
 	tab_shown = shutdown_tabs.duplicate()
 	shutdown_tabs.clear()
 	for tab: Control in tab_shown:
