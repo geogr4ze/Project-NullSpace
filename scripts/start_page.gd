@@ -1,5 +1,9 @@
 extends Node2D
 
+const TutorialProgress = preload("res://scripts/tutorial/tutorial_progress.gd")
+const TUTORIAL_SCENE: String = "res://scenes/tutorial.tscn"
+var tutorial_button: Button
+
 const MAIN_SCENE: String = "res://scenes/main.tscn"
 const SANDBOX_SCENE: String = "res://scenes/combat_sandbox.tscn"
 const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
@@ -23,6 +27,10 @@ var loading_screen: LoadingScreen
 ## Connect settings and the three-slot campaign selector.
 func _ready() -> void:
 	navigation_buttons.assign([$start_button, $sandbox_button, $saves_button])
+	tutorial_button = Button.new()
+	tutorial_button.text = "Tutorial"
+	tutorial_button.pressed.connect(_replay_tutorial)
+	add_child(tutorial_button)
 	settings_menu = SettingsMenu.new()
 	settings_menu.name = "settings_menu"
 	add_child(settings_menu)
@@ -59,7 +67,16 @@ func _open_campaign_menu() -> void:
 
 ## Load the chosen campaign after the slot has been selected.
 func _load_campaign(_slot: int) -> void:
-	_load_scene(MAIN_SCENE)
+	var needs_training: bool = Savecontrol.record.is_empty() and not TutorialProgress.completed()
+	_load_scene(TUTORIAL_SCENE if needs_training else MAIN_SCENE)
+
+
+## Launch isolated training from the home screen without selecting or modifying any save slot.
+func _replay_tutorial() -> void:
+	if startup_running or loading or settings_menu.open or is_instance_valid(campaign_menu):
+		return
+	Savecontrol.clear_session()
+	_load_scene(TUTORIAL_SCENE)
 
 
 ## Start loading the isolated combat sandbox.
@@ -142,6 +159,10 @@ func _layout_home() -> void:
 		button.position = Vector2((size.x - button.size.x * fit) * 0.5,
 			size.y * 0.53 + index * 78.0 * fit)
 		button.z_index = 1
+	tutorial_button.theme = UITheme.build(23)
+	tutorial_button.size = Vector2(180, 55)
+	tutorial_button.scale = Vector2.ONE * fit
+	tutorial_button.position = size - tutorial_button.size * fit - Vector2(20, 20)
 	if startup_running:
 		_set_startup_reveal(startup_fraction)
 
@@ -150,6 +171,8 @@ func _set_navigation_visible(shown: bool) -> void:
 	if navigation_tween != null and navigation_tween.is_valid():
 		navigation_tween.kill()
 	navigation_tween = create_tween().set_parallel()
+	tutorial_button.disabled = not shown
+	navigation_tween.tween_property(tutorial_button, "modulate:a", 1.0 if shown else 0.0, 0.18)
 	for button: Button in navigation_buttons:
 		button.disabled = not shown
 		navigation_tween.tween_property(button, "modulate:a", 1.0 if shown else 0.0, 0.18)
@@ -163,6 +186,7 @@ func _show_home_navigation() -> void:
 ## Keep the authored scene paths by temporarily reparenting the buttons into clipping controls.
 func _startup() -> void:
 	startup_running = true
+	tutorial_button.hide()
 	settings_menu.blocked = true
 	settings_menu.gear_fraction = 0.0
 	settings_menu._layout_gear()
@@ -195,6 +219,7 @@ func _startup() -> void:
 	startup_clips.clear()
 	startup_edges.clear()
 	startup_running = false
+	tutorial_button.show()
 	_layout_home()
 	for button: Button in navigation_buttons:
 		button.disabled = false
