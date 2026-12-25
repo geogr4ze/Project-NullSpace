@@ -67,7 +67,8 @@ func _open_campaign_menu() -> void:
 
 ## Load the chosen campaign after the slot has been selected.
 func _load_campaign(_slot: int) -> void:
-	_load_scene(MAIN_SCENE if TutorialProgress.completed() else TUTORIAL_SCENE)
+	var needs_training: bool = Savecontrol.record.is_empty() and not TutorialProgress.completed()
+	_load_scene(TUTORIAL_SCENE if needs_training else MAIN_SCENE)
 
 
 ## Launch isolated training from the home screen without selecting or modifying any save slot.
