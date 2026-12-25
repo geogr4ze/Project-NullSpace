@@ -14,7 +14,7 @@ const LEGACY_SETTINGS: Dictionary = {
 }
 const DEFAULTS: Dictionary = {
 	"master_volume": 100, "music_volume": 100, "sfx_volume": 100,
-	"fullscreen": false, "resolution": Vector2i(1700, 900), "vsync": true, "fps_limit": 0,
+	"fullscreen": false, "resolution": Vector2i(1920, 1080), "vsync": true, "fps_limit": 0,
 	"particle_density": 100, "glow_intensity": 100, "shake_intensity": 100,
 	"show_fps": false, "damage_numbers": false, "crosshair": true
 }

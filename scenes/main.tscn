@@ -9,7 +9,7 @@
 
 [sub_resource type="Curve2D" id="Curve2D_131mk"]
 _data = {
-"points": PackedVector2Array(0, 0, 0, 0, 1775, 0, 0, 0, 0, 0, 1775, 904)
+"points": PackedVector2Array(0, 0, 0, 0, 1995, 0, 0, 0, 0, 0, 1995, 1080)
 }
 point_count = 2
 
@@ -22,9 +22,6 @@ script = ExtResource("1_61y8c")
 collision_layer = 8
 collision_mask = 0
 
-[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="Collision barrier/StaticBody2D" unique_id=1250431000]
-polygon = PackedVector2Array(0, 0, 0, 900, 1700, 900, 1700, 0, 0, 0, 0, -16, 1718, -15, 1719, 928, -16, 928, -18, 844, -16, -16, 0, -16)
-
 [node name="game_hud" parent="." unique_id=2081308492 instance=ExtResource("3_ogbuj")]
 
 [node name="SpaceBackground" parent="." instance=ExtResource("3_background")]
@@ -34,11 +31,11 @@ curve = SubResource("Curve2D_131mk")
 
 [node name="EnemySpawnLocation" type="PathFollow2D" parent="EnemySpawn" unique_id=2120266173]
 unique_name_in_owner = true
-position = Vector2(1775, 0)
+position = Vector2(1995, 0)
 rotation = 1.5707964
 
 [node name="PlayerStartPos" type="Marker2D" parent="." unique_id=69128695]
-position = Vector2(150, 450)
+position = Vector2(150, 540)
 
 [node name="Player" parent="." unique_id=338816673 instance=ExtResource("1_216my")]
 position = Vector2(-125, 84)

@@ -263,8 +263,10 @@ func _retreat_goal(arena: Rect2, current: Vector2, player_position: Vector2) -> 
 	var best: Vector2 = current
 	var best_distance: float = current.distance_to(player_position)
 	var best_travel: float = INF
+	# World-fixed candidates prevent symmetric edge escapes from changing sides
+	# every tick as the Harvester's radial heading changes by a tiny amount.
 	for index: int in 16:
-		var direction: Vector2 = away.rotated(TAU * float(index) / 16.0)
+		var direction: Vector2 = Vector2.from_angle(TAU * float(index) / 16.0)
 		var candidate: Vector2 = (player_position + direction * preferred).clamp(
 			arena.position, arena.end
 		)

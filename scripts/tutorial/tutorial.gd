@@ -185,15 +185,15 @@ func _show_step(value: int) -> void:
 			hud.status_hud.training_spotlight_row = 0
 		Step.ENERGY:
 			message_title = "Ship systems // Energy"
-			message_body = "Blue counter: remaining energy. Keep collecting pickups to stay armed."
+			message_body = "Energy powers your weapons and abilities. Keep collecting pickups to stay armed."
 			hud.status_hud.training_spotlight_row = 3
 		Step.MONEY:
 			message_title = "Ship systems // Credits"
-			message_body = "Gold counter: credits earned from enemies. Spend them between waves."
+			message_body = "Earn credits by defeating enemies. Spend them on upgrades between waves."
 			hud.status_hud.training_spotlight_row = 4
 		Step.SCORE:
 			message_title = "Ship systems // Score"
-			message_body = "White counter: your score rises as you defeat enemies and complete waves."
+			message_body = "Your score increases as you defeat enemies and complete waves."
 			hud.status_hud.training_spotlight_row = 5
 		Step.WAVE:
 			message_title = "Mission control // Waves"

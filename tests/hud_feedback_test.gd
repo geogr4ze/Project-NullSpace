@@ -6,6 +6,11 @@ func _ready() -> void:
 
 ## Check base counter formatting, excluding spends and initial values, then start the next wave.
 func _run() -> void:
+	# Use a real display-sized viewport; the 64px headless window rounds a 10px hover away.
+	var window: Window = get_window()
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	window.size = Vector2i(1920, 1080)
+	await get_tree().process_frame
 	var game: Node2D = load("res://scenes/main.tscn").instantiate()
 	add_child(game)
 	var hud: CanvasLayer = game.get_node("game_hud")

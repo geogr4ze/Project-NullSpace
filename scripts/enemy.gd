@@ -51,8 +51,12 @@ var mine_scene: PackedScene = preload("res://scenes/enemy6_mine.tscn")
 @onready var skin_rest_position: Vector2 = skin.position
 var laser_contact: LaserFeedback
 @onready var ship_glow: ShipGlowScript = $GlowHalo
-const RAILGUN_WARNING_LENGTH: float = 176.0
+const RAILGUN_WARNING_LENGTH: float = 200.0
+const RAILGUN_DASH_LENGTH: float = 8.0
+const RAILGUN_DASH_SPACING: float = 16.0
 const RAILGUN_WARNING_GAP: float = 8.0
+# The largest visible warning frame is centered in a 480 x 480 px art region.
+const RAILGUN_GLYPH_HALF_EXTENT := Vector2(240.0, 240.0)
 const EDGE_BRAKE_DISTANCE: float = 90.0
 var hull_margin: float = 20.0
 var warning_clearance: float = 0.0
@@ -195,9 +199,12 @@ func _ready():
 	if type == Wavecontrol.ENEMY4 or type == Wavecontrol.ENEMY5 or type == Wavecontrol.ENEMY6:
 		ship_glow.scale = Vector2(1.65, 1.05)
 	if type == Wavecontrol.ENEMY5:
-		# Include every authored hull and warning frame plus the glow.
+		# Keep the upright glyph beside the muzzle, outside the entire 200 px line.
 		railgun_margin = _railgun_visual_margin()
-		warning_clearance = _sprite_radius(warning_sign) + RAILGUN_WARNING_GAP
+		warning_clearance = (RAILGUN_GLYPH_HALF_EXTENT * warning_sign.scale).length() + RAILGUN_WARNING_GAP
+		warning_sign.position = railgun_muzzle.position + Vector2(
+			0.0, -warning_clearance - 5.0).rotated(railgun_muzzle.rotation)
+		railgun_margin = maxf(railgun_margin, _railgun_visual_margin())
 		railgun_warning_line = Node2D.new()
 		railgun_warning_line.name = "RailgunWarningLine"
 		railgun_warning_line.position = railgun_muzzle.position
@@ -868,20 +875,16 @@ func detect_player() -> void:
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
-## Return the aligned dot rectangles except those inside the warning symbol's clearance.
-## The symbol stays upright while the ship rotates, so use a conservative circular bound.
+## Return evenly spaced muzzle-local dashes from zero to exactly 200 px.
+## The warning glyph is positioned beside the muzzle rather than removing dashes.
 func _railgun_warning_dots() -> Array[Rect2]:
 	var dots: Array[Rect2] = []
-	var center: Vector2 = railgun_warning_line.to_local(warning_sign.global_position)
-	for distance: int in range(6, int(RAILGUN_WARNING_LENGTH), 11):
-		var dot := Rect2(distance, -2, 5, 4)
-		var closest: Vector2 = center.clamp(dot.position, dot.end)
-		if center.distance_to(closest) >= warning_clearance:
-			dots.append(dot)
+	for distance: int in range(0, int(RAILGUN_WARNING_LENGTH), int(RAILGUN_DASH_SPACING)):
+		var length: float = minf(RAILGUN_DASH_LENGTH, RAILGUN_WARNING_LENGTH - distance)
+		dots.append(Rect2(distance, -2.0, length, 4.0))
 	return dots
 
-## Draw the muzzle-aligned pixel dots with an open gap around the warning glyph.
-## The total warning range, aiming, firing and collision remain unchanged.
+## Draw the full muzzle-aligned warning without changing aiming, firing or collision.
 func _draw_railgun_warning() -> void:
 	for dot: Rect2 in _railgun_warning_dots():
 		railgun_warning_line.draw_rect(dot, Color("#cb8eff"))

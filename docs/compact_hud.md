@@ -56,6 +56,16 @@
   row signal emits only when its position changes; the actual wave-start signal
   updates action controls once. Counter styling is configured by the HUD.
 
+## Full HD arena
+
+The base logical viewport and default resolution are 1920 × 1080. Existing saved
+window preferences are preserved. The viewport determines the full-height right-edge
+enemy spawn path, the four physical outer collision walls, the player's start marker
+and the inset energy portal spawn area. Ship and projectile sizes are unchanged.
+The original gameplay star art stays at its previous uniform scale; additional
+space is filled by deterministic rearrangements of the original star pixels rather
+than enlarging the background. Menu, sandbox, campaign and training share this field.
+
 ## Flight tutorial
 
 The ship initially faces screen-right until the first cursor movement, movement input or
