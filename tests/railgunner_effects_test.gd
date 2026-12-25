@@ -28,6 +28,14 @@ func _run() -> void:
 	await get_tree().process_frame
 	_test_movement(rail, player)
 	_test_predictive_aim(rail, player)
+	rail.railgun_entered = true
+	rail.get_node("RGShootTimer").start(2.0)
+	rail.warning_RG()
+	_check(rail.railgun_warning_line.visible, "Short muzzle-aligned warning displays before shot")
+	rail.get_node("RGShootTimer").start(10.0)
+	rail.warning_RG()
+	_check(not rail.railgun_warning_line.visible, "Warning disappears outside windup")
+	rail.get_node("RGShootTimer").stop()
 	await _test_shot(main, rail, player)
 	main.free()
 	Shopcontrol.reset_run()

@@ -93,6 +93,7 @@ func _run() -> void:
 		bullet.free()
 
 	await _test_range_fizzle(scene)
+	await _test_wave_range_fizzle(scene)
 	await _test_wave_absorption(scene)
 	await _test_regular_shield_impact(scene)
 
@@ -133,6 +134,24 @@ func _test_range_fizzle(scene: PackedScene) -> void:
 	await get_tree().create_timer(0.22).timeout
 	_check(not is_instance_valid(shot), "Fizzling shot and particles are cleaned up")
 	target.free()
+
+## Expire a wave in the arena, retaining its fading strips and stopping further collisions.
+func _test_wave_range_fizzle(scene: PackedScene) -> void:
+	var wave: Projectile = scene.instantiate() as Projectile
+	wave.configure_mode(Modecontrol.PRIMARY2)
+	wave.position = Vector2(100, 350)
+	add_child(wave)
+	wave.global_position = wave.launch_position + Vector2.RIGHT * (wave.travel_limit + 5.0)
+	wave._physics_process(0.0)
+	_check(wave.dissipating and not wave.is_queued_for_deletion()
+		and not wave.wave_trail.emitting and not wave.is_in_group("player_projectiles"),
+		"Expired wave starts a cosmetic fizzle with no gameplay tracking")
+	await get_tree().create_timer(0.12).timeout
+	_check(is_instance_valid(wave) and wave.get_node("Skin").modulate.a < 1.0,
+		"Wave artwork fades instead of disappearing")
+	await get_tree().create_timer(0.5).timeout
+	_check(not is_instance_valid(wave), "Wave and remaining pixels are cleaned up")
+
 
 ## Sweep a real wave through an offset tank shield, then through two enemies behind it.
 ## Check that missing strips cannot deal damage while remaining strips retain unique hits.
