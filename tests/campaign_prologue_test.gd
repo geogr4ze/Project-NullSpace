@@ -30,7 +30,7 @@ func _run() -> void:
 	var firing_counts: Array[int] = [0, 0, 0, 0]
 	for shot: Prologue.Shot in cinematic.shots:
 		_check(shot.shooter >= 0 and shot.shooter < Prologue.SPEAR_COUNT,
-			"each shot belongs to a SPEAR rather than a friendly or contact fighter")
+			"each hostile shot belongs to a SPEAR rather than a contact fighter")
 		firing_counts[shot.shooter] += 1
 		_check(shot.arrival < Prologue.DETONATION, "all eight projectiles precede the supermine")
 		var aim: float = cinematic.spear_heading(shot.shooter, shot.launch)
@@ -51,7 +51,42 @@ func _run() -> void:
 		if shot.impact:
 			_check(shot.target.distance_to(cinematic.friendly_position(
 				shot.target_pilot, shot.arrival)) < 0.1, "predicted hit reaches moving victim")
-	_check(firing_counts == [2, 2, 2, 2], "every SPEAR fires twice, no other ship fires")
+	_check(firing_counts == [2, 2, 2, 2], "every SPEAR fires twice, no other hostile ship fires")
+	var ion_counts: Array[int] = [0, 0, 0, 0]
+	var ion_kills: int = 0
+	var destroyed: Dictionary = {}
+	for shot: Prologue.IonShot in cinematic.ion_shots:
+		ion_counts[shot.shooter] += 1
+		_check(shot.launch >= Prologue.AMBUSH and shot.arrival < Prologue.DETONATION,
+			"blue squad returns fire only during the ambush")
+		_check(not cinematic.wing_losses.has(shot.shooter) or
+			shot.launch < float(cinematic.wing_losses[shot.shooter]), "only living pilots fire")
+		var aim: float = cinematic.friendly_heading(shot.shooter, shot.launch)
+		var center: Vector2 = cinematic.friendly_position(shot.shooter, shot.launch)
+		var direction: Vector2 = Vector2.from_angle(aim)
+		_check(shot.origin.is_equal_approx(center + direction * Prologue.ION_MUZZLE),
+			"blue ship aims and fires from the real Ion Blaster muzzle")
+		_check((shot.origin + direction * (shot.arrival - shot.launch)
+			* Prologue.ION_SHOT_SPEED).distance_to(shot.target) < 0.1,
+			"Ion Blaster projectile follows its firing direction and gameplay speed")
+		_check(shot.target.distance_to(cinematic.enemy_position(shot.target_enemy,
+			shot.arrival)) < 0.1, "Ion Blaster impact reaches the moving attacker")
+		_check(not destroyed.has(shot.target_enemy), "never shoot already destroyed enemies")
+		if shot.lethal:
+			ion_kills += 1
+			destroyed[shot.target_enemy] = true
+			_check(is_equal_approx(float(cinematic.enemy_losses[shot.target_enemy]),
+				shot.arrival), "lethal hits destroy the enemy at the actual arrival")
+	_check(ion_counts == [2, 2, 2, 2] and ion_kills == 6,
+		"all four blue ships return fire; six distinct fighters are destroyed")
+	for pilot: int in Prologue.FORMATION.size():
+		for sample: int in range(roundi(Prologue.AMBUSH / Prologue.HEADING_STEP),
+				roundi(Prologue.DETONATION / Prologue.HEADING_STEP) - 1):
+			var time: float = sample * Prologue.HEADING_STEP
+			var correction: float = absf(angle_difference(cinematic.friendly_heading(pilot,
+				time), cinematic.friendly_heading(pilot, time + Prologue.HEADING_STEP)))
+			_check(correction <= Prologue.MAX_TURN_SPEED * Prologue.HEADING_STEP + 0.0001,
+				"aim correction respects the cinematic's smooth yaw rate")
 	_check(cinematic.wing_losses.size() == 2, "two wing losses follow the actual impacts")
 	_check(is_equal_approx(Prologue.SHIP_SCALE, 0.098), "native gameplay sprite size")
 	for heading: float in [0.0, PI * 0.5, PI, -PI * 0.5]:
@@ -106,7 +141,23 @@ func _run() -> void:
 		and is_equal_approx(Prologue.blackout(Prologue.FIELD_CHANGE), 1.0),
 		"starfield changes under completely black transition")
 	_check(cinematic.camera_transform != original_transform, "camera moves through prologue")
-	_check(Prologue.blackout(Prologue.DURATION) == 1.0, "final fade to black")
+	_check(not Prologue.is_base_scene(Prologue.DISCOVERY - 0.001)
+		and Prologue.is_base_scene(Prologue.DISCOVERY)
+		and Prologue.is_base_scene(Prologue.DURATION), "independent base shot through ending")
+	var drift_camera: Transform2D = cinematic._camera_at(Prologue.DISCOVERY - 0.001)
+	var base_camera: Transform2D = cinematic._camera_at(Prologue.DISCOVERY)
+	_check(drift_camera.origin.distance_to(base_camera.origin) > 500.0,
+		"discovery hard cuts to an independent camera, rather than panning from player")
+	_check(visible_view.grow(-350.0).has_point(base_camera * Prologue.STATION_POSITION),
+		"base station is fully framed with room for reinforcements")
+	_check(Prologue.BASE_DEPLOY_START > Prologue.DISCOVERY + 1.7,
+		"base powers up before it deploys")
+	for index: int in 24:
+		var launch: float = Prologue.BASE_DEPLOY_START + index * 0.17
+		_check(cinematic._incoming_position(index, launch).is_equal_approx(
+			Prologue.STATION_POSITION + Vector2(-340.0, -190.0 + (index % 3) * 190.0)
+			* Prologue.STATION_SCALE), "base reinforcements launch from their hangar mouth")
+	_check(Prologue.blackout(Prologue.DURATION) == 0.0, "direct final cut to gameplay")
 	_check(Savecontrol.active_slot == original_slot and Shopcontrol.shopmoney == original_money
 		and not cinematic.finished, "cinematic is isolated from campaign state")
 	cinematic.free()
