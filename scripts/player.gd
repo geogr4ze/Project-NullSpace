@@ -240,10 +240,23 @@ func _input(event: InputEvent) -> void:
 			secondary_held = false
 			secondary_released = true
 
+## Return whether a mouse press is over an interactive GUI control, including its children.
+## Noninteractive HUD labels and decorative controls do not block aiming or firing.
+func _mouse_over_combat_ui() -> bool:
+	var control: Control = get_viewport().gui_get_hovered_control()
+	while is_instance_valid(control):
+		if control is BaseButton or control is Range or control is LineEdit or control is TextEdit:
+			return true
+		control = control.get_parent_control()
+	return false
+
+
 ## Accept gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
 ## Left-click drives the selected attack. Right-click toggles charged alternates or pulses in wave.
 func _unhandled_input(event: InputEvent) -> void:
 	if death or Shopcontrol.shop_open or event.is_echo():
+		return
+	if event is InputEventMouseButton and event.pressed and _mouse_over_combat_ui():
 		return
 	if event.is_action_pressed("fire"):
 		if secondary_alt_active:
