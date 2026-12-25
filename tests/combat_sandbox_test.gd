@@ -515,6 +515,10 @@ func _test_navigation() -> void:
 	Savecontrol.directory = "user://sandbox_navigation_test_%d" % Time.get_ticks_usec()
 	tree.current_scene.get_node("start_button").pressed.emit()
 	tree.current_scene.campaign_menu._select(1)
+	var training_started: bool = await _wait_for_scene("res://scenes/tutorial.tscn")
+	_check(training_started, "First campaign starts isolated flight training")
+	if training_started:
+		tree.current_scene._finish_training()
 	var campaign_started: bool = await _wait_for_scene("res://scenes/main.tscn")
 	_check(campaign_started, "ordinary campaign still loads through Start")
 	if campaign_started:
