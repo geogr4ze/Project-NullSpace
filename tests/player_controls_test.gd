@@ -256,6 +256,18 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
 	_check(not player.secondary_alt_active, "GUI right-clicks do not enable alternate mode")
 	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	# A passing GUI surface must still suppress unhandled combat input.
+	overlay.mouse_filter = Control.MOUSE_FILTER_PASS
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.position = arena
+	motion.global_position = arena
+	get_viewport().push_input(motion, true)
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	_check(not player.secondary_alt_active, "Passing button does not route right-click to combat")
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(not player.fire_requested, "Passing button does not queue primary fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	layer.free()
 
 	_test_laser_mobility(player)
