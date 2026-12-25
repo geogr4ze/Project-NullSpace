@@ -56,6 +56,19 @@
   row signal emits only when its position changes; the actual wave-start signal
   updates action controls once. Counter styling is configured by the HUD.
 
+## Flight tutorial
+
+The ship initially faces screen-right until the first cursor movement, movement input or
+attack. Flight instructions use the same Space Grotesk and blue-bordered hologram, centered
+near the bottom. The title and instruction type at 22 characters per second. Completing a
+task waits until all text is readable, holds for two seconds and fades only the text over
+0.65 seconds. The frame stays in place between tasks. The energy lesson spawns the existing
+energy portal ahead of the ship, using a safe inward position near arena borders. When
+explaining the HUD or Upgrade Bay, the spotlight shades the surrounding scene by 65%,
+without covering the selected control or intercepting its input. The instruction panel
+temporarily yields to the open shop and the settings modal. The $500 training balance and
+all training purchases reset before the campaign begins.
+
 ## Verification
 
 Run `godot --headless --path . res://tests/test_runner.tscn -- res://tests/player_hud_test.gd`

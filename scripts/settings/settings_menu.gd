@@ -33,6 +33,7 @@ var root: Control
 var launch_button: Button
 var gear_fraction: float = 0.0
 var gear_requested: bool = false
+var training_reveal: bool = false
 var gear_border: int = 0
 var modal: Control
 var frame: Control
@@ -270,6 +271,7 @@ func _layout_gear() -> void:
 
 ## Advance the reversible proximity reveal in logical viewport space.
 ## A larger retention region prevents flutter at the reveal threshold and allows clicking.
+## Training may keep the same real launcher exposed while explaining its function.
 func _update_gear(cursor: Vector2, delta: float) -> void:
 	if blocked or open or closing or Shopcontrol.shop_open or get_tree().paused:
 		_reset_gear()
@@ -277,7 +279,7 @@ func _update_gear(cursor: Vector2, delta: float) -> void:
 	var fit: float = PixelAlignment.hud_fit(root.size)
 	var reach: Vector2 = (GEAR_RETAIN if gear_requested else GEAR_TRIGGER) * fit
 	var zone: Rect2 = Rect2(Vector2(root.size.x - reach.x, 0), reach)
-	var requested: bool = zone.has_point(cursor)
+	var requested: bool = training_reveal or zone.has_point(cursor)
 	var next_fraction: float = move_toward(gear_fraction, 1.0 if requested else 0.0,
 		maxf(0.0, delta) / GEAR_SECONDS)
 	if requested != gear_requested or not is_equal_approx(next_fraction, gear_fraction):

@@ -130,6 +130,8 @@ var health_display := VitalDisplay.new()
 var shield_display := VitalDisplay.new()
 var shutdown_fraction: float = 1.0
 var shutting_down: bool = false
+var training_spotlight_row: int = -1
+var training_spotlight_tabs: Array[Control] = []
 var row_opacity: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 ## Set HUD data sources and font family, using bold weight only for bar values.
@@ -204,6 +206,7 @@ func _sample_fps() -> void:
 ## Advance the shield ownership and heat timelines independently.
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
 ## Convert each HUD row to viewport coordinates so proximity fading follows responsive scaling.
+## Tutorial-only spotlight targets bypass proximity fading; all other rows keep their rules.
 func _process(delta: float) -> void:
 	if not is_instance_valid(player) or shutting_down:
 		return
@@ -222,8 +225,8 @@ func _process(delta: float) -> void:
 		var area := Rect2(Vector2(ICON_ORIGIN_X, _bar_position(index).y),
 			Vector2(BAR_ORIGIN_X - ICON_ORIGIN_X + BAR_SIZES[index].x,
 				BAR_SIZES[index].y))
-		row_opacity[index] = _ease_opacity(row_opacity[index], hud_transform * area,
-			ship_position, delta)
+		row_opacity[index] = 1.0 if index == training_spotlight_row else _ease_opacity(
+			row_opacity[index], hud_transform * area, ship_position, delta)
 	if fps_label.visible:
 		fps_label.modulate.a = row_opacity[0]
 		fps_clock += delta
@@ -234,7 +237,7 @@ func _process(delta: float) -> void:
 		var label: Label = counters[index]
 		var area := Rect2(Vector2(ICON_ORIGIN_X, label.position.y),
 			Vector2(label.size.x + BAR_ORIGIN_X - ICON_ORIGIN_X, label.size.y))
-		row_opacity[index + 3] = _ease_opacity(
+		row_opacity[index + 3] = 1.0 if index + 3 == training_spotlight_row else _ease_opacity(
 			row_opacity[index + 3], hud_transform * area, ship_position, delta
 		)
 		label.modulate.a = row_opacity[index + 3]
@@ -245,7 +248,8 @@ func _process(delta: float) -> void:
 	)
 	for tab: Control in tabs:
 		var bounds: Rect2 = tab.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, tab.size)
-		tab.modulate.a = _ease_opacity(tab.modulate.a, bounds.abs(), ship_position, delta)
+		tab.modulate.a = 1.0 if tab in training_spotlight_tabs else _ease_opacity(
+			tab.modulate.a, bounds.abs(), ship_position, delta)
 	queue_redraw()
 
 ## Place counters below the bars and publish the matching shop row only when it changes.

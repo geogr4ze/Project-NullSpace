@@ -525,6 +525,11 @@ func _test_navigation() -> void:
 	var training_started: bool = await _wait_for_scene("res://scenes/tutorial.tscn")
 	_check(training_started, "First campaign starts isolated flight training")
 	if training_started:
+		tree.current_scene._show_step(tree.current_scene.Step.SHOP)
+		Shopcontrol.set_shop_open(true)
+		_check(Shopcontrol.shopmoney == 500 and Shopcontrol.buy_batch({"hull": 1, "move_speed": 1}),
+			"training shop credits and multiple purchases are available")
+		Shopcontrol.set_shop_open(false)
 		tree.current_scene._finish_training()
 	var campaign_started: bool = await _wait_for_scene("res://scenes/main.tscn")
 	_check(campaign_started, "ordinary campaign still loads through Start")
@@ -532,8 +537,10 @@ func _test_navigation() -> void:
 		while tree.current_scene.hud.powering_up:
 			await tree.process_frame
 		_check(Wavecontrol.wave == 1 and Wavecontrol.can_start_wave()
-			and tree.current_scene.get_node("game_hud/combat_controls").visible,
-			"campaign starts with ordinary controls and fresh wave state")
+			and tree.current_scene.get_node("game_hud/combat_controls").visible
+			and Shopcontrol.shopmoney == 0 and Shopcontrol.upgrade_level("hull") == 0
+			and Shopcontrol.upgrade_level("move_speed") == 0,
+			"campaign starts with ordinary controls, fresh wave state and no practice purchases")
 	Savecontrol.delete_slot(1)
 	DirAccess.remove_absolute(Savecontrol.directory.path_join("last_slot"))
 	DirAccess.remove_absolute(Savecontrol.directory)

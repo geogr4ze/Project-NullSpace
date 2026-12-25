@@ -92,6 +92,8 @@ var laser_recoil_applied: bool = false
 # Keep accelerating after release until the aim almost catches the cursor.
 var laser_aim_recovering: bool = false
 var laser_release_elapsed: float = 0.0
+var spawn_aim_pending: bool = false
+var spawn_cursor: Vector2
 
 # Accept presses only when they have not been consumed by the HUD.
 var ui_mouse_press: bool = false
@@ -203,9 +205,12 @@ func _exit_tree() -> void:
 func _update_screen_size() -> void:
 	screen_size = get_viewport_rect().size
 
-## Place the ship at the supplied starting position and show it.
+## Place and show the ship facing screen-right until the first aiming or gameplay input.
 func start(pos: Vector2) -> void:
 	position = pos
+	global_rotation = PI * 0.5
+	spawn_cursor = get_global_mouse_position()
+	spawn_aim_pending = true
 	show()
 
 ## Apply mode-specific energy cost, delay and visuals; clear charge state for weapons being unequipped.
@@ -1061,8 +1066,16 @@ func _on_shield_regen_timeout() -> void:
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
-## Aim toward the mouse, with mode-specific laser turn caps and recovery after release. delta is elapsed seconds.
+## Keep the initial right-facing heading until the player moves the cursor, moves or attacks.
+## Thereafter aim at the cursor, preserving the laser turn cap and recovery. Delta is elapsed time.
 func handle_rotation(delta: float) -> void:
+	if spawn_aim_pending:
+		var moving: bool = not Input.get_vector(
+			"strafe_left", "strafe_right", "move_forward", "move_backward").is_zero_approx()
+		var attacking: bool = fire_held or fire_requested or secondary_alt_active or secondary_requested
+		if not moving and not attacking and get_global_mouse_position().is_equal_approx(spawn_cursor):
+			return
+		spawn_aim_pending = false
 	var cursor_heading: float = PlayerControlsScript.aim_rotation(
 		global_position, get_global_mouse_position(), global_rotation
 	)
