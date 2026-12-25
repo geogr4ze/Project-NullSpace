@@ -23,6 +23,7 @@ var cleanup_radius: float = 32.0
 var launch_position: Vector2
 var travel_limit: float
 var dissipating: bool = false
+var range_fizzle_tween: Tween
 # All wave instances share the same immutable artwork geometry.
 static var cached_wave_sources: Array[Rect2] = []
 var wave_sources: Array[Rect2] = []
@@ -422,7 +423,8 @@ func _begin_range_fizzle() -> void:
 	effect.lifetime = FIZZLE_SECONDS
 	add_child(effect)
 	effect.burst(global_position)
-	var dissolve: Tween = create_tween().set_parallel(true)
+	range_fizzle_tween = create_tween().set_parallel(true)
+	var dissolve: Tween = range_fizzle_tween
 	dissolve.tween_property(skin, "modulate:a", 0.0, FIZZLE_SECONDS)
 	dissolve.tween_property(skin, "scale", skin.scale * 0.15, FIZZLE_SECONDS)
 	dissolve.tween_property(projectile_glow, "modulate:a", 0.0, FIZZLE_SECONDS)
@@ -437,7 +439,8 @@ func _fizzle_wave() -> void:
 	for index: int in wave_sections.size():
 		if wave_live[index]:
 			wave_trail.burst(to_global(wave_sections[index].get_center()))
-	var dissolve: Tween = create_tween().set_parallel(true)
+	range_fizzle_tween = create_tween().set_parallel(true)
+	var dissolve: Tween = range_fizzle_tween
 	dissolve.tween_property(self, "self_modulate:a", 0.0, FIZZLE_SECONDS)
 	dissolve.tween_property($Skin, "modulate:a", 0.0, FIZZLE_SECONDS)
 	dissolve.tween_property(projectile_glow, "modulate:a", 0.0, FIZZLE_SECONDS)
