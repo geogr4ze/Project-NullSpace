@@ -828,14 +828,15 @@ func _on_mine() -> void:
 		Signalbus.contact_enemy)
 
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
-## A Harvester laser consumes the entire active shield in its first hit, without spillover.
+## Hard campaigns double incoming damage. A Harvester laser still consumes the entire
+## active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
 ## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
-	var damage: int = rdtype[type]["damage"]
+	var damage: int = int(rdtype[type]["damage"]) * Savecontrol.damage_multiplier()
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)

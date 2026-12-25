@@ -138,9 +138,41 @@ func _run() -> void:
 		"Railgun retreats sideways at the boundary rather than leaving the screen")
 	var entry: Vector2 = Tactics.railgun_target(Vector2(1800, 450), close_player, arena, 650.0, 1.0)
 	_check(entry.is_equal_approx(Vector2(1545, 450)), "Railgun enters fully from the right before holding position")
+	_test_live_boundary()
 	if failures > 0:
 		push_error(str(failures) + " enemy tactics tests failed")
 	get_tree().quit(1 if failures > 0 else 0)
+
+## Exercise all ordinary hulls in the actual scene; preserve spawn entry and along-edge drift.
+func _test_live_boundary() -> void:
+	var game: Node2D = load("res://scenes/main.tscn").instantiate()
+	add_child(game)
+	game.ship.set_physics_process(false)
+	for type: int in [Wavecontrol.ENEMY1, Wavecontrol.ENEMY2, Wavecontrol.ENEMY3,
+			Wavecontrol.ENEMY4, Wavecontrol.ENEMY6]:
+		var enemy: EnemyShip = game.spawn_enemy(type, -1, -1, Vector2(800, 450))
+		enemy.set_physics_process(false)
+		var arena: Rect2 = enemy._hull_arena()
+		var edge: Vector2 = Vector2(arena.end.x, arena.get_center().y)
+		game.ship.global_position = edge - Vector2(100, 0)
+		enemy.global_position = edge
+		var escape: Vector2 = enemy._bounded_goal(edge + Vector2(200, 0), arena)
+		_check(absf(escape.y - edge.y) > 20.0 and arena.grow(0.01).has_point(escape),
+			"Blocked enemy retreat finds a lateral route inside the arena")
+		enemy.motion_velocity = Vector2(200, 50)
+		enemy.repulsion_velocity = Vector2(300, 0)
+		enemy._apply_external_motion(0.1)
+		_check(is_equal_approx(enemy.global_position.x, edge.x) and enemy.global_position.y > edge.y
+			and enemy.motion_velocity.x == 0.0 and enemy.motion_velocity.y > 0.0,
+			"Edge blocks outward inertia but preserves tangential glide")
+		enemy.global_position = edge + Vector2(120, 0)
+		enemy.motion_velocity = Vector2(-100, 0)
+		enemy._apply_external_motion(0.1)
+		_check(enemy.global_position.x > edge.x and enemy.global_position.x < edge.x + 120.0,
+			"Offscreen entry remains continuous")
+		enemy.free()
+	game.free()
+
 
 ## Increment failure count and print the supplied description when condition is false.
 func _check(condition: bool, description: String) -> void:

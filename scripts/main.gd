@@ -108,10 +108,11 @@ func _change_bp(mode: int) -> void:
 func _on_energy_low() -> void:
 	hud.update_energy_low(ship.energy)
 
-## Apply the reward multiplier, increase shared shop money and refresh HUD.
+## Round each multiplied reward once; record the same whole credits in the balance and stats.
 func _on_money(reward_amount: int) -> void:
-	Shopcontrol.shopmoney += reward_amount * Shopcontrol.money_multi
-	Savecontrol.add_stat("credits_earned", reward_amount * Shopcontrol.money_multi)
+	var credits: int = roundi(reward_amount * Shopcontrol.money_multi)
+	Shopcontrol.shopmoney += credits
+	Savecontrol.add_stat("credits_earned", credits)
 	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
@@ -122,8 +123,11 @@ func _refresh_money() -> void:
 func _on_energy() -> void:
 	hud.update_energy(ship.energy)
 
-## Update wave HUD and initiate energy spawns for the wave.
+## Capture exact pre-combat resources for Easy/Hard before spawning new energy.
+## Normal retains its existing autosave and ten-wave checkpoint behavior.
 func _on_next_wave(wave_number: int) -> void:
+	if Savecontrol.enabled() and Savecontrol.difficulty != Savecontrol.NORMAL:
+		_save_state(wave_number)
 	wave_damage_start = float(Savecontrol.stats.get("damage_taken", 0))
 	wave_defense_capacity = ship.max_health + ship.max_shield
 	Savecontrol.reset_streak()

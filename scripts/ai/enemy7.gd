@@ -210,6 +210,7 @@ func _seek(delta: float) -> void:
 	var desired: Vector2 = offset.normalized() * ship.speed
 	if defensive:
 		desired = defensive_velocity
+	desired = ship._brake_at_edge(desired, defensive_arena())
 	ship.motion_velocity = PlayerControls.glide_velocity(
 		ship.motion_velocity, desired, ship.player.acceleration, delta
 	)
@@ -279,26 +280,6 @@ func _retreat_goal(arena: Rect2, current: Vector2, player_position: Vector2) -> 
 			best_distance = distance
 	# On a view too small for the band, avoid pointlessly trying to force a retreat.
 	return best
-
-
-## Constrain Stage 2 motion (including stun and external impulses) to the safe arena.
-## If damage triggered Stage 2 while already outside, permit inward travel without
-## teleporting, but never allow a step farther out. Discard blocked outward momentum.
-func constrain_defensive_motion(previous: Vector2) -> void:
-	if not enhancing():
-		return
-	var arena: Rect2 = defensive_arena()
-	var low: Vector2 = arena.position.min(previous)
-	var high: Vector2 = arena.end.max(previous)
-	var current: Vector2 = ship.global_position
-	var bounded: Vector2 = current.clamp(low, high)
-	if not is_equal_approx(bounded.x, current.x):
-		ship.motion_velocity.x = 0.0
-		ship.repulsion_velocity.x = 0.0
-	if not is_equal_approx(bounded.y, current.y):
-		ship.motion_velocity.y = 0.0
-		ship.repulsion_velocity.y = 0.0
-	ship.global_position = bounded
 
 
 ## Return the nearest unclaimed, live energy pickup within 1000 world pixels, if any.

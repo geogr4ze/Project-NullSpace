@@ -160,10 +160,11 @@ func _clear_gains() -> void:
 
 ## Format the supplied balance as whole-dollar HUD text beside the money icon.
 func update_money(money: float) -> void:
-	_record_gain(1, int(money))
+	var credits: int = roundi(money)
+	_record_gain(1, credits)
 	if power_down or powering_up:
 		return
-	$money_count.text = "$%d" % int(money)
+	$money_count.text = "$%d" % credits
 
 ## Display energy remaining, or an out-of-energy message for nonpositive values.
 func update_energy(energy: int) -> void:
@@ -192,7 +193,7 @@ func shutdown() -> void:
 	_clear_gains()
 	original_counter_text.assign([$energy_count.text, $money_count.text, $score_count.text])
 	original_wave_alpha = wave_label.modulate.a
-	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney),
+	shutdown_values.assign([player.energy, Shopcontrol.shopmoney,
 		int($score_count.text)])
 	if wave_tween != null and wave_tween.is_valid():
 		wave_tween.kill()
@@ -236,7 +237,7 @@ func power_up(score: int) -> void:
 	_clear_gains()
 	Wavecontrol.startup_active = true
 	get_tree().paused = true
-	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney), score])
+	shutdown_values.assign([player.energy, Shopcontrol.shopmoney, score])
 	status_hud.prepare_power_up()
 	_set_shutdown(0.0)
 	$combat_controls.prepare_power_up()

@@ -28,6 +28,8 @@ var pending: Array[String] = []
 var warning: Label
 const WARNING_TEXT_RATE: float = 22.0
 const WARNING_HOLD_SECONDS: float = 6.0
+const WARNING_FADE_SECONDS: float = 1.0
+var warning_fade_elapsed: float = 0.0
 var warning_seconds: float = 0.0
 var warning_text: String = ""
 var warning_typed: float = 0.0
@@ -140,6 +142,8 @@ func _preview(number: int) -> void:
 		return
 	warning_text = "\n".join(lines)
 	warning.text = ""
+	warning.modulate.a = 1.0
+	warning_fade_elapsed = 0.0
 	warning_typed = 0.0
 	warning_cursor_clock = 0.0
 	warning_seconds = 0.0
@@ -163,7 +167,7 @@ func _on_wave_started(number: int) -> void:
 		warning_in_combat = true
 		warning_seconds = WARNING_HOLD_SECONDS
 
-## Type the warning slowly with a blinking cursor; hold the complete text during combat.
+## Type the warning slowly, hold the complete text in combat, then fade text and cursor.
 ## Pause its presentation clock while the shop or startup animation hides the warning.
 func _process(delta: float) -> void:
 	warning.visible = not Shopcontrol.shop_open and not Wavecontrol.startup_active
@@ -176,10 +180,16 @@ func _process(delta: float) -> void:
 	var cursor: String = "_" if fposmod(warning_cursor_clock, 0.8) < 0.4 else ""
 	warning.text = warning_text.substr(0, floori(warning_typed)) + cursor
 	if warning_in_combat and warning_typed >= warning_text.length():
-		warning_seconds = maxf(0.0, warning_seconds - (delta - typing_time))
+		var remaining: float = maxf(0.0, delta - typing_time)
+		var hold_step: float = minf(warning_seconds, remaining)
+		warning_seconds -= hold_step
 		if warning_seconds <= 0.0:
-			warning_text = ""
-			warning.text = ""
+			warning_fade_elapsed = minf(WARNING_FADE_SECONDS,
+				warning_fade_elapsed + remaining - hold_step)
+			warning.modulate.a = 1.0 - warning_fade_elapsed / WARNING_FADE_SECONDS
+			if warning_fade_elapsed >= WARNING_FADE_SECONDS:
+				warning_text = ""
+				warning.text = ""
 
 ## Queue only successful weapon unlocks; restored equipment never sends this purchase event.
 func _on_purchase(id: String) -> void:

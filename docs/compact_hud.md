@@ -42,7 +42,8 @@
   Wave completion text types beside them at 22 characters per second without a
   cursor, remains until the next wave, then fades over 0.50 seconds. New-enemy
   tips use the same Space Grotesk family at bottom center and type at 22
-  characters per second, holding for six seconds after typing in combat.
+  characters per second, holding for six seconds after typing in combat, then
+  fading the message and cursor over one second.
   Shop is below the counters and
   synchronizes its vertical position with their animated movement while its
   original horizontal hover/retraction animates independently. Any wave start

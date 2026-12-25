@@ -18,11 +18,20 @@ func _run() -> void:
 	guide._on_wave_started(1)
 	guide._process(1.0)
 	passed = passed and guide.warning_seconds == Guidance.WARNING_HOLD_SECONDS
-	guide._process(guide.warning_text.length() / Guidance.WARNING_TEXT_RATE)
+	guide._process((guide.warning_text.length() - guide.warning_typed) / Guidance.WARNING_TEXT_RATE)
 	passed = passed and guide.warning_typed == guide.warning_text.length()
 	passed = passed and not guide.warning_text.is_empty()
-	guide._process(Guidance.WARNING_HOLD_SECONDS)
+	guide._process(guide.warning_seconds)
+	passed = passed and not guide.warning.text.is_empty()
+	passed = passed and is_equal_approx(guide.warning.modulate.a, 1.0)
+	guide._process(0.5)
+	passed = passed and is_equal_approx(guide.warning.modulate.a, 0.5)
+	passed = passed and not guide.warning.text.is_empty()
+	guide._process(0.5)
 	passed = passed and guide.warning.text.is_empty()
+	passed = passed and guide.warning.modulate.a == 0.0
+	guide._preview(4)
+	passed = passed and guide.warning.modulate.a == 1.0
 	guide._on_purchase("primary1_damage")
 	passed = passed and not guide.frame.visible
 	guide._on_purchase("unlock_primary2")

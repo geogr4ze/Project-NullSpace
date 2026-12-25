@@ -514,7 +514,10 @@ func _test_navigation() -> void:
 	await tree.process_frame
 	Savecontrol.directory = "user://sandbox_navigation_test_%d" % Time.get_ticks_usec()
 	tree.current_scene.get_node("start_button").pressed.emit()
-	tree.current_scene.campaign_menu._select(1)
+	var chooser: CanvasLayer = tree.current_scene.campaign_menu
+	chooser._select(1)
+	await chooser.transition.finished
+	chooser._confirm_difficulty(1, Savecontrol.NORMAL)
 	var prologue_started: bool = await _wait_for_scene("res://scenes/campaign_prologue.tscn")
 	_check(prologue_started, "New campaign begins with the cinematic")
 	if prologue_started:

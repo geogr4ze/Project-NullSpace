@@ -13,7 +13,7 @@ func _run() -> void:
 	await _test_empty_home()
 	_check(Savecontrol.select_slot(1), "select empty slot")
 	var first: Dictionary = {"wave": 1, "health": 50, "shield": 0, "energy": 150,
-		"score": 0, "mode": 0, "money": 0.0, "levels": {}, "stats": Savecontrol.new_stats()}
+		"score": 0, "mode": 0, "money": 0, "levels": {}, "stats": Savecontrol.new_stats()}
 	_check(Savecontrol.save_snapshot(first, true), "initial save")
 	_check(Savecontrol.last_opened_slot() == 1, "first successful save establishes quick resume")
 	var legacy: Dictionary = Savecontrol.read_slot(1)
@@ -49,12 +49,12 @@ func _run() -> void:
 	Wavecontrol.wave_active = false
 	var anchor: Dictionary = first.duplicate(true)
 	anchor.wave = 11
-	anchor.money = 200.0
+	anchor.money = 200
 	anchor.health = 35
 	_check(Savecontrol.save_snapshot(anchor, true), "wave 10 checkpoint")
 	var current: Dictionary = anchor.duplicate(true)
 	current.wave = 15
-	current.money = 90.0
+	current.money = 90
 	current.levels = {"hull": 2}
 	_check(Savecontrol.save_snapshot(current), "ordinary autosave")
 	_check(Savecontrol.read_slot(1).auto == current, "autosave restored exactly")

@@ -32,6 +32,15 @@ func _run() -> void:
 	rail.get_node("RGShootTimer").start(2.0)
 	rail.warning_RG()
 	_check(rail.railgun_warning_line.visible, "Short muzzle-aligned warning displays before shot")
+	for angle: float in [0.0, PI / 4.0, PI / 2.0, PI]:
+		rail.rotation = angle
+		rail.warning_sign.global_rotation = 0.0
+		var dots: Array[Rect2] = rail._railgun_warning_dots()
+		var center: Vector2 = rail.railgun_warning_line.to_local(rail.warning_sign.global_position)
+		_check(not dots.is_empty() and dots.size() < 16, "Symbol clearance leaves warning dots")
+		for dot: Rect2 in dots:
+			_check(center.distance_to(center.clamp(dot.position, dot.end)) >= rail.warning_clearance,
+				"Warning dot does not overlap the upright symbol")
 	rail.get_node("RGShootTimer").start(10.0)
 	rail.warning_RG()
 	_check(not rail.railgun_warning_line.visible, "Warning disappears outside windup")
