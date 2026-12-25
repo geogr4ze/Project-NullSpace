@@ -15,6 +15,7 @@ var wave_defense_capacity: int = 1
 var bullet_speed: float
 var energy_generation: int = 0
 var run_finished: bool = false
+const CombatGuidance = preload("res://scripts/visuals/combat_guidance.gd")
 const GameOverOverlay = preload("res://scripts/game_over_overlay.gd")
 
 @onready var ship: PlayerShipScript = $Player
@@ -51,6 +52,9 @@ func _ready():
 	Modecontrol.mode_changed.connect(_change_bp)
 	if Savecontrol.enabled() and not Wavecontrol.test_enable:
 		_restore_campaign()
+	var guidance: CanvasLayer = CombatGuidance.new()
+	guidance.name = "combat_guidance"
+	add_child(guidance)
 	if not Wavecontrol.sandbox_mode and Settingscontrol.gameplay_entry:
 		hud.power_up(score)
 	if Wavecontrol.test_enable and not Wavecontrol.finished:
