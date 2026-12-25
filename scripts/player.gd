@@ -1,6 +1,7 @@
 extends CharacterBody2D
 
 # Use a local script type instead of a global class registration.
+const Heartbeat = preload("res://scripts/audio/heartbeat.gd")
 const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -167,6 +168,9 @@ func _ready():
 	Settingscontrol.changed.connect(_refresh_visual_preferences)
 	_refresh_visual_preferences("particles")
 	_set_crosshair(true)
+	var heartbeat: Heartbeat = Heartbeat.new()
+	heartbeat.ship = self
+	add_child(heartbeat)
 
 
 ## Refresh cosmetic cursor and dash-trail preferences; never change gameplay or input.
