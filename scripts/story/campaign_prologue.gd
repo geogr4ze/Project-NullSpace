@@ -8,7 +8,9 @@ const SHIP: Texture2D = preload("res://assets/player/primary1/primary1_skin.png"
 const ENEMY: Texture2D = preload("res://assets/enemies/enemy1_skin.png")
 const FAST_ENEMY: Texture2D = preload("res://assets/enemies/enemy2_skin.png")
 const MINE: Texture2D = preload("res://assets/enemies/enemy6/enemy6_mine_01.png")
-const ION_ROUND: Texture2D = preload("res://assets/projectiles/primary1_projectile.png")
+const SPEAR: Texture2D = preload("res://assets/enemies/enemy5/enemy5_skin_01.png")
+const SPEAR_CHARGE: Texture2D = preload("res://assets/enemies/enemy5/enemy5_skin_02.png")
+const SPEAR_FLASH: Texture2D = preload("res://assets/enemies/enemy5/enemy5_skin_03.png")
 const HOSTILE_ROUND: Texture2D = preload("res://assets/enemies/enemy5/enemy5_projectile.png")
 const DESIGN_SIZE := Vector2(1920.0, 1080.0)
 const AMBUSH: float = 5.8
@@ -18,6 +20,17 @@ const FIELD_CHANGE: float = 19.4
 const WAKE: float = 27.0
 const DISCOVERY: float = 32.4
 const DURATION: float = 40.0
+const SHIP_SCALE: float = 0.098
+const FRONTLINE_COUNT: int = 32
+const SPEAR_COUNT: int = 4
+const SPEAR_MUZZLE: float = 88.0
+const SPEAR_SHOT_SPEED: float = 1000.0
+const SPEAR_RECOIL_SPEED: float = 150.0
+const HEADING_STEP: float = 1.0 / 60.0
+const MAX_TURN_SPEED: float = 2.5
+const STATION_SCALE: float = 0.84
+const CONTACT_EVENTS: Array[Vector3] = [
+	Vector3(5, 1, 10.7), Vector3(12, 3, 12.1), Vector3(21, 0, 13.3)]
 const BLUE := Color("#499bff")
 const PURPLE := Color("#b775ff")
 const DARK_HULL := Color("#383742")
@@ -28,29 +41,28 @@ const TUTORIAL_SCENE: String = "res://scenes/tutorial.tscn"
 
 const FORMATION: Array[Vector2] = [
 	Vector2.ZERO, Vector2(-155, -124), Vector2(-155, 124), Vector2(-315, 0)]
-# Explicit timed paths give ships and the camera continuous velocity through the battle.
+# Authored continuous cruising paths. The supermine adds a physical-style impulse rather
+# than dragging the player toward an unrelated position after the explosion.
 const PLAYER_PATH: Array[Vector3] = [
-	Vector3(0, 410, 540), Vector3(5.8, 825, 540), Vector3(8.5, 1000, 574),
-	Vector3(11.0, 1180, 480), Vector3(13.5, 1190, 532), Vector3(14.2, 1182, 542),
-	Vector3(14.6, 945, 609), Vector3(15.6, 485, 768), Vector3(17.5, -155, 925),
-	Vector3(19.4, -410, 1000)]
+	Vector3(0, 410, 540), Vector3(3.4, 605, 540), Vector3(5.8, 825, 540),
+	Vector3(8.0, 970, 520), Vector3(10.4, 1105, 430), Vector3(12.6, 1185, 450),
+	Vector3(14.2, 1230, 505)]
 const WING_PATHS: Array = [
-	[Vector3(5.8, 670, 416), Vector3(8.0, 975, 285), Vector3(10.5, 1280, 270),
+	[Vector3(5.8, 670, 416), Vector3(8.0, 905, 300), Vector3(10.7, 1160, 225),
 		Vector3(13.0, 1430, 332), Vector3(16.0, 1530, 220), Vector3(19.4, 1830, 160)],
-	[Vector3(5.8, 670, 664), Vector3(8.7, 980, 780), Vector3(11.4, 1250, 815),
+	[Vector3(5.8, 670, 664), Vector3(8.7, 955, 755), Vector3(11.4, 1200, 850),
 		Vector3(14.2, 1460, 740), Vector3(17.0, 1810, 900), Vector3(19.4, 2090, 1050)],
-	[Vector3(5.8, 510, 540), Vector3(8.3, 670, 570), Vector3(11.3, 880, 744),
-		Vector3(14.2, 1020, 720), Vector3(17.0, 1220, 900), Vector3(19.4, 1440, 1000)]]
+	[Vector3(5.8, 510, 540), Vector3(8.3, 680, 590), Vector3(11.3, 880, 750),
+		Vector3(14.2, 1040, 720), Vector3(17.0, 1220, 900), Vector3(19.4, 1440, 1000)]]
 const DRIFT_PATH: Array[Vector3] = [
 	Vector3(19.4, 700, 580), Vector3(23.0, 770, 550), Vector3(27.0, 835, 530),
 	Vector3(30.0, 882, 533), Vector3(34.0, 945, 546), Vector3(40.0, 1035, 546)]
 const BATTLE_CAMERA: Array[Vector3] = [
-	Vector3(0, 950, 540), Vector3(5.8, 1080, 540), Vector3(10, 1130, 540),
-	Vector3(14.2, 1190, 540), Vector3(15.1, 725, 669),
-	Vector3(17, -10, 890), Vector3(19.4, -410, 1000)]
+	Vector3(0, 965, 540), Vector3(5.8, 1080, 540), Vector3(10, 1130, 540),
+	Vector3(14.2, 1190, 540)]
 const DRIFT_CAMERA: Array[Vector3] = [
-	Vector3(19.4, 735, 560), Vector3(23.0, 806, 550), Vector3(27, 895, 540),
-	Vector3(32.4, 1050, 540), Vector3(36, 1510, 540), Vector3(40, 1510, 540)]
+	Vector3(19.4, 735, 560), Vector3(23.0, 770, 550), Vector3(27, 800, 540),
+	Vector3(32.4, 820, 540), Vector3(36, 1510, 540), Vector3(40, 1510, 540)]
 
 class Shot:
 	var shooter: int
@@ -58,14 +70,19 @@ class Shot:
 	var arrival: float
 	var origin: Vector2
 	var target: Vector2
-	var friendly: bool
+	var target_pilot: int
+	var heading: float
 	var impact: bool
+	var lethal: bool
 
 var elapsed: float = 0.0
 var finished: bool = false
 var shots: Array[Shot] = []
-var enemy_losses: Dictionary = {1: 9.85, 7: 11.35, 4: 12.95}
-var wing_losses: Dictionary = {2: 12.55, 3: 15.55}
+var enemy_losses: Dictionary = {}
+var wing_losses: Dictionary = {}
+var enemy_paths: Array[Array] = []
+var friendly_heads: Array[PackedFloat32Array] = []
+var enemy_heads: Array[PackedFloat32Array] = []
 var camera_transform: Transform2D = Transform2D.IDENTITY
 var halo: GradientTexture2D
 var lens_overlay: ColorRect
@@ -78,7 +95,9 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_make_halo()
 	_make_lens()
+	_build_enemy_paths()
 	_author_shots()
+	_prepare_headings()
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	_update_frame()
@@ -173,102 +192,246 @@ static func sample_path(keys: Array, time: float) -> Vector2:
 	var last: Vector3 = keys[-1]
 	return Vector2(last.y, last.z)
 
-## Return the player's continuous battle track, or the corresponding formation member's track.
+## Sample the actual velocity along any cinematic position track using a centered interval.
+## A short interval retains trajectory momentum rather than treating the ship as a cursor.
+func _track_velocity(track: Callable, time: float) -> Vector2:
+	var half: float = 0.025
+	var before: Vector2 = track.call(time - half)
+	var after: Vector2 = track.call(time + half)
+	return (after - before) / (half * 2.0)
+
+## Integrate a smooth impulse with a short acceleration ramp and a long exponential glide.
+## At t=0 both displacement and added velocity are zero. The sign belongs to the caller.
+static func impulse_distance(age: float, speed: float, rise: float, decay: float) -> float:
+	if age <= 0.0:
+		return 0.0
+	return speed * (decay * (1.0 - exp(-age / decay))
+		- rise * (1.0 - exp(-age / rise)))
+
+## Displace a hull away from the mine only after the shock front reaches its original position.
+## The force ramps rapidly then dissipates instead of teleporting or stopping the hull.
+func _shock_displacement(point: Vector2, time: float, strength: float) -> Vector2:
+	if time <= DETONATION:
+		return Vector2.ZERO
+	var distance: float = point.distance_to(MINE_POSITION)
+	if distance >= 950.0:
+		return Vector2.ZERO
+	var reach_time: float = -log(maxf(0.01, 1.0 - maxf(0.0, distance - 30.0) / 930.0)) / 4.3
+	var age: float = time - DETONATION - reach_time
+	return MINE_POSITION.direction_to(point) * impulse_distance(age,
+		strength * (1.0 - distance / 1100.0), 0.12, 2.8)
+
+## Return the player's continuous cruise, coasting with its existing velocity after the blast.
+## The wingmen break the formation over a smooth overlap rather than switching velocities.
 func friendly_position(index: int, time: float) -> Vector2:
-	if index == 0 or time < AMBUSH:
-		return sample_path(PLAYER_PATH, time) + FORMATION[index]
-	return sample_path(WING_PATHS[index - 1], time)
+	if index == 0:
+		if time <= DETONATION:
+			return sample_path(PLAYER_PATH, time)
+		var impact_point: Vector2 = sample_path(PLAYER_PATH, DETONATION)
+		var incoming: Vector2 = (impact_point - sample_path(PLAYER_PATH, DETONATION - 0.03)) / 0.03
+		var age: float = time - DETONATION
+		var cruise: Vector2 = incoming * 1.8 * (1.0 - exp(-age / 1.8))
+		return impact_point + cruise + _shock_displacement(impact_point, time, 780.0)
+	var formation_point: Vector2 = sample_path(PLAYER_PATH, time) + FORMATION[index]
+	if time <= AMBUSH:
+		return formation_point
+	var route: Array = WING_PATHS[index - 1]
+	var point: Vector2 = formation_point.lerp(sample_path(route, time),
+		smoothstep(AMBUSH, AMBUSH + 1.5, time))
+	return point + _shock_displacement(sample_path(route, DETONATION), time, 280.0)
 
-## Compute a hostile approach from the right, above or below, then pass through the dogfight.
-## Stagger arrivals and lanes so the ambush never appears as a rectangular wall of sprites.
-func enemy_position(index: int, time: float) -> Vector2:
-	var arrival: float = AMBUSH + float(index % 4) * 0.38
-	var phase: float = clampf((time - arrival) / 10.0, 0.0, 1.4)
-	var lane: float = 180.0 + (index % 6) * 140.0
-	var start := Vector2(2150 + floori(float(index) / 6.0) * 250, lane)
-	if index % 4 == 1:
-		start = Vector2(1370 + (index % 3) * 180.0, -180)
-	elif index % 4 == 3:
-		start = Vector2(1570 + (index % 3) * 190.0, 1260)
-	var destination := Vector2(875.0 + (index % 3) * 160.0, lane)
-	var path: Vector2 = start.lerp(destination, 1.0 - pow(maxf(0.0, 1.0 - phase), 1.35))
-	path.y += sin(phase * PI) * (85.0 if index % 2 == 0 else -85.0)
-	return path
+## Return the staggered time at which a contact fighter enters from beyond the visible field.
+func enemy_entry(index: int) -> float:
+	return AMBUSH + float(index % 8) * 0.17 + float(index % 3) * 0.1
 
-## Return the friendly muzzle heading, with an eased turn from formation into firing position.
-func _friendly_heading(index: int, time: float) -> float:
-	var point: Vector2 = friendly_position(index, time)
-	var target: Vector2 = enemy_position([4, 1, 7, 9][index], time + 0.55)
-	var aim: float = point.angle_to_point(target)
-	var engagement: float = smoothstep(AMBUSH, AMBUSH + 1.5, time)
-	return lerp_angle(0.0, aim, engagement)
-
-## Schedule a single cosmetic projectile from a real muzzle position to a predicted target.
-## A shot is an immutable visual event, never a damage or resource mutation.
-func _add_shot(shooter: int, launch: float, arrival: float, origin: Vector2, target: Vector2,
-		friendly: bool, impact: bool) -> void:
-	var shot: Shot = Shot.new()
-	shot.shooter = shooter
-	shot.launch = launch
-	shot.arrival = arrival
-	shot.origin = origin + origin.direction_to(target) * (36.0 if friendly else 30.0)
-	shot.target = target
-	shot.friendly = friendly
-	shot.impact = impact
-	shots.append(shot)
-
-## Author bursts and their matching hits, including the three visible hostile losses.
-func _author_shots() -> void:
-	for index: int in 4:
-		var target_id: int = [4, 1, 7, 9][index]
-		for volley: int in 5:
-			var launch: float = 7.2 + index * 0.22 + volley * 1.08
-			if wing_losses.has(index) and launch >= float(wing_losses[index]):
-				continue
-			var arrival: float = launch + 0.54
-			if enemy_losses.has(target_id) and arrival >= float(enemy_losses[target_id]):
-				continue
-			var miss: Vector2 = Vector2(0, 24 if volley % 2 == 0 else -38)
-			_add_shot(index, launch, arrival, friendly_position(index, launch),
-				enemy_position(target_id, arrival) + miss, true, volley % 2 == 0)
-	for id: int in enemy_losses:
-		var arrival: float = enemy_losses[id]
-		var pilot: int = [4, 1, 7, 9].find(id)
-		_add_shot(pilot, arrival - 0.58, arrival, friendly_position(pilot, arrival - 0.58),
-			enemy_position(id, arrival), true, true)
-	for index: int in 12:
-		for volley: int in 3:
-			var launch: float = 7.9 + index * 0.17 + volley * 2.1
-			if enemy_losses.has(index) and launch >= float(enemy_losses[index]):
-				continue
-			var pilot: int = (index + volley) % 4
-			var arrival: float = launch + 0.7
-			if wing_losses.has(pilot) and arrival >= float(wing_losses[pilot]):
-				continue
-			var offset := Vector2(0.0, -55.0 if volley % 2 == 0 else 28.0)
-			_add_shot(index, launch, arrival, enemy_position(index, launch),
-				friendly_position(pilot, arrival) + offset, false, volley % 2 == 1)
-	for pilot: int in wing_losses:
-		var arrival: float = wing_losses[pilot]
-		_add_shot(8 + pilot, arrival - 0.65, arrival, enemy_position(8 + pilot, arrival - 0.65),
-			friendly_position(pilot, arrival), false, true)
-
-## Ease a hull toward its next authored shot, so its muzzle faces the actual projectile path.
-## Keep the normal formation/attack heading whenever no discharge is imminent.
-func _aim_for_shot(index: int, friendly: bool, time: float, fallback: float) -> float:
-	var closest: Shot
-	var distance: float = 0.38
-	for shot: Shot in shots:
-		if shot.shooter != index or shot.friendly != friendly:
+## Author wide encircling routes for 32 non-firing ships arriving from three directions.
+## Three attackers ram the squad at explicit contact points; other ships sweep past in lanes.
+func _build_enemy_paths() -> void:
+	enemy_paths.clear()
+	enemy_losses.clear()
+	for index: int in FRONTLINE_COUNT:
+		var arrival: float = enemy_entry(index)
+		var lane: float = float(index / 3.0)
+		var start: Vector2
+		match index % 3:
+			0:
+				start = Vector2(2350.0 + float(index % 4) * 85.0, 110.0 + lane * 73.0)
+			1:
+				start = Vector2(780.0 + lane * 135.0, -250.0 - float(index % 4) * 65.0)
+			_:
+				start = Vector2(850.0 + lane * 130.0, 1330.0 + float(index % 4) * 65.0)
+		var intercept_time: float = 10.8 + float(index % 7) * 0.42
+		var pilot: int = (index + 1) % 4
+		var ring: Vector2 = Vector2.from_angle(index * 2.399963) * (155.0 + index % 4 * 42.0)
+		for contact: Vector3 in CONTACT_EVENTS:
+			if int(contact.x) == index:
+				pilot = int(contact.y)
+				intercept_time = contact.z
+				ring = Vector2(25.0, -20.0 if index % 2 == 0 else 20.0)
+				enemy_losses[index] = intercept_time
+		var intercept: Vector2 = friendly_position(pilot, intercept_time) + ring
+		var approach: Vector2 = start.direction_to(intercept)
+		var side: Vector2 = approach.orthogonal() * (85.0 + float(index % 5) * 28.0)
+		if index % 2 == 0:
+			side = -side
+		var midway: Vector2 = start.lerp(intercept, 0.52) + side
+		var pass_point: Vector2 = intercept + approach * 470.0 + side
+		var exit: Vector2 = pass_point + approach * 360.0 - side * 0.5
+		enemy_paths.append([
+			Vector3(arrival, start.x, start.y),
+			Vector3(lerpf(arrival, intercept_time, 0.48), midway.x, midway.y),
+			Vector3(intercept_time, intercept.x, intercept.y),
+			Vector3(intercept_time + 3.0, pass_point.x, pass_point.y),
+			Vector3(intercept_time + 6.4, exit.x, exit.y)])
+	# Nearby attackers caught in the mine's shock front yield additional genuine wrecks.
+	for index: int in FRONTLINE_COUNT:
+		if enemy_losses.has(index):
 			continue
-		var difference: float = absf(time - shot.launch)
-		if difference < distance:
-			closest = shot
-			distance = difference
-	if closest == null:
-		return fallback
-	var weight: float = 1.0 - smoothstep(0.0, 0.38, distance)
-	return lerp_angle(fallback, closest.origin.angle_to_point(closest.target), weight)
+		var point: Vector2 = sample_path(enemy_paths[index], DETONATION)
+		var distance: float = point.distance_to(MINE_POSITION)
+		if distance < 470.0 and index % 3 == 0:
+			var reach: float = -log(maxf(0.01, 1.0 - maxf(0.0, distance - 30.0) / 930.0)) / 4.3
+			enemy_losses[index] = DETONATION + reach
+
+## Return a fighter's continuous route and the added local shockwave drift after detonation.
+func enemy_position(index: int, time: float) -> Vector2:
+	var route: Array = enemy_paths[index]
+	var point: Vector2 = sample_path(route, time)
+	if time <= DETONATION:
+		return point
+	return point + _shock_displacement(sample_path(route, DETONATION), time, 245.0)
+
+## Sample the four large SPEARs drifting into a distant staggered firing line.
+## The unmodified base track never makes them join the close-range collision swarm.
+func _spear_base_position(index: int, time: float) -> Vector2:
+	var y: float = 155.0 + index * 250.0
+	var x: float = 1980.0 + float(index % 2) * 88.0
+	var start: float = AMBUSH - 0.9 + index * 0.12
+	var track: Array[Vector3] = [
+		Vector3(start, 2350.0 + index * 32.0, y),
+		Vector3(7.8 + index * 0.12, x + 20.0, y + 12.0),
+		Vector3(11.3, x, y), Vector3(14.2, x - 25.0, y - 15.0),
+		Vector3(19.4, x + 20.0, y - 25.0)]
+	return sample_path(track, time)
+
+## Return a SPEAR's drifting position plus independent backward kicks after its real shots.
+## Recoil begins at zero displacement, leaves the barrel aligned, and recovers smoothly.
+func spear_position(index: int, time: float) -> Vector2:
+	var point: Vector2 = _spear_base_position(index, time)
+	for shot: Shot in shots:
+		if shot.shooter != index or time <= shot.launch:
+			continue
+		var age: float = time - shot.launch
+		var distance: float = SPEAR_RECOIL_SPEED * age * exp(-age / 0.29)
+		point -= Vector2.from_angle(shot.heading) * distance
+	return point + _shock_displacement(_spear_base_position(index, DETONATION),
+		time, 170.0)
+
+## Author a railgun event by iteratively predicting the moving victim's position at arrival.
+## The muzzle offset, artwork orientation and projectile speed match the gameplay SPEAR.
+func _add_spear_shot(index: int, pilot: int, launch: float, miss: Vector2,
+		impact: bool, lethal: bool) -> void:
+	var shot: Shot = Shot.new()
+	shot.shooter = index
+	shot.target_pilot = pilot
+	shot.launch = launch
+	var center: Vector2 = spear_position(index, launch)
+	var arrival: float = launch + 0.8
+	for attempt: int in 8:
+		shot.target = friendly_position(pilot, arrival) + miss
+		shot.heading = center.angle_to_point(shot.target)
+		shot.origin = center + Vector2.from_angle(shot.heading) * SPEAR_MUZZLE
+		arrival = launch + shot.origin.distance_to(shot.target) / SPEAR_SHOT_SPEED
+	shot.arrival = arrival
+	shot.impact = impact
+	shot.lethal = lethal
+	shots.append(shot)
+	if lethal:
+		wing_losses[pilot] = arrival
+
+## Schedule two staggered volleys from the four SPEARs and no other weapons.
+## Misses skim the squad, while selected hits destroy two wingmen before the supermine.
+func _author_shots() -> void:
+	shots.clear()
+	wing_losses.clear()
+	var pilots: Array[int] = [1, 3, 2, 0]
+	for volley: int in 2:
+		for index: int in SPEAR_COUNT:
+			var launch: float = (8.6 if volley == 0 else 11.6) + index * 0.23
+			var lethal: bool = volley == 1 and (index == 0 or index == 2)
+			var impact: bool = lethal or (volley == 0 and index == 1)
+			var miss: Vector2 = Vector2.ZERO if impact else Vector2(
+				-36.0 if index % 2 == 0 else 32.0, 75.0 if index % 2 == 0 else -82.0)
+			_add_spear_shot(index, pilots[index], launch, miss, impact, lethal)
+
+## Turn smoothly toward each planned firing heading; hold it through the shot and recoil.
+## The orientation is continuous before and after discharge and never snaps to a moving target.
+func spear_heading(index: int, time: float) -> float:
+	var heading: float = PI
+	var previous: float = AMBUSH - 1.0
+	for shot: Shot in shots:
+		if shot.shooter != index:
+			continue
+		var start: float = maxf(previous + 0.35, shot.launch - 1.3)
+		if time < shot.launch:
+			return lerp_angle(heading, shot.heading, smoothstep(start, shot.launch, time))
+		heading = shot.heading
+		previous = shot.launch
+	return heading
+
+## Build deterministic rotation samples that lag the velocity and cap the yaw rate.
+## The path remains inertial while the hull catches up, producing readable drifting turns.
+func _heading_track(track: Callable, start: float, fallback: float) -> PackedFloat32Array:
+	var values: PackedFloat32Array = PackedFloat32Array()
+	var heading: float = fallback
+	var initial_velocity: Vector2 = _track_velocity(track, start + 0.05)
+	if initial_velocity.length() > 1.0:
+		heading = initial_velocity.angle()
+	for sample: int in range(roundi(FIELD_CHANGE / HEADING_STEP) + 2):
+		var time: float = float(sample) * HEADING_STEP
+		if time >= start:
+			var velocity: Vector2 = _track_velocity(track, time - 0.10)
+			if velocity.length() > 3.0:
+				var error: float = angle_difference(heading, velocity.angle())
+				var step: float = error * (1.0 - exp(-5.0 * HEADING_STEP))
+				heading += clampf(step, -MAX_TURN_SPEED * HEADING_STEP,
+					MAX_TURN_SPEED * HEADING_STEP)
+		values.append(heading)
+	return values
+
+## Cache heading samples independent of frame rate, including the squad and all non-firing ships.
+func _prepare_headings() -> void:
+	friendly_heads.clear()
+	enemy_heads.clear()
+	for index: int in FORMATION.size():
+		var track: Callable = func(time: float) -> Vector2: return friendly_position(index, time)
+		friendly_heads.append(_heading_track(track, 0.0, 0.0))
+	for index: int in FRONTLINE_COUNT:
+		var track: Callable = func(time: float) -> Vector2: return enemy_position(index, time)
+		enemy_heads.append(_heading_track(track, enemy_entry(index), PI))
+
+## Sample the cached unwrapped heading at an arbitrary time with no discontinuous angle wrap.
+func _sample_heading(values: PackedFloat32Array, time: float) -> float:
+	var sample: float = clampf(time / HEADING_STEP, 0.0, values.size() - 1.0)
+	var previous: int = floori(sample)
+	return lerpf(values[previous], values[mini(previous + 1, values.size() - 1)],
+		sample - previous)
+
+## Return the pilot's lagged flight heading, with a momentum-driven tumble after the mine impact.
+func friendly_heading(index: int, time: float) -> float:
+	if index == 0 and time > DETONATION:
+		var base: float = _sample_heading(friendly_heads[index], DETONATION)
+		return base - impulse_distance(time - DETONATION, 2.8, 0.10, 2.8)
+	return _sample_heading(friendly_heads[index], time)
+
+## Return the contact fighter's smoothly turning heading, based on its actual velocity.
+func enemy_heading(index: int, time: float) -> float:
+	return _sample_heading(enemy_heads[index], time)
+
+## Convert a world flight heading to native artwork orientation.
+## Player, regular enemy, SPEAR and projectile art all point up before the scene's rotation.
+static func art_rotation(heading: float) -> float:
+	return heading + PI * 0.5
 
 ## Determine whether the remote field has been reached; the switch occurs under full blackout.
 static func uses_alternate_field(time: float) -> bool:
@@ -287,18 +450,18 @@ func _camera_at(time: float) -> Transform2D:
 	var shake: Vector2 = Vector2.ZERO
 	if time < FIELD_CHANGE:
 		center = sample_path(BATTLE_CAMERA, time)
-		zoom = lerpf(1.05, 1.15, smoothstep(0.0, AMBUSH, time))
-		zoom -= 0.17 * smoothstep(AMBUSH, 8.5, time)
-		zoom += 0.37 * smoothstep(DETONATION, 16.5, time)
+		zoom = lerpf(0.92, 0.80, smoothstep(AMBUSH - 0.7, 8.5, time))
 		var age: float = time - DETONATION
+		if age > 0.0:
+			center = center.lerp(friendly_position(0, time) + Vector2(150, 0),
+				smoothstep(0.0, 1.5, age))
 		if age >= 0.0 and age < 1.35:
-			var strength: float = 34.0 * pow(1.0 - age / 1.35, 2.0)
+			var strength: float = 17.0 * pow(1.0 - age / 1.35, 2.0)
 			shake = Vector2(sin(age * 71.0), cos(age * 53.0)) * strength
 			shake *= Settingscontrol.factor("shake_intensity")
 	else:
 		center = sample_path(DRIFT_CAMERA, time)
-		zoom = lerpf(1.42, 1.65, smoothstep(21.0, WAKE, time))
-		zoom = lerpf(zoom, 0.83, smoothstep(DISCOVERY, 36.2, time))
+		zoom = lerpf(0.94, 0.80, smoothstep(DISCOVERY, 36.2, time))
 	return Transform2D(0.0, Vector2.ONE * zoom, 0.0,
 		DESIGN_SIZE * 0.5 - center * zoom + shake)
 
@@ -354,43 +517,84 @@ func _draw() -> void:
 		draw_rect(Rect2(-position / scale, get_viewport_rect().size / scale),
 			Color(0.0, 0.0, 0.0, dark))
 
-## Draw the four ships, large hostile approach, real projectile sprites and the supermine.
+## Draw the four pilots and the 32 non-firing attackers; the SPEARs stay in the backline.
+## All hulls use the same native scale and the same up-facing texture convention as gameplay.
 func _draw_battle(time: float) -> void:
 	if time < MINE_ARM:
 		_draw_radio(MINE_POSITION, time, PURPLE, 1.0 - smoothstep(AMBUSH, MINE_ARM, time), 170)
-	for index: int in 12:
-		if time < AMBUSH + float(index % 4) * 0.38:
+	_draw_spears(time)
+	for index: int in FRONTLINE_COUNT:
+		if time < enemy_entry(index):
 			continue
+		var texture: Texture2D = FAST_ENEMY if index % 3 == 1 else ENEMY
+		var track: Callable = func(t: float) -> Vector2: return enemy_position(index, t)
+		var heading_track: Callable = func(t: float) -> float: return enemy_heading(index, t)
 		if enemy_losses.has(index) and time >= float(enemy_losses[index]):
 			var loss: float = enemy_losses[index]
-			_draw_wreck(enemy_position(index, loss), time - loss, PURPLE, 0.11)
+			_draw_wreck(texture, track.call(loss), heading_track.call(loss),
+				_track_velocity(track, loss), time - loss, PURPLE)
 			continue
-		var point: Vector2 = enemy_position(index, time)
-		var fallback: float = point.angle_to_point(friendly_position(index % 4,
-			minf(time + 0.35, DETONATION)))
-		var forward: Vector2 = Vector2.from_angle(_aim_for_shot(index, false, time, fallback))
-		_draw_exhaust(point, forward, time + index * 0.19, PURPLE, 0.5, 35.0)
-		_draw_ship(FAST_ENEMY if index % 3 == 1 else ENEMY, point, forward.angle(),
-			0.115 if index % 3 == 1 else 0.125, PURPLE, 1.0)
-	for index: int in 4:
+		var power: float = clampf(_track_velocity(track, time).length() / 170.0, 0.0, 0.9)
+		_draw_engine_trail(track, heading_track, time, PURPLE, power, 28.0)
+		_draw_ship(texture, track.call(time), art_rotation(heading_track.call(time)),
+			SHIP_SCALE, PURPLE, 1.0)
+	for index: int in FORMATION.size():
+		var track: Callable = func(t: float) -> Vector2: return friendly_position(index, t)
+		var heading_track: Callable = func(t: float) -> float: return friendly_heading(index, t)
 		if wing_losses.has(index) and time >= float(wing_losses[index]):
 			var loss: float = wing_losses[index]
-			_draw_wreck(friendly_position(index, loss), time - loss, BLUE, 0.13)
+			_draw_wreck(SHIP, track.call(loss), heading_track.call(loss),
+				_track_velocity(track, loss), time - loss, BLUE)
 			continue
-		var point: Vector2 = friendly_position(index, time)
-		var heading: float = _aim_for_shot(index, true, time, _friendly_heading(index, time))
+		var point: Vector2 = track.call(time)
+		var heading: float = heading_track.call(time)
 		var power: float = 1.0
 		if index == 0 and time > DETONATION:
 			var age: float = time - DETONATION
-			heading = _friendly_heading(0, DETONATION) - 6.1 * (1.0 - exp(-age * 0.9))
-			power = 1.0 - smoothstep(0.12, 1.4, age)
+			power = 1.0 - smoothstep(0.08, 1.1, age)
 			_draw_damage_sparks(point, heading, age, 1.0 - smoothstep(0.2, 2.1, age))
-		var direction: Vector2 = Vector2.from_angle(heading)
-		_draw_exhaust(point, direction, time + index * 0.27, BLUE, power, 40.0)
-		_draw_ship(SHIP, point, heading + PI * 0.5, 0.15, BLUE, power)
+		_draw_engine_trail(track, heading_track, time, BLUE, power, 21.0)
+		_draw_ship(SHIP, point, art_rotation(heading), SHIP_SCALE, BLUE, power)
+	for contact: Vector3 in CONTACT_EVENTS:
+		var age: float = time - contact.z
+		if age >= 0.0 and age < 0.65:
+			_draw_burst(friendly_position(int(contact.y), contact.z), age, BLUE, 0.65, 44.0)
 	_draw_shots(time)
 	if time >= MINE_ARM:
 		_draw_supermine(time)
+
+## Return the nearest pending SPEAR charge, normalized over the final second before firing.
+func _spear_charge(index: int, time: float) -> float:
+	for shot: Shot in shots:
+		if shot.shooter == index and time < shot.launch and time >= shot.launch - 1.0:
+			return smoothstep(shot.launch - 1.0, shot.launch, time)
+	return 0.0
+
+## Render all four actual railgun hulls, their glowing barrels, and the rear-line thrust.
+## The frame texture changes only around the shot; no other ship has a weapon effect.
+func _draw_spears(time: float) -> void:
+	if time < AMBUSH - 0.9:
+		return
+	for index: int in SPEAR_COUNT:
+		var track: Callable = func(t: float) -> Vector2: return spear_position(index, t)
+		var heading_track: Callable = func(t: float) -> float: return spear_heading(index, t)
+		var point: Vector2 = track.call(time)
+		var heading: float = heading_track.call(time)
+		var power: float = clampf(_track_velocity(track, time).length() / 105.0, 0.0, 0.85)
+		var charge: float = _spear_charge(index, time)
+		var texture: Texture2D = SPEAR_CHARGE if charge > 0.3 else SPEAR
+		for shot: Shot in shots:
+			if shot.shooter == index and time >= shot.launch and time < shot.launch + 0.13:
+				texture = SPEAR_FLASH
+		_draw_engine_trail(track, heading_track, time, PURPLE, power, 82.0)
+		_draw_ship(texture, point, art_rotation(heading), SHIP_SCALE, PURPLE, 1.0)
+		if charge > 0.0:
+			var muzzle: Vector2 = point + Vector2.from_angle(heading) * SPEAR_MUZZLE
+			var radius: float = lerpf(5.0, 13.0, charge)
+			_pose(muzzle)
+			draw_texture_rect(halo, Rect2(-Vector2.ONE * radius, Vector2.ONE * radius * 2.0),
+				false, Color(PURPLE.lightened(0.4), charge * 0.8))
+			draw_set_transform_matrix(camera_transform)
 
 ## Draw an authored hull at its native aspect and a physically shaped, soft radial halo.
 ## Power controls hull illumination and the halo independently of silhouette visibility.
@@ -409,45 +613,65 @@ func _draw_ship(texture: Texture2D, point: Vector2, angle: float, art_scale: flo
 func _pose(point: Vector2, angle: float = 0.0) -> void:
 	draw_set_transform_matrix(camera_transform * Transform2D(angle, point))
 
-## Draw thrust particles behind the actual heading with a fading, tapered trail.
-func _draw_exhaust(point: Vector2, forward: Vector2, time: float, color: Color,
-		power: float, nozzle: float) -> void:
-	if power <= 0.0:
+## Emit exhaust at historical nozzle poses and let each pixel retain some ship momentum.
+## Unlike a sprite-attached streak, these particles do not swing instantly with the current hull.
+func _draw_engine_trail(track: Callable, heading_track: Callable, time: float,
+		color: Color, power: float, nozzle: float) -> void:
+	if power <= 0.01:
 		return
-	var side: Vector2 = forward.orthogonal()
-	for index: int in Settingscontrol.particle_count(15):
-		var progress: float = fposmod(time * 2.0 + index * 0.137, 1.0)
-		var distance: float = nozzle + progress * 75.0
-		var spread: float = sin(index * 7.91) * lerpf(6.0, 13.0, progress)
-		var location: Vector2 = point - forward * distance + side * spread
-		var size: float = lerpf(6.0, 2.0, progress)
+	var lifetime: float = 0.42
+	for index: int in Settingscontrol.particle_count(9):
+		var age: float = fposmod(time + float(index) * 0.061, lifetime)
+		var emission: float = time - age
+		var progress: float = age / lifetime
+		var point: Vector2 = track.call(emission)
+		var heading: float = heading_track.call(emission)
+		var forward: Vector2 = Vector2.from_angle(heading)
+		var side: Vector2 = forward.orthogonal()
+		var velocity: Vector2 = _track_velocity(track, emission)
+		var spread: float = sin(index * 7.91) * lerpf(2.0, 6.0, progress)
+		var location: Vector2 = point - forward * nozzle + side * spread \
+			+ (velocity * 0.8 - forward * 115.0) * age
+		var size: float = lerpf(3.0, 1.5, progress)
 		var tint: Color = color.lightened(0.55) if progress < 0.18 else color
-		_pose(location, forward.angle())
-		draw_rect(Rect2(-Vector2(size, 3.0) * 0.5, Vector2(size, 3.0)),
-			Color(tint, power * (1.0 - progress) * 0.85))
+		_pose(location, heading)
+		draw_rect(Rect2(-Vector2(size * 1.7, size) * 0.5, Vector2(size * 1.7, size)),
+			Color(tint, power * (1.0 - progress) * 0.7))
 	draw_set_transform_matrix(camera_transform)
 
-## Play each immutable projectile along its planned trajectory, with a real sprite and impact.
+## Draw the actual gameplay railgun shot at its real travel speed and native sprite rotation.
+## The only authored weapons belong to the four SPEARs. Their direction never changes in flight.
 func _draw_shots(time: float) -> void:
 	for shot: Shot in shots:
 		if time < shot.launch or time > shot.arrival + 0.55:
 			continue
-		var direction: Vector2 = shot.origin.direction_to(shot.target)
-		var tint: Color = BLUE if shot.friendly else PURPLE
+		var direction: Vector2 = Vector2.from_angle(shot.heading)
 		if time < shot.arrival:
-			var progress: float = inverse_lerp(shot.launch, shot.arrival, time)
-			var point: Vector2 = shot.origin.lerp(shot.target, progress)
-			var texture: Texture2D = ION_ROUND if shot.friendly else HOSTILE_ROUND
-			var dimensions: Vector2 = texture.get_size() * (0.12 if shot.friendly else 0.105)
-			var trail: float = minf(40.0, shot.origin.distance_to(point))
-			draw_line(point - direction * trail, point, Color(tint, 0.46), 3.0)
-			_pose(point, direction.angle() + PI * 0.5)
-			draw_texture_rect(texture, Rect2(-dimensions * 0.5, dimensions), false)
+			var distance: float = (time - shot.launch) * SPEAR_SHOT_SPEED
+			var point: Vector2 = shot.origin + direction * distance
+			var dimensions: Vector2 = HOSTILE_ROUND.get_size() * SHIP_SCALE
+			var trail: float = minf(56.0, distance)
+			draw_line(point - direction * trail, point, Color(PURPLE, 0.42), 3.0)
+			_pose(point, art_rotation(shot.heading))
+			draw_texture_rect(HOSTILE_ROUND, Rect2(-dimensions * 0.5, dimensions), false)
 			draw_set_transform_matrix(camera_transform)
-			if time - shot.launch < 0.085:
-				_draw_burst(shot.origin, time - shot.launch, tint, 0.18, 25.0)
+			_draw_spear_flash(shot, time - shot.launch)
 		elif shot.impact:
-			_draw_burst(shot.target, time - shot.arrival, tint, 0.55, 54.0)
+			_draw_burst(shot.target, time - shot.arrival, PURPLE, 0.55, 54.0)
+
+## Produce the brief stepped violet muzzle flash used by the live railgun's visual language.
+## Local +X follows the projectile so the flare begins at the actual barrel.
+func _draw_spear_flash(shot: Shot, age: float) -> void:
+	if age < 0.0 or age >= 0.15:
+		return
+	var fade: float = 1.0 - age / 0.15
+	var length: float = lerpf(9.0, 36.0, fade)
+	_pose(shot.origin, shot.heading)
+	draw_rect(Rect2(0.0, -5.0, length, 10.0), Color(PURPLE, fade * 0.85))
+	draw_rect(Rect2(0.0, -2.0, length * 0.82, 4.0),
+		Color(PURPLE.lightened(0.75), fade))
+	draw_rect(Rect2(0.0, -3.0, 10.0, 6.0), Color(Color.WHITE, fade))
+	draw_set_transform_matrix(camera_transform)
 
 ## Draw a short pixel flash and independent fragments, matching the live combat palette.
 func _draw_burst(point: Vector2, age: float, tint: Color, duration: float,
@@ -470,23 +694,27 @@ func _draw_burst(point: Vector2, age: float, tint: Color, duration: float,
 			false, Color(tint.lightened(0.8), alpha))
 		draw_set_transform_matrix(camera_transform)
 
-## Scatter hull-colored fragments outward after each authored loss, then leave the battlefield clear.
-func _draw_wreck(point: Vector2, age: float, color: Color, art_scale: float) -> void:
+## Start every hull fragment at its exact last rotated position, then carry its prior momentum.
+## Unlike unrelated popping debris, the original artwork breaks apart at gameplay size.
+func _draw_wreck(texture: Texture2D, point: Vector2, heading: float, velocity: Vector2,
+		age: float, color: Color) -> void:
 	if age < 0.0 or age > 2.2:
 		return
-	_draw_burst(point, age, color, 0.9, 125.0)
-	var texture: Texture2D = SHIP if color == BLUE else ENEMY
+	_draw_burst(point, age, color, 0.85, 85.0)
 	var native: Vector2 = texture.get_size()
-	var width: float = native.x * 0.18
+	var section: Vector2 = native / 3.0
+	var rotation: float = art_rotation(heading)
 	for index: int in 9:
 		var column: int = index % 3
 		var row: int = floori(float(index) / 3.0)
-		var region: Rect2 = Rect2(native * 0.23 + Vector2(column, row) * width,
-			Vector2.ONE * width)
-		var direction: Vector2 = Vector2(column - 1, row - 1).normalized()
-		var displacement: Vector2 = direction * (25.0 + age * (65.0 + index * 8.0))
-		_pose(point + displacement, age * (index % 4 - 1.5))
-		var size: Vector2 = region.size * art_scale
+		var region: Rect2 = Rect2(Vector2(column, row) * section, section)
+		var offset: Vector2 = ((region.get_center() - native * 0.5) * SHIP_SCALE).rotated(
+			rotation)
+		var direction: Vector2 = offset.normalized()
+		var movement: Vector2 = velocity * age + direction * impulse_distance(
+			age, 75.0 + index * 8.0, 0.06, 1.8)
+		_pose(point + offset + movement, rotation + age * (index % 4 - 1.5))
+		var size: Vector2 = region.size * SHIP_SCALE
 		draw_texture_rect_region(texture, Rect2(-size * 0.5, size), region,
 			Color(1, 1, 1, 1.0 - smoothstep(0.7, 2.2, age)))
 	draw_set_transform_matrix(camera_transform)
@@ -528,8 +756,8 @@ func _draw_pixel_ring(point: Vector2, radius: float, spin: float, tint: Color,
 func _draw_supermine(time: float) -> void:
 	var charge: float = smoothstep(MINE_ARM, DETONATION, time)
 	if time < DETONATION:
-		_draw_ship(MINE, MINE_POSITION, time * 0.35, lerpf(0.23, 0.63, charge), PURPLE, 1.0)
-		var radius: float = lerpf(140.0, 60.0, charge)
+		_draw_ship(MINE, MINE_POSITION, time * 0.35, lerpf(0.20, 0.29, charge), PURPLE, 1.0)
+		var radius: float = lerpf(115.0, 48.0, charge)
 		_draw_pixel_ring(MINE_POSITION, radius, time * 0.6, Color(PURPLE, 0.7), 5.0, 0.4)
 		for index: int in Settingscontrol.particle_count(50):
 			var phase: float = fposmod(time * (0.9 + index % 4 * 0.15) + index * 0.19, 1.0)
@@ -544,7 +772,7 @@ func _draw_supermine(time: float) -> void:
 	var shock: float = 1.0 - exp(-age * 4.3)
 	var radius: float = lerpf(30.0, 960.0, shock)
 	var opacity: float = 1.0 - smoothstep(0.35, 2.3, age)
-	var core: float = maxf(5.0, floorf(155.0 * opacity / 5.0) * 5.0)
+	var core: float = maxf(5.0, floorf(105.0 * opacity / 5.0) * 5.0)
 	Pixels.draw_disk(self, MINE_POSITION, core, 5.0,
 		Color("#120922", opacity), Color(PURPLE, opacity * 0.85))
 	_draw_pixel_ring(MINE_POSITION, radius, age * 0.3,
@@ -564,24 +792,30 @@ func _draw_supermine(time: float) -> void:
 func _draw_lost_ship(time: float) -> void:
 	var point: Vector2 = sample_path(DRIFT_PATH, time)
 	var wake: float = smoothstep(WAKE, WAKE + 2.2, time)
-	var drift_heading: float = -0.7 + sin((time - FIELD_CHANGE) * 0.26) * 0.42
-	var heading: float = lerp_angle(drift_heading, 0.0, wake)
+	var heading: float = _lost_heading(time)
 	var ignition: float = wake * smoothstep(WAKE + 0.9, WAKE + 2.5, time)
 	if time > WAKE and time < WAKE + 1.7:
 		ignition *= 0.45 + 0.55 * absf(sin((time - WAKE) * 14.0))
 	_draw_station(STATION_POSITION, time)
 	_draw_incoming(time)
-	_draw_exhaust(point, Vector2.from_angle(heading), time, BLUE, ignition, 40.0)
-	_draw_ship(SHIP, point, heading + PI * 0.5, 0.15, BLUE, wake)
+	var track: Callable = func(t: float) -> Vector2: return sample_path(DRIFT_PATH, t)
+	_draw_engine_trail(track, _lost_heading, time, BLUE, ignition, 21.0)
+	_draw_ship(SHIP, point, art_rotation(heading), SHIP_SCALE, BLUE, wake)
 	if time > WAKE and time < WAKE + 1.8:
 		_draw_damage_sparks(point, heading, time - WAKE, (1.0 - wake) * 0.75)
 	var signal_power: float = smoothstep(29.0, 29.6, time) * (1.0 - smoothstep(31.4, 32.3, time))
 	_draw_radio(point, time - 29.0, BLUE, signal_power, 285.0)
 
+## Continue a slow powerless rotation and ease back to the travel heading during ignition.
+func _lost_heading(time: float) -> float:
+	var drift: float = -0.7 + sin((time - FIELD_CHANGE) * 0.26) * 0.42
+	return lerp_angle(drift, 0.0, smoothstep(WAKE, WAKE + 2.2, time))
+
 ## Build a large angular armored station from an original dark-violet pixel-art silhouette.
 ## The hangar mouths, layered plates, braces, lights and antennae make its scale readable.
 func _draw_station(point: Vector2, time: float) -> void:
-	_pose(point)
+	draw_set_transform_matrix(camera_transform * Transform2D(
+		0.0, Vector2.ONE * STATION_SCALE, 0.0, point))
 	var hull := Color("#30233f")
 	var rim := Color("#53426a")
 	var shadow := Color("#171224")
@@ -637,18 +871,37 @@ func _draw_station(point: Vector2, time: float) -> void:
 		draw_rect(Rect2(304, -52 + index * 24, 54, 10), Color("#1b1329"))
 	draw_set_transform_matrix(camera_transform)
 
-## Deploy increasing numbers of hostile craft from the three actual station hangar positions.
+## Lead each station reinforcement along a straight hangar departure, then a banking turn.
+## The final leg extends through the shot so the fighters do not stop in a static wall.
+func _incoming_position(index: int, time: float) -> Vector2:
+	var launch: float = 33.0 + index * 0.17
+	var bay: float = -190.0 + float(index % 3) * 190.0
+	var start: Vector2 = STATION_POSITION + Vector2(-340.0, bay) * STATION_SCALE
+	var exit: Vector2 = start + Vector2(-135, 0)
+	var destination := Vector2(1250.0 + (index % 4) * 30.0, 170.0 + (index % 9) * 90.0)
+	var follow: Vector2 = destination + Vector2(-320.0, 32.0 * (index % 3 - 1))
+	var path: Array[Vector3] = [
+		Vector3(launch, start.x, start.y), Vector3(launch + 0.75, exit.x, exit.y),
+		Vector3(launch + 3.6, destination.x, destination.y),
+		Vector3(launch + 5.7, follow.x, follow.y),
+		Vector3(launch + 8.0, follow.x - 270.0, follow.y)]
+	return sample_path(path, time)
+
+## Face the actual reinforcement trajectory with a slight momentum lag through each bank.
+func _incoming_heading(index: int, time: float) -> float:
+	var track: Callable = func(t: float) -> Vector2: return _incoming_position(index, t)
+	var velocity: Vector2 = _track_velocity(track, time - 0.10)
+	return velocity.angle() if velocity.length() > 1.0 else PI
+
+## Deploy increasing numbers of non-firing hostile craft from the station's scaled hangar mouths.
 func _draw_incoming(time: float) -> void:
 	for index: int in 24:
 		var launch: float = 33.0 + index * 0.17
 		if time < launch:
 			continue
-		var bay: float = -190.0 + float(index % 3) * 190.0
-		var start: Vector2 = STATION_POSITION + Vector2(-340.0, bay)
-		var destination := Vector2(1150.0 + (index % 4) * 34.0, 170.0 + (index % 9) * 90.0)
-		var progress: float = smoothstep(launch, launch + 3.2, time)
-		var point: Vector2 = start.lerp(destination, progress)
-		var direction: Vector2 = start.direction_to(destination)
-		_draw_exhaust(point, direction, time + index * 0.2, PURPLE, progress, 30.0)
-		_draw_ship(FAST_ENEMY if index % 4 == 1 else ENEMY, point, direction.angle(),
-			0.115, PURPLE, 1.0)
+		var track: Callable = func(t: float) -> Vector2: return _incoming_position(index, t)
+		var heading_track: Callable = func(t: float) -> float: return _incoming_heading(index, t)
+		var power: float = smoothstep(launch, launch + 0.8, time)
+		_draw_engine_trail(track, heading_track, time, PURPLE, power, 26.0)
+		_draw_ship(FAST_ENEMY if index % 4 == 1 else ENEMY, track.call(time),
+			art_rotation(heading_track.call(time)), SHIP_SCALE, PURPLE, 1.0)
