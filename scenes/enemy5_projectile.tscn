@@ -1,0 +1,63 @@
+[gd_scene format=3 uid="uid://dq40yjnjc1sps"]
+
+[ext_resource type="Script" uid="uid://bx1tmgpvrwchl" path="res://scripts/enemy5_projectile.gd" id="1_hs4g0"]
+[ext_resource type="Texture2D" uid="uid://dbigombojde34" path="res://assets/enemies/enemy5/enemy5_projectile.png" id="2_a5oga"]
+
+[ext_resource type="Script" path="res://scripts/visuals/primary2_trail.gd" id="3_railgun_trail"]
+
+[sub_resource type="Gradient" id="Gradient_railgun_glow"]
+offsets = PackedFloat32Array(0, 0.35, 1)
+colors = PackedColorArray(0.74902, 0.560784, 1, 0.85, 0.435294, 0, 1, 0.48, 0.435294, 0, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_railgun_glow"]
+gradient = SubResource("Gradient_railgun_glow")
+width = 48
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape2D_3bptq"]
+radius = 9.0
+height = 48.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_3bptq"]
+
+[node name="enemy_bullet" type="RigidBody2D" unique_id=1162794188]
+process_mode = 1
+collision_layer = 32
+collision_mask = 0
+collision_priority = 6.0
+gravity_scale = 0.0
+continuous_cd = 1
+script = ExtResource("1_hs4g0")
+
+[node name="Area2D" type="Area2D" parent="." unique_id=27535169]
+collision_layer = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Area2D" unique_id=1704356217]
+position = Vector2(0, 14)
+shape = SubResource("CapsuleShape2D_3bptq")
+
+[node name="RailgunTrail" type="Node2D" parent="."]
+position = Vector2(0, 18)
+texture_filter = 1
+script = ExtResource("3_railgun_trail")
+amount = 16
+lifetime = 0.14
+emission_rect_extents = Vector2(5, 4)
+pixel_tint = Color(0.592157, 0.278431, 1, 1)
+
+[node name="RailgunGlow" type="Sprite2D" parent="."]
+position = Vector2(0, 5)
+scale = Vector2(0.75, 0.85)
+texture = SubResource("GradientTexture2D_railgun_glow")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=581811610]
+scale = Vector2(0.098, 0.098)
+texture = ExtResource("2_a5oga")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=1112910767]
+shape = SubResource("CircleShape2D_3bptq")
+
+[connection signal="body_entered" from="Area2D" to="." method="_on_area_2d_body_entered"]

@@ -1,28 +1,33 @@
 extends CanvasLayer
 
-const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
+
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
+const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
-const INK := Color("#101318")
-const PANEL := Color("#1c2129")
-const FRAME := Color("#747b86")
-const BLUE := Color("#499bff")
-const TEXT := Color("#e9edf3")
-const MUTED := Color("#aeb8c5")
+const INK = UITheme.INK
+const PANEL = UITheme.PANEL
+const FRAME = UITheme.FRAME
+const BLUE = UITheme.BLUE
+const TEXT = UITheme.TEXT
+const MUTED = UITheme.MUTED
 const PANEL_SIZE := Vector2(880, 610)
-const SECONDS: float = 0.20
 const GEAR_SECONDS: float = 0.16
 const GEAR_TRIGGER := Vector2(108.0, 92.0)
 const GEAR_RETAIN := Vector2(145.0, 106.0)
-const TABS: Array[String] = ["Audio", "Display", "Graphics", "Gameplay", "Controls"]
+const TABS: Array[String] = ["audio", "display", "graphics", "gameplay", "controls"]
+const TAB_NAMES: Dictionary = {"audio": "Audio", "display": "Display",
+	"graphics": "Graphics", "gameplay": "Gameplay", "controls": "Controls"}
 
 var in_game: bool = false
 var blocked: bool = false
+var entry_revealing: bool = false
 var open: bool = false
 var closing: bool = false
 var confirming: bool = false
+var confirm_reset: bool = false
 var previous_pause: bool = false
-var active_tab: String = "Audio"
+var active_tab: String = "audio"
 var capture_action: String = ""
 var root: Control
 var launch_button: Button
@@ -41,31 +46,44 @@ var footer: HBoxContainer
 var notice: Label
 var transition: Tween
 var fraction: float = 0.0
-var border_width: int = 2
+var border_width: int = UITheme.BORDER
 var tab_buttons: Dictionary = {}
 var setting_controls: Dictionary = {}
+var content_frame: Control
+var content_clip: Control
+var content_line: ColorRect
+var content_blocker: Control
+var content_fraction: float = 1.0
+var content_tween: Tween
+var tab_changing: bool = false
+var animate_setting_values: bool = false
+var slider_amounts: Dictionary = {}
+var toggle_targets: Dictionary = {}
 
 
 ## Attach the shared settings surface in a home or gameplay screen.
 ## Its input and animation remain active while the arena's scene tree is paused.
 func _ready() -> void:
-	layer = 30
+	layer = 30 if in_game else 40
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	root = Control.new()
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme()
+	launch_button = _button("", show_menu)
+	launch_button.tooltip_text = "Settings (Esc)"
+	launch_button.draw.connect(_draw_gear)
+	root.add_child(launch_button)
+	launch_button.hide()
+	launch_button.disabled = true
+	launch_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if in_game:
-		launch_button = _button("", show_menu)
-		launch_button.tooltip_text = "Settings (Esc)"
-		launch_button.draw.connect(_draw_gear)
-		root.add_child(launch_button)
-		launch_button.hide()
-		launch_button.disabled = true
-		launch_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		Signalbus.shop_open_changed.connect(_on_shop_changed)
 		Signalbus.game_over.connect(_on_game_over)
+	else:
+		gear_fraction = 1.0
+		gear_requested = true
 	_build_menu()
 	root.resized.connect(_layout)
 	Settingscontrol.changed.connect(_settings_changed)
@@ -75,17 +93,7 @@ func _ready() -> void:
 
 ## Build square borders, text, sliders and buttons matching the shop's authored palette.
 func _theme() -> Theme:
-	var theme: Theme = Theme.new()
-	theme.default_font = FONT
-	theme.default_font_size = 22
-	theme.set_color("font_color", "Button", TEXT)
-	theme.set_color("font_disabled_color", "Button", MUTED)
-	for type: String in ["Button", "OptionButton"]:
-		theme.set_stylebox("normal", type, _style(PANEL, FRAME))
-		theme.set_stylebox("hover", type, _style(Color("#253747"), BLUE))
-		theme.set_stylebox("pressed", type, _style(Color("#20394c"), BLUE))
-		theme.set_stylebox("disabled", type, _style(INK, FRAME))
-		theme.set_stylebox("focus", type, _style(Color.TRANSPARENT, BLUE))
+	var theme: Theme = UITheme.build(22, border_width, 8, 18)
 	# A zero-margin style has no minimum height, making the native slider track invisible.
 	theme.set_stylebox("slider", "HSlider", _slider_track(PANEL, FRAME))
 	theme.set_stylebox("grabber_area", "HSlider", _slider_track(BLUE, BLUE))
@@ -99,15 +107,7 @@ func _theme() -> Theme:
 
 ## Make a solid rectangular border and uniform content margins without rounded corners.
 func _style(fill: Color, outline: Color, margin: int = 8) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = outline
-	style.set_border_width_all(border_width)
-	style.content_margin_left = margin
-	style.content_margin_right = margin
-	style.content_margin_top = margin
-	style.content_margin_bottom = margin
-	return style
+	return UITheme.surface(fill, outline, border_width, margin)
 
 
 ## Create a solid slider track with explicit 14-pixel minimum height and square borders.
@@ -178,15 +178,25 @@ func _build_menu() -> void:
 	tabs.add_theme_constant_override("separation", 6)
 	content.add_child(tabs)
 	for tab: String in TABS:
-		var button: Button = _button(tab, _select_tab.bind(tab))
+		var button: Button = _button(TAB_NAMES[tab], _select_tab.bind(tab))
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(button)
 		tab_buttons[tab] = button
+	content_frame = Control.new()
+	content_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(content_frame)
 	scroll = ScrollContainer.new()
+	var content_reveal: Dictionary = Hologram.attach(content_frame, scroll)
+	content_clip = content_reveal.clip
+	content_line = content_reveal.line
+	content_blocker = Control.new()
+	content_blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	content_blocker.hide()
+	content_frame.add_child(content_blocker)
+	content_frame.resized.connect(_layout_content)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(scroll)
 	rows = VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 12)
@@ -218,8 +228,7 @@ func _layout() -> void:
 		root.theme = _theme()
 		panel.add_theme_stylebox_override("panel", _style(INK, BLUE, 18))
 	_set_reveal(fraction)
-	if in_game:
-		_layout_gear()
+	_layout_gear()
 
 
 ## Draw the cached pixel gear centered on the native HUD button.
@@ -253,7 +262,7 @@ func _layout_gear() -> void:
 				style.border_color = FRAME
 			launch_button.add_theme_stylebox_override(state, style)
 	var available: bool = not blocked and not open and not closing and not Shopcontrol.shop_open
-	launch_button.visible = available and gear_fraction > 0.0
+	launch_button.visible = (available or entry_revealing) and gear_fraction > 0.0
 	var clickable: bool = available and gear_requested and is_equal_approx(gear_fraction, 1.0)
 	launch_button.disabled = not clickable
 	launch_button.mouse_filter = Control.MOUSE_FILTER_STOP if clickable else Control.MOUSE_FILTER_IGNORE
@@ -287,27 +296,24 @@ func _reset_gear() -> void:
 ## Animate a full-width line downward; content remains clipped and never stretched.
 func _set_reveal(progress: float) -> void:
 	fraction = clampf(progress, 0.0, 1.0)
-	var height: float = maxf(border_width, PANEL_SIZE.y * fraction)
-	reveal.size = Vector2(PANEL_SIZE.x, height)
-	line.size = Vector2(PANEL_SIZE.x, border_width)
-	line.position = Vector2(0, height - border_width)
-	line.visible = fraction < 1.0
+	Hologram.apply_clip(reveal, panel, line, PANEL_SIZE, fraction, border_width)
 
 
 ## Pause only active gameplay, and prevent settings opening on top of the shop or result.
 func show_menu() -> void:
-	if open or closing or blocked or (in_game and (Shopcontrol.shop_open or get_tree().paused)):
+	if open or closing or blocked or (not in_game and gear_fraction < 1.0) or (in_game and (Shopcontrol.shop_open or get_tree().paused)):
 		return
 	open = true
 	previous_pause = get_tree().paused
 	if in_game:
 		get_tree().paused = true
+	_layout_gear()
+	if in_game:
 		_reset_gear()
 	modal.show()
 	_populate()
 	_set_reveal(0.0)
-	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-	transition.tween_method(_set_reveal, 0.0, 1.0, SECONDS)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
 
 
 ## Retract the modal, restoring the prior pause state only after its input barrier closes.
@@ -318,11 +324,11 @@ func close_menu() -> void:
 		_cancel_home()
 		return
 	capture_action = ""
+	_settle_content()
 	closing = true
 	if transition != null and transition.is_valid():
 		transition.kill()
-	transition = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	transition.tween_method(_set_reveal, fraction, 0.0, SECONDS)
+	transition = Hologram.animate(self, _set_reveal, fraction, 0.0)
 	await transition.finished
 	open = false
 	closing = false
@@ -331,6 +337,8 @@ func close_menu() -> void:
 		if not blocked:
 			get_tree().paused = previous_pause
 		_reset_gear()
+	else:
+		_layout_gear()
 
 
 ## Consume Escape while the modal is open, or open it when the shop does not own Escape.
@@ -375,6 +383,7 @@ func _on_game_over(_won: bool) -> void:
 	capture_action = ""
 	if transition != null and transition.is_valid():
 		transition.kill()
+	_settle_content()
 	open = false
 	closing = false
 	modal.hide()
@@ -396,11 +405,60 @@ func _process(delta: float) -> void:
 
 ## Switch category without changing the pause state; clear unfinished rebind attempts.
 func _select_tab(tab: String) -> void:
-	if closing or confirming:
+	if closing or confirming or tab_changing or tab == active_tab:
+		for name: String in TABS:
+			tab_buttons[name].set_pressed_no_signal(name == active_tab)
 		return
-	active_tab = tab
+	tab_changing = true
+	content_blocker.show()
 	capture_action = ""
+	content_tween = Hologram.animate(self, _set_content_reveal, content_fraction, 0.0)
+	await content_tween.finished
+	active_tab = tab
 	_populate()
+	animate_setting_values = true
+	_set_content_reveal(0.0)
+	content_tween = Hologram.animate(self, _set_content_reveal, 0.0, 1.0)
+	await content_tween.finished
+	animate_setting_values = false
+	tab_changing = false
+	content_blocker.hide()
+
+## Fit the settings body while its header, outer panel and tab buttons remain stationary.
+func _layout_content() -> void:
+	scroll.size = content_frame.size
+	content_blocker.size = content_frame.size
+	_set_content_reveal(content_fraction)
+
+## Animate the body and count displayed slider values up without emitting change signals.
+func _set_content_reveal(value: float) -> void:
+	content_fraction = clampf(value, 0.0, 1.0)
+	Hologram.apply_clip(content_clip, scroll, content_line, content_frame.size,
+		content_fraction, border_width)
+	notice.modulate.a = content_fraction
+	footer.modulate.a = content_fraction
+	if not animate_setting_values:
+		return
+	for key: String in slider_amounts:
+		var slider: HSlider = setting_controls[key]
+		var actual: float = Settingscontrol.value(key)
+		slider.set_value_no_signal(roundf(actual * content_fraction))
+		slider_amounts[key].text = "%d%%" % slider.value
+	for key: String in toggle_targets:
+		var toggle: Button = setting_controls[key]
+		var active: bool = bool(toggle_targets[key]) and content_fraction >= 0.5
+		if active != toggle.button_pressed:
+			toggle.set_pressed_no_signal(active)
+			_style_toggle(toggle, active)
+
+## Stop a body animation and restore exact preference values before changing modal ownership.
+func _settle_content() -> void:
+	if content_tween != null and content_tween.is_valid():
+		content_tween.kill()
+	_set_content_reveal(1.0)
+	animate_setting_values = false
+	tab_changing = false
+	content_blocker.hide()
 
 
 ## Remove previous rows immediately from layout and defer safe deletion.
@@ -415,24 +473,36 @@ func _populate() -> void:
 	_clear(rows)
 	_clear(footer)
 	setting_controls.clear()
+	slider_amounts.clear()
+	toggle_targets.clear()
 	notice.text = ""
 	for tab: String in TABS:
 		tab_buttons[tab].set_pressed_no_signal(tab == active_tab)
 		tab_buttons[tab].disabled = confirming
 	if confirming:
-		var warning: Label = _label("End this run and return to the main menu?", 28)
+		var warning: Label = _label("Reset settings?" if confirm_reset else (
+			"Return to the main menu?"), 28)
 		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		rows.add_child(warning)
-		rows.add_child(_label("All progress in this run will be lost."))
-		footer.add_child(_button("Cancel", _cancel_home))
-		footer.add_child(_button("Return to main menu", _confirm_home))
+		var message: Label = _label("Your campaign saves will not be affected." if confirm_reset
+			else _home_warning())
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rows.add_child(message)
+		var cancel: Button = _button("Cancel", _cancel_home)
+		cancel.focus_mode = Control.FOCUS_ALL
+		footer.add_child(cancel)
+		cancel.grab_focus()
+		var confirm: Button = _button("Reset settings" if confirm_reset else "Return to main menu",
+			_confirm_reset if confirm_reset else _confirm_home)
+		confirm.add_theme_color_override("font_color", Color("#f09494"))
+		footer.add_child(confirm)
 		return
 	match active_tab:
-		"Audio":
-			_slider("master", "Master volume")
-			_slider("music", "Music volume")
-			_slider("sfx", "Sound effects volume")
-		"Display":
+		"audio":
+			_slider("master_volume", "Master volume")
+			_slider("music_volume", "Music volume")
+			_slider("sfx_volume", "Sound effects volume")
+		"display":
 			_toggle("fullscreen", "Fullscreen")
 			var sizes: Array[String] = []
 			for size: Vector2i in Settingscontrol.RESOLUTIONS:
@@ -441,15 +511,15 @@ func _populate() -> void:
 			_toggle("vsync", "VSync")
 			_options("fps_limit", "FPS limit", ["Unlimited", "30", "60", "120", "144", "165", "240"],
 				Settingscontrol.FPS_LIMITS)
-		"Graphics":
-			_slider("particles", "Combat particle density")
-			_slider("glow", "Ship glow intensity")
-			_slider("shake", "Screen shake intensity")
-		"Gameplay":
+		"graphics":
+			_slider("particle_density", "Combat particle density")
+			_slider("glow_intensity", "Ship glow intensity")
+			_slider("shake_intensity", "Screen shake intensity")
+		"gameplay":
 			_toggle("show_fps", "Show FPS")
 			_toggle("damage_numbers", "Damage numbers")
 			_toggle("crosshair", "Custom crosshair")
-		"Controls":
+		"controls":
 			for action: String in Settingscontrol.ACTIONS:
 				var row: HBoxContainer = _row(Settingscontrol.ACTIONS[action])
 				var button: Button = _button(Settingscontrol.binding_name(action),
@@ -458,7 +528,7 @@ func _populate() -> void:
 				row.add_child(button)
 				setting_controls[action] = button
 			notice.text = "Select a binding, then press a key or mouse button. Escape cancels."
-	var reset: Button = _button("Reset settings", Settingscontrol.reset_defaults)
+	var reset: Button = _button("Reset settings", _ask_reset)
 	footer.add_child(reset)
 	var spacer: Control = Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -476,6 +546,7 @@ func _row(title: String) -> HBoxContainer:
 	rows.add_child(row)
 	var label: Label = _label(title)
 	label.custom_minimum_size.x = 280
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(label)
 	return row
 
@@ -498,10 +569,13 @@ func _slider(key: String, title: String) -> void:
 	row.add_child(amount)
 	slider.value_changed.connect(_slider_changed.bind(key, amount))
 	setting_controls[key] = slider
+	slider_amounts[key] = amount
 
 
 ## Update the percentage and propagate a real slider adjustment to the engine.
 func _slider_changed(value: float, key: String, amount: Label) -> void:
+	if tab_changing:
+		return
 	amount.text = "%d%%" % value
 	Settingscontrol.set_value(key, value)
 
@@ -521,6 +595,7 @@ func _toggle(key: String, title: String) -> void:
 	toggle.toggled.connect(_toggle_changed.bind(key, toggle))
 	row.add_child(toggle)
 	setting_controls[key] = toggle
+	toggle_targets[key] = bool(Settingscontrol.value(key))
 
 
 ## Update the state label and move the square marker to the appropriate side.
@@ -532,6 +607,8 @@ func _style_toggle(toggle: Button, enabled: bool) -> void:
 
 ## Propagate a user toggle to its bound preference and refresh its visual state.
 func _toggle_changed(enabled: bool, key: String, toggle: Button) -> void:
+	if tab_changing:
+		return
 	_style_toggle(toggle, enabled)
 	Settingscontrol.set_value(key, enabled)
 
@@ -551,31 +628,49 @@ func _options(key: String, title: String, labels: Array, choices: Array) -> void
 
 ## Apply the selected option's backing value.
 func _option_changed(index: int, key: String, choices: Array) -> void:
+	if tab_changing:
+		return
 	Settingscontrol.set_value(key, choices[index])
 
 
 ## Arm capture for exactly one action and display its pending prompt.
 func _begin_capture(action: String) -> void:
+	if tab_changing:
+		return
 	capture_action = action
 	notice.text = "Press a key or mouse button for " + Settingscontrol.ACTIONS[action]
 
 
 ## Present a destructive-action confirmation within the same paused modal.
 func _ask_home() -> void:
+	if closing:
+		return
+	_settle_content()
+	confirm_reset = false
 	confirming = true
 	_populate()
+	_reveal_confirmation()
 
+
+## Materialize only the changed content, never reopen the surrounding settings panel.
+func _reveal_confirmation() -> void:
+	_settle_content()
+	_set_content_reveal(0.0)
+	content_tween = Hologram.animate(self, _set_content_reveal, 0.0, 1.0)
 
 ## Cancel leaving the run, keeping the settings modal and game pause intact.
 func _cancel_home() -> void:
 	confirming = false
+	confirm_reset = false
 	_populate()
+	_reveal_confirmation()
 
 
 ## Defer the scene change outside the input event; prevent repeated confirmation clicks.
 func _confirm_home() -> void:
-	if closing:
+	if closing or not confirming or confirm_reset:
 		return
+	_settle_content()
 	closing = true
 	_go_home.call_deferred()
 
@@ -584,9 +679,51 @@ func _confirm_home() -> void:
 func _go_home() -> void:
 	if transition != null and transition.is_valid():
 		transition.kill()
+	transition = Hologram.animate(self, _set_reveal, fraction, 0.0)
+	await transition.finished
+	modal.hide()
+	var hud: Node = get_parent()
+	if in_game and hud.has_method("shutdown"):
+		await hud.shutdown()
 	var error: Error = Settingscontrol.return_home(get_tree())
 	if error != OK:
+		if in_game and hud.has_method("recover_shutdown"):
+			hud.recover_shutdown()
+		modal.show()
 		closing = false
 		confirming = false
 		_populate()
 		notice.text = "Unable to return to main menu."
+		transition = Hologram.animate(self, _set_reveal, fraction, 1.0)
+		_reveal_confirmation()
+
+	
+## State-specific notice describing the persisted checkpoint rather than claiming all progress is lost.
+func _home_warning() -> String:
+	if Wavecontrol.sandbox_mode:
+		return "Your current sandbox session will be reset."
+	if Wavecontrol.wave_active:
+		return "Progress from this wave will be lost. Resume from your last autosave."
+	if Savecontrol.enabled():
+		return "Your saved campaign progress will be retained."
+	return "This unsaved run will end."
+
+## Open the reset confirmation without mutating preferences.
+func _ask_reset() -> void:
+	if closing:
+		return
+	_settle_content()
+	confirm_reset = true
+	confirming = true
+	_populate()
+	_reveal_confirmation()
+
+## Restore default preferences only after explicit confirmation; never touch campaign slots.
+func _confirm_reset() -> void:
+	if not confirming or not confirm_reset:
+		return
+	confirm_reset = false
+	confirming = false
+	Settingscontrol.reset_defaults()
+	_populate()
+	_reveal_confirmation()

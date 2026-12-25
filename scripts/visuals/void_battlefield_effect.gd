@@ -86,7 +86,7 @@ func _process(_delta: float) -> void:
 	candidates.sort_custom(_higher_priority)
 	lens_count = mini(candidates.size(), MAX_LENSES)
 	shake_pixels = (Vector2(sin(phase * TAU * 23.0), cos(phase * TAU * 19.0))
-		* strongest * Settingscontrol.factor("shake")).limit_length(MAX_SHAKE).round().limit_length(MAX_SHAKE)
+		* strongest * Settingscontrol.factor("shake_intensity")).limit_length(MAX_SHAKE).round().limit_length(MAX_SHAKE)
 	var world_offset: Vector2 = inverse.basis_xform(shake_pixels)
 	for effect: Node in effects:
 		effect.set_render_shake(world_offset)

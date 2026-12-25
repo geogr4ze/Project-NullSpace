@@ -1,10 +1,10 @@
 extends Node
 
 const Energy = preload("res://scenes/energy.tscn")
-const Bullet = preload("res://scenes/bullet.tscn")
-const AI = preload("res://scripts/ai/harvester.gd")
+const Bullet = preload("res://scenes/player_projectile.tscn")
+const AI = preload("res://scripts/ai/enemy7.gd")
 const Controls = preload("res://scripts/combat/player_controls.gd")
-const ShieldVisual = preload("res://scripts/visuals/enhanced_tank_shield.gd")
+const ShieldVisual = preload("res://scripts/visuals/enemy4_enhanced_shield.gd")
 var failures: int = 0
 
 ## Defer integration tests until the normal autoloads and scene tree are ready.
@@ -25,7 +25,7 @@ func _run() -> void:
 	var center: Vector2 = arena.get_node("PlayerStartPos").global_position
 	player.global_position = center
 	var collector: EnemyShip = arena.spawn_enemy(
-		Wavecontrol.HARVESTER, -1, -1, center + Vector2(180, 100)
+		Wavecontrol.ENEMY7, -1, -1, center + Vector2(180, 100)
 	)
 	collector.set_physics_process(false)
 	var ai: Node2D = collector.harvester
@@ -42,7 +42,7 @@ func _run() -> void:
 	inside.queue_free()
 	await get_tree().process_frame
 	var other: EnemyShip = arena.spawn_enemy(
-		Wavecontrol.HARVESTER, -1, -1, center + Vector2(200, 100)
+		Wavecontrol.ENEMY7, -1, -1, center + Vector2(200, 100)
 	)
 	other.set_physics_process(false)
 	await _verify_unclaimed_alignment(arena, collector, other, player)
@@ -63,7 +63,7 @@ func _run() -> void:
 	_check(not energy.dead and player.energy == initial_energy,
 		"Player cannot collect through the shield")
 	var shot: RigidBody2D = Bullet.instantiate()
-	shot.configure_mode(Modecontrol.DEFAULT)
+	shot.configure_mode(Modecontrol.PRIMARY1)
 	arena.add_child(shot)
 	shot.damage = 10
 	energy.bubble.intercept_projectile(shot)
@@ -142,8 +142,8 @@ func _run() -> void:
 	await _verify_laser_contact(collector, other, player, center)
 	_verify_harvester_coast(collector, player)
 	await _verify_defensive_movement(arena, collector, player)
-	var support: EnemyShip = arena.spawn_enemy(Wavecontrol.SUPPORT, -1, -1, center)
-	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1, center)
+	var support: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY3, -1, -1, center)
+	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY4, -1, -1, center)
 	support.set_physics_process(false)
 	tank.set_physics_process(false)
 	_check(ai._strongest_ally() == tank, "All-full fallback selects highest threat")
@@ -162,7 +162,7 @@ func _run() -> void:
 	_check(ai._strongest_ally() == support, "Already enhanced ally is excluded from targeting")
 	await _verify_tank_enhancement(tank)
 	_verify_support_enhancement(arena, support, center)
-	var rail: EnemyShip = arena.spawn_enemy(Wavecontrol.RAILGUN, -1, -1, center)
+	var rail: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY5, -1, -1, center)
 	rail.set_physics_process(false)
 	# The sandbox player spawn can initially be outside the railgun safe rectangle.
 	# Test the firing kick from the actual interior, where bounds do not clip it.
@@ -200,7 +200,7 @@ func _run() -> void:
 	for velocity: Vector2 in shots:
 		_check(is_equal_approx(velocity.length(), absf(rail.RGbullet_speed) * 1.5),
 			"Each enhanced shot retains its increased projectile speed")
-	var mine: EnemyShip = arena.spawn_enemy(Wavecontrol.MINESHIP, -1, -1, center)
+	var mine: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY6, -1, -1, center)
 	mine.set_physics_process(false)
 	mine.apply_harvester_enhancement()
 	_check(mine.enhancement_particles.emitting, "Mineship emits purple buff particles")
@@ -209,7 +209,7 @@ func _run() -> void:
 		mine._update_enhancement(0.5)
 	_check(not mine.enhancement_active and mine.enhanced_shots_remaining == 0,
 		"Mineship enhancement ends after five deployments")
-	for enemy_type: int in [Wavecontrol.BASIC, Wavecontrol.SPEED]:
+	for enemy_type: int in [Wavecontrol.ENEMY1, Wavecontrol.ENEMY2]:
 		var ally: EnemyShip = arena.spawn_enemy(enemy_type, -1, -1, center)
 		ally.set_physics_process(false)
 		ally.apply_harvester_enhancement()
@@ -236,7 +236,7 @@ func _run() -> void:
 func _verify_screen_entry(arena: Node2D, bounds: Rect2) -> void:
 	var edge: Vector2 = Vector2(bounds.end.x, bounds.get_center().y)
 	var entrance: Vector2 = edge + Vector2(140.0, 0.0)
-	var entrant: EnemyShip = arena.spawn_enemy(Wavecontrol.HARVESTER, -1, -1, entrance)
+	var entrant: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY7, -1, -1, entrance)
 	entrant.set_physics_process(false)
 	var ai: Node2D = entrant.harvester
 	entrant.rotation = PI
@@ -285,7 +285,7 @@ func _verify_multiple_collectors(arena: Node2D, player: Node2D, bounds: Rect2) -
 	var cells: Array[RigidBody2D] = []
 	for index: int in 3:
 		var location: Vector2 = bounds.get_center() + Vector2((index - 1) * 300.0, -180.0)
-		var ship: EnemyShip = arena.spawn_enemy(Wavecontrol.HARVESTER, -1, -1, location)
+		var ship: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY7, -1, -1, location)
 		ship.set_physics_process(false)
 		ship.rotation = 0.0
 		ships.append(ship)
@@ -674,7 +674,7 @@ func _verify_tank_enhancement(tank: EnemyShip) -> void:
 ## Spawn it away from other bodies and remove it after the real interception handler.
 func _strike_tank(tank: EnemyShip, damage: int, point: Vector2) -> void:
 	var shot: RigidBody2D = Bullet.instantiate()
-	shot.configure_mode(Modecontrol.MODE2)
+	shot.configure_mode(Modecontrol.PRIMARY3)
 	shot.position = tank.get_parent().to_local(tank.global_position + Vector2(1000, 1000))
 	tank.get_parent().add_child(shot)
 	shot.damage = damage
@@ -699,11 +699,11 @@ func _shield_at(tank: EnemyShip, point: Vector2) -> bool:
 ## Place isolated wounded allies near the support and outside its enhanced range.
 func _verify_support_enhancement(arena: Node2D, support: EnemyShip, center: Vector2) -> void:
 	support.global_position = center + Vector2(1000, 1000)
-	var inner: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+	var inner: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY4, -1, -1,
 		support.global_position + Vector2(100, 0))
-	var outer: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+	var outer: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY4, -1, -1,
 		support.global_position + Vector2(450, 0))
-	var outside: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+	var outside: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY4, -1, -1,
 		support.global_position + Vector2(500, 0))
 	for ally: EnemyShip in [inner, outer, outside]:
 		ally.set_physics_process(false)

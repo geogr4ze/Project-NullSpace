@@ -1,6 +1,6 @@
 extends Node2D
 
-const FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
+const FONT = preload("res://assets/fonts/space_grotesk.ttf")
 const DURATION: float = 0.65
 const MAX_ACTIVE: int = 48
 var amount: int = 0

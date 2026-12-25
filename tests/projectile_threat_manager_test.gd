@@ -1,6 +1,6 @@
 extends Node
 
-const Bullet = preload("res://scenes/bullet.tscn")
+const Bullet = preload("res://scenes/player_projectile.tscn")
 const Tactics = preload("res://scripts/ai/enemy_tactics.gd")
 const Manager = preload("res://scripts/ai/projectile_threat_manager.gd")
 var failures: int = 0
@@ -21,8 +21,8 @@ func _run() -> void:
 	manager.set_physics_process(false)
 	var center: Vector2 = player.global_position
 	var targets: Array[EnemyShip] = []
-	var types: Array[int] = [Wavecontrol.BASIC, Wavecontrol.SPEED, Wavecontrol.TANK,
-		Wavecontrol.SUPPORT, Wavecontrol.RAILGUN, Wavecontrol.MINESHIP, Wavecontrol.HARVESTER]
+	var types: Array[int] = [Wavecontrol.ENEMY1, Wavecontrol.ENEMY2, Wavecontrol.ENEMY4,
+		Wavecontrol.ENEMY3, Wavecontrol.ENEMY5, Wavecontrol.ENEMY6, Wavecontrol.ENEMY7]
 	for index: int in 42:
 		var enemy: EnemyShip = arena.spawn_enemy(types[index % types.size()], -1, -1,
 			center + Vector2(100 + (index % 7) * 115, -240 + floori(index / 7.0) * 90))
@@ -33,7 +33,7 @@ func _run() -> void:
 	var shots: Array[RigidBody2D] = []
 	for index: int in 36:
 		var mode: int = index % 3
-		var velocity: Vector2 = Vector2(800.0 if mode != Modecontrol.MODE2 else 8000.0, 0.0)
+		var velocity: Vector2 = Vector2(800.0 if mode != Modecontrol.PRIMARY3 else 8000.0, 0.0)
 		var shot: RigidBody2D = _shot(arena, mode,
 			center + Vector2(-150 + index * 25, ((index % 9) - 4) * 55.0),
 			velocity.rotated(float(index % 5 - 2) * 0.4))
@@ -50,12 +50,12 @@ func _run() -> void:
 	targets.clear()
 	shots.clear()
 	for index: int in 250:
-		var enemy: EnemyShip = arena.spawn_enemy(Wavecontrol.BASIC, -1, -1,
+		var enemy: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY1, -1, -1,
 			center + Vector2(100 + (index % 20) * 38, -240 + floori(index / 20.0) * 38))
 		enemy.set_physics_process(false)
 		targets.append(enemy)
 	for index: int in 45:
-		shots.append(_shot(arena, Modecontrol.DEFAULT,
+		shots.append(_shot(arena, Modecontrol.PRIMARY1,
 			center + Vector2(-150 + index * 20, 0), Vector2(1000, 0)))
 	_compare(manager, targets, shots, "250 enemies and 45 default shots")
 	var start: int = Time.get_ticks_usec()

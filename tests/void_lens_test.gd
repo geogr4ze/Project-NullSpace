@@ -1,8 +1,8 @@
 extends Node
 
-const Mine = preload("res://scripts/enemy_mine.gd")
+const Mine = preload("res://scripts/enemy6_mine.gd")
 const Effect = preload("res://scripts/visuals/void_battlefield_effect.gd")
-const MINE_SCENE: PackedScene = preload("res://scenes/enemy_mine.tscn")
+const MINE_SCENE: PackedScene = preload("res://scenes/enemy6_mine.tscn")
 
 var failures: int = 0
 
@@ -49,7 +49,7 @@ func _run() -> void:
 		and mine.blast_visual.z_index > effect.z_index
 		and player.aim_indicator.z_index > mine.blast_visual.z_index,
 		"Hazard outline tracks the shaken image and aim overlay stays above the lens")
-	_check(main.get_node("UI").layer > 0
+	_check(main.get_node("game_hud").layer > 0
 		and effect.overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"HUD canvas and mouse input are isolated from the world pass")
 

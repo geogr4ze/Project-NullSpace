@@ -2,22 +2,22 @@ class_name EnemyShip
 extends Area2D
 
 const PlayerShipScript = preload("res://scripts/player.gd")
-const PlayerProjectileScript = preload("res://scripts/bullet.gd")
+const PlayerProjectileScript = preload("res://scripts/player_projectile.gd")
 const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
-const RailgunMuzzleFlash = preload("res://scripts/visuals/railgun_muzzle_flash.gd")
-const Harvester = preload("res://scripts/ai/harvester.gd")
-const EnhancedTankShield = preload("res://scripts/visuals/enhanced_tank_shield.gd")
-const BuffParticles = preload("res://scripts/visuals/harvester_buff_particles.gd")
+const RailgunMuzzleFlash = preload("res://scripts/visuals/enemy5_muzzle_flash.gd")
+const Harvester = preload("res://scripts/ai/enemy7.gd")
+const EnhancedTankShield = preload("res://scripts/visuals/enemy4_enhanced_shield.gd")
+const BuffParticles = preload("res://scripts/visuals/enemy7_buff_particles.gd")
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 const Impact = preload("res://scripts/visuals/combat_impact.gd")
-const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
+const LaserFeedback = preload("res://scripts/visuals/primary3_contact.gd")
 const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
 var damage_readout: WeakRef
 const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
-const HarvesterVisual = preload("res://scripts/visuals/harvester_visual.gd")
+const HarvesterVisual = preload("res://scripts/visuals/enemy7_visual.gd")
 
 const ENHANCEMENT_SECONDS: float = 15.0
 const ENHANCEMENT_TRANSITION: float = 0.75
@@ -43,8 +43,8 @@ var normal_shield_progress: float = 0.0
 var enhanced_shield_progress: float = 0.0
 
 
-var bullet_scene: PackedScene = preload("res://scenes/enemy_bullet.tscn")
-var mine_scene: PackedScene = preload("res://scenes/enemy_mine.tscn")
+var bullet_scene: PackedScene = preload("res://scenes/enemy5_projectile.tscn")
+var mine_scene: PackedScene = preload("res://scenes/enemy6_mine.tscn")
 @onready var player: PlayerShipScript = $"../Player"
 @onready var hpbar: ProgressBar = $Node2D/ProgressBar
 @onready var skin: AnimatedSprite2D = $Skin
@@ -147,18 +147,18 @@ func configure_enemy(enemy_type: int, generation: int = -1, spawn_id: int = -1) 
 func _ready():
 	if type < 0:
 		type = Wavecontrol.selection
-	if type == Wavecontrol.SUPPORT:
+	if type == Wavecontrol.ENEMY3:
 		# Keep the authored radius, but determine demand from current ally positions.
 		# No cached physics overlap is needed while the visual expands or retracts.
 		_retract_support_field()
-	if type == Wavecontrol.TANK:
+	if type == Wavecontrol.ENEMY4:
 		tank_shield_deployed = true
 		$%ShieldCollision.set_deferred("disabled", false)
 		$%Shield.self_modulate = Color(1.0, 1.0, 1.0, 0.3)
 		$%Shield.visible = true
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		$RGShootTimer.wait_time = randf_range(15.0, 30.0)
-	if type == Wavecontrol.MINESHIP:
+	if type == Wavecontrol.ENEMY6:
 		$MineTimer.wait_time = randf_range(5.0, 20.0)
 		$MineTimer.start()
 	if !Wavecontrol.enemies.has(type):
@@ -174,7 +174,7 @@ func _ready():
 		$RailgunCollision.shape,
 		$MineShipCollision.shape
 	]
-	if type == Wavecontrol.HARVESTER:
+	if type == Wavecontrol.ENEMY7:
 		skin.hide()
 		ship_glow.hide()
 		harvester = Harvester.new()
@@ -185,19 +185,19 @@ func _ready():
 		ship_glow.match_sprite(skin)
 		$CollisionShape2D.shape = shapes[type]
 	# Large hulls need a wider but equally faint halo. No sprite scaling.
-	if type == Wavecontrol.TANK or type == Wavecontrol.RAILGUN or type == Wavecontrol.MINESHIP:
+	if type == Wavecontrol.ENEMY4 or type == Wavecontrol.ENEMY5 or type == Wavecontrol.ENEMY6:
 		ship_glow.scale = Vector2(1.65, 1.05)
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		# Include every authored hull and warning frame plus the glow.
 		railgun_margin = _railgun_visual_margin()
-	if type not in [Wavecontrol.MINESHIP, Wavecontrol.HARVESTER]:
+	if type not in [Wavecontrol.ENEMY6, Wavecontrol.ENEMY7]:
 		skin.play()
 	hpbar.self_modulate.a = 0
 	cover_lane = int(get_instance_id() % 5) - 2
 	strafe_direction = -1.0 if randf() < 0.5 else 1.0
 	decision_timer = randf_range(0.0, AI_DECISION_INTERVAL)
 	add_to_group("enemy_ai")
-	if type == Wavecontrol.TANK:
+	if type == Wavecontrol.ENEMY4:
 		add_to_group("enemy_tanks")
 
 # Convert original per-frame speed values into pixels/second (at 60 FPS).
@@ -215,7 +215,7 @@ func _apply_enemy_stats(enemy: int) -> void:
 	# Multiplying after the random variation makes each Speed enemy precisely
 	# 1.5x as fast as the same spawn would have been previously.
 	speed *= float(Wavecontrol.enemies[enemy].get("speed_multiplier", 1.0))
-	if enemy == Wavecontrol.HARVESTER:
+	if enemy == Wavecontrol.ENEMY7:
 		# Use the registered fixed speed for consistent Harvester balance.
 		speed = float(Wavecontrol.enemies[enemy]["enemy_speed"]) * 60.0
 
@@ -266,7 +266,7 @@ func _physics_process(delta: float) -> void:
 	# tank immediately returns to its own attack behavior.
 	var goal: Vector2 = _movement_goal()
 	var movement_speed: float = speed
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		movement_speed = RAILGUN_ENTRY_SPEED
 		if railgun_entered and global_position.distance_to(player.global_position) < RAILGUN_MIN_RANGE:
 			movement_speed = RAILGUN_RETREAT_SPEED
@@ -274,7 +274,7 @@ func _physics_process(delta: float) -> void:
 		movement_speed *= ENHANCED_SPEED
 	var direction_to_goal: Vector2 = goal - global_position
 	var preferred_velocity: Vector2 = Vector2.ZERO
-	if direction_to_goal.length() > (0.5 if type == Wavecontrol.RAILGUN and not railgun_entered else 12.0):
+	if direction_to_goal.length() > (0.5 if type == Wavecontrol.ENEMY5 and not railgun_entered else 12.0):
 		preferred_velocity = direction_to_goal.normalized() * movement_speed
 		preferred_velocity *= clampf(direction_to_goal.length() / 65.0, 0.0, 1.0)
 	# ProjectileThreatManager supplies an evasive direction only when an
@@ -284,7 +284,7 @@ func _physics_process(delta: float) -> void:
 		preferred_velocity + separation * movement_speed * AVOIDANCE_WEIGHT
 		+ incoming_dodge * movement_speed * PROJECTILE_DODGE_WEIGHT
 	).limit_length(movement_speed)
-	if type == Wavecontrol.RAILGUN and not railgun_entered:
+	if type == Wavecontrol.ENEMY5 and not railgun_entered:
 		# No dodge or separation can push the ship away from its entry point.
 		desired_velocity = preferred_velocity
 	# Use the player's inertial response while preserving each role's desired speed.
@@ -297,9 +297,9 @@ func _physics_process(delta: float) -> void:
 	# Speed ships face their movement; railguns face their predicted shot target.
 	# Other ships preserve player-facing attacks.
 	var desired_heading: float = (player.global_position - global_position).angle()
-	if type == Wavecontrol.SPEED and motion_velocity.length_squared() > 4.0:
+	if type == Wavecontrol.ENEMY2 and motion_velocity.length_squared() > 4.0:
 		desired_heading = motion_velocity.angle()
-	elif type == Wavecontrol.RAILGUN:
+	elif type == Wavecontrol.ENEMY5:
 		desired_heading = _railgun_aim_heading()
 	var distance_to_player: float = global_position.distance_to(player.global_position)
 	var distance_ratio: float = clampf(
@@ -308,7 +308,7 @@ func _physics_process(delta: float) -> void:
 	var response: float = lerpf(
 		TURN_RESPONSE_NEAR, TURN_RESPONSE_FAR, distance_ratio
 	)
-	if type == Wavecontrol.SPEED:
+	if type == Wavecontrol.ENEMY2:
 		response *= SPEED_TURN_MULTIPLIER
 	# Ramp turn responsiveness in after stun, then retain the usual exponential easing
 	# toward the moving target. This accelerates from rest and slows as aim converges.
@@ -316,7 +316,7 @@ func _physics_process(delta: float) -> void:
 	var recovery: float = smoothstep(0.0, 1.0, stun_recovery_elapsed / STUN_RECOVERY_SECONDS)
 	rotation = TacticsScript.smooth_heading(rotation, desired_heading, response * recovery, delta)
 	$Node2D.global_rotation = 0
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		warning_RG()
 		warning_sign.global_rotation = 0
 
@@ -326,7 +326,7 @@ func _physics_process(delta: float) -> void:
 func _apply_external_motion(delta: float) -> void:
 	var previous_position: Vector2 = global_position
 	var movement: Vector2 = motion_velocity
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		var steering_weight: float = 1.0 - smoothstep(
 			0.0, RAILGUN_RECOIL_STEERING_RECOVERY, railgun_recoil_lock_remaining
 		)
@@ -338,7 +338,7 @@ func _apply_external_motion(delta: float) -> void:
 	global_position = previous_position + (movement + gravity_velocity + repulsion_velocity) * delta
 	gravity_velocity = Vector2.ZERO
 	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
-	if type == Wavecontrol.RAILGUN and (railgun_entered or not is_stunned()):
+	if type == Wavecontrol.ENEMY5 and (railgun_entered or not is_stunned()):
 		_update_railgun_bounds()
 	elif is_instance_valid(harvester) and harvester.enhancing():
 		harvester.constrain_defensive_motion(previous_position)
@@ -351,11 +351,11 @@ func is_stunned() -> bool:
 ## Basic is small, Speed and Support are medium, Mine is large, Tank/Railgun are extra large.
 func pulse_stun_multiplier() -> float:
 	match type:
-		Wavecontrol.BASIC:
+		Wavecontrol.ENEMY1:
 			return 0.75
-		Wavecontrol.MINESHIP, Wavecontrol.HARVESTER:
+		Wavecontrol.ENEMY6, Wavecontrol.ENEMY7:
 			return 1.5
-		Wavecontrol.TANK, Wavecontrol.RAILGUN:
+		Wavecontrol.ENEMY4, Wavecontrol.ENEMY5:
 			return 2.0
 	return 1.0
 
@@ -378,7 +378,7 @@ func apply_stun(duration: float) -> void:
 	_cancel_mine_attack()
 	if is_instance_valid(harvester):
 		harvester.interrupt()
-	if type == Wavecontrol.SUPPORT:
+	if type == Wavecontrol.ENEMY3:
 		_retract_support_field()
 	_sync_tank_shield()
 	if not is_instance_valid(stun_sparks):
@@ -392,7 +392,7 @@ func apply_stun(duration: float) -> void:
 ## Tank shields remain suppressed for two additional seconds; other attacks resume normally.
 func _finish_stun() -> void:
 	stun_recovery_elapsed = 0.0
-	if type == Wavecontrol.TANK:
+	if type == Wavecontrol.ENEMY4:
 		shield_stun_recovery_remaining = SHIELD_STUN_RECOVERY_SECONDS
 	decision_timer = 0.0
 	$RGShootTimer.paused = false
@@ -405,7 +405,7 @@ func _finish_stun() -> void:
 ## Stored HP survives stun; broken or recovering shields cannot block attacks.
 func _tank_shield_available() -> bool:
 	return (
-		type == Wavecontrol.TANK and alive and tank_shield_hp > 0
+		type == Wavecontrol.ENEMY4 and alive and tank_shield_hp > 0
 		and not is_stunned() and shield_stun_recovery_remaining <= 0.0
 	)
 
@@ -425,7 +425,7 @@ func is_tank_shield_active() -> bool:
 ## Update the logical shield and its current animation. Active enhancement swaps are
 ## mediated by the transition controller; ordinary tanks keep their authored behavior.
 func _sync_tank_shield() -> void:
-	if type != Wavecontrol.TANK:
+	if type != Wavecontrol.ENEMY4:
 		return
 	if tank_shield_transition_managed:
 		_sync_transition_shield_geometry()
@@ -449,14 +449,14 @@ func _sync_tank_shield() -> void:
 
 ## Return the secondary-force multiplier; heavy ships resist displacement.
 func _secondary_force_multiplier() -> float:
-	if type in [Wavecontrol.TANK, Wavecontrol.RAILGUN, Wavecontrol.MINESHIP]:
+	if type in [Wavecontrol.ENEMY4, Wavecontrol.ENEMY5, Wavecontrol.ENEMY6]:
 		return 0.45
 	return 1.0
 
 ## Schedule one physics tick of attraction toward a field center without changing health.
 ## The near-center speed cap prevents large overshoots; ignores dead or entering railguns.
 func apply_gravity_pull(center: Vector2, pull_speed: float) -> void:
-	if not alive or (type == Wavecontrol.RAILGUN and not railgun_entered):
+	if not alive or (type == Wavecontrol.ENEMY5 and not railgun_entered):
 		return
 	var offset: Vector2 = center - global_position
 	gravity_velocity = offset.normalized() * minf(
@@ -466,7 +466,7 @@ func apply_gravity_pull(center: Vector2, pull_speed: float) -> void:
 ## Apply outward knockback decaying over subsequent physics ticks; does not inflict damage.
 ## Dead enemies and railguns still entering the arena ignore external displacement.
 func apply_repulsion(center: Vector2, push_speed: float) -> void:
-	if not alive or (type == Wavecontrol.RAILGUN and not railgun_entered):
+	if not alive or (type == Wavecontrol.ENEMY5 and not railgun_entered):
 		return
 	var offset: Vector2 = global_position - center
 	repulsion_velocity = offset.normalized() * push_speed * _secondary_force_multiplier()
@@ -479,7 +479,7 @@ func _tank_in_front(candidate: EnemyShip) -> bool:
 		return false
 	if !candidate.is_in_group("enemy_ai"):
 		return false
-	if !candidate.alive or candidate.type != Wavecontrol.TANK:
+	if !candidate.alive or candidate.type != Wavecontrol.ENEMY4:
 		return false
 	# An unshielded tank no longer provides reliable cover.
 	if not candidate.is_tank_shield_active():
@@ -515,17 +515,17 @@ func _update_ai_decision() -> void:
 		# Sample neighboring ships for collision-free spacing. This runs once
 		# per AI decision instead of scanning all enemies every physics tick.
 		var minimum_spacing: float = 75.0
-		if type == Wavecontrol.TANK or ally_type == Wavecontrol.TANK:
+		if type == Wavecontrol.ENEMY4 or ally_type == Wavecontrol.ENEMY4:
 			minimum_spacing = 115.0
 		if distance > 0.1 and distance < minimum_spacing:
 			avoidance += offset / distance * (1.0 - distance / minimum_spacing)
 
-		if type != Wavecontrol.TANK and ally_type == Wavecontrol.TANK:
+		if type != Wavecontrol.ENEMY4 and ally_type == Wavecontrol.ENEMY4:
 			if distance < closest_tank_distance and _tank_in_front(ally):
 				new_tank = ally
 				closest_tank_distance = distance
 
-		if type == Wavecontrol.SUPPORT:
+		if type == Wavecontrol.ENEMY3:
 			var max_ally_health: int = int(ally.hpbar.max_value)
 			var ally_health: int = ally.health
 			var missing_health: int = max_ally_health - ally_health
@@ -559,20 +559,20 @@ func _update_ai_decision() -> void:
 ## Return the role-specific world-space movement target, prioritizing railgun range or valid tank formation when applicable.
 func _movement_goal() -> Vector2:
 	# Railgunners do not follow tanks into close-quarters combat.
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		return TacticsScript.railgun_target(global_position, player.global_position,
 			_railgun_arena(), RAILGUN_MIN_RANGE, strafe_direction)
 	# Formation is prioritized only if the tank is currently *in front* of
 	# this enemy from the player's perspective. Enemies closer than the tank
 	# always pursue their normal role, even inside the commitment window.
-	if type != Wavecontrol.TANK and is_instance_valid(cover_tank) and _tank_in_front(cover_tank):
+	if type != Wavecontrol.ENEMY4 and is_instance_valid(cover_tank) and _tank_in_front(cover_tank):
 		return TacticsScript.formation_target(
 			player.global_position, cover_tank.global_position, cover_lane
 		)
 
 	# Group staging overrides the ordinary Speed intercept, but the tank
 	# cover rule above still wins when a protected tank is in front.
-	if type == Wavecontrol.SPEED and flank_state == 1 and flank_side != 0:
+	if type == Wavecontrol.ENEMY2 and flank_state == 1 and flank_side != 0:
 		return TacticsScript.speed_flank_target(
 			player.global_position,
 			get_viewport().get_visible_rect().size,
@@ -582,11 +582,11 @@ func _movement_goal() -> Vector2:
 		)
 
 	match type:
-		Wavecontrol.SPEED:
+		Wavecontrol.ENEMY2:
 			return TacticsScript.predicted_intercept(
 				global_position, player.global_position, player.velocity, speed
 			)
-		Wavecontrol.SUPPORT:
+		Wavecontrol.ENEMY3:
 			if is_instance_valid(healing_target):
 				var ally_position: Vector2 = healing_target.global_position
 				var away_from_player: Vector2 = (
@@ -596,7 +596,7 @@ func _movement_goal() -> Vector2:
 			return TacticsScript.ranged_target(
 				global_position, player.global_position, 290.0, 425.0, strafe_direction
 			)
-		Wavecontrol.TANK:
+		Wavecontrol.ENEMY4:
 			# Protection steers the pursuit path without cancelling player chase.
 			if is_instance_valid(protection_target):
 				return TacticsScript.tank_defense_target(
@@ -607,7 +607,7 @@ func _movement_goal() -> Vector2:
 					TANK_PURSUIT_WEIGHT
 				)
 			return player.global_position
-		Wavecontrol.MINESHIP:
+		Wavecontrol.ENEMY6:
 			return TacticsScript.ranged_target(
 				global_position, player.global_position, 275.0, 435.0, strafe_direction
 			)
@@ -638,7 +638,7 @@ func _show_health_bar() -> void:
 ## Return whether the support field has fully deployed and can actually heal an ally.
 func support_field_can_heal() -> bool:
 	return (
-		type == Wavecontrol.SUPPORT and alive and not is_queued_for_deletion()
+		type == Wavecontrol.ENEMY3 and alive and not is_queued_for_deletion()
 		and not is_stunned() and support_field_active and support_field_progress >= 1.0
 	)
 
@@ -672,7 +672,7 @@ func _support_resize_after(start: float, seconds: float) -> float:
 ## The target range can trigger deployment, but only the actually visible range can heal.
 ## Stun cancels deployment and all pending healing immediately.
 func _update_support_field(delta: float) -> void:
-	if type != Wavecontrol.SUPPORT:
+	if type != Wavecontrol.ENEMY3:
 		return
 	var previous_resize: float = support_resize_progress
 	support_resize_progress = _support_resize_after(previous_resize, delta)
@@ -825,7 +825,7 @@ const MINE_SLOW_FACTOR: float = 0.59049
 ## Route player contact or incoming player-projectile collision to the appropriate handler; railgunners skip contact damage.
 func _on_body_entered(body: Node2D) -> void:
 	if body == player:
-		if type != Wavecontrol.RAILGUN:
+		if type != Wavecontrol.ENEMY5:
 			detect_player()
 	elif body is PlayerProjectileScript:
 		intercept_projectile(body as PlayerProjectileScript)
@@ -846,7 +846,7 @@ func intercept_projectile(
 			_segment_crosses_enhanced_shield(projectile.previous_position, point)):
 		_absorb_shield_hit(projectile, impact)
 	elif projectile.register_hit(self):
-		var laser_hit: bool = projectile.weapon_mode == Modecontrol.MODE2
+		var laser_hit: bool = projectile.weapon_mode == Modecontrol.PRIMARY3
 		if laser_hit:
 			_record_laser_hit(projectile, impact, false)
 		else:
@@ -885,7 +885,7 @@ func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
 		return
 	if is_tank_shield_active() and (not has_enhanced_shield_geometry() or shield_contact):
 		return
-	_take_damage(amount)
+	_take_damage(amount, false, true)
 
 ## Consume a unique shield hit; only lasers can damage the ordinary shield HP.
 ## The enhanced arc is indestructible while enhanced; stun and expiry still suppress it.
@@ -894,20 +894,20 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	if not is_tank_shield_active() or not bullet.register_hit(self):
 		return
 	var previous_shield: int = tank_shield_hp
-	if bullet.weapon_mode == Modecontrol.MODE2:
+	if bullet.weapon_mode == Modecontrol.PRIMARY3:
 		if not (enhancement_active and has_enhanced_shield_geometry()):
 			tank_shield_hp = maxi(0, tank_shield_hp - bullet.damage)
-	elif bullet.weapon_mode == Modecontrol.DEFAULT:
+	elif bullet.weapon_mode == Modecontrol.PRIMARY1:
 		# The registered hit may already have queued the regular shot for deletion.
 		bullet.queue_free()
 	var point: Vector2 = bullet.global_position if impact == Vector2.INF else impact
 	var outward: Vector2 = global_position.direction_to(point)
 	if outward.is_zero_approx():
 		outward = -bullet.linear_velocity.normalized()
-	Savecontrol.add_stat("Damage dealt", previous_shield - tank_shield_hp)
+	Savecontrol.add_stat("damage_dealt", previous_shield - tank_shield_hp)
 	damage_readout = DamageNumber.record(self, damage_readout, previous_shield - tank_shield_hp, true)
 	var breaking: bool = previous_shield > 0 and tank_shield_hp == 0
-	if bullet.weapon_mode == Modecontrol.MODE2:
+	if bullet.weapon_mode == Modecontrol.PRIMARY3:
 		_record_laser_hit(bullet, impact, true)
 		if not breaking:
 			return
@@ -927,12 +927,12 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 
 ## Reduce live enemy health immediately, refresh the visual bar and handle death.
 ## Laser contacts use continuous local feedback instead of restarting the ordinary hit flash.
-func _take_damage(amount: int, laser_hit: bool = false) -> void:
+func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false) -> void:
 	if !alive:
 		return
 	var previous_health: int = health
 	health = maxi(0, health - maxi(0, amount))
-	Savecontrol.add_stat("Damage dealt", previous_health - health)
+	Savecontrol.add_stat("damage_dealt", previous_health - health)
 	damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 	_show_health_bar()
 	if hit_flash != null and hit_flash.is_valid():
@@ -943,10 +943,16 @@ func _take_damage(amount: int, laser_hit: bool = false) -> void:
 		_spawn_destruction(laser_hit)
 		if is_instance_valid(harvester):
 			harvester.interrupt()
-		if type == Wavecontrol.SUPPORT:
+		if type == Wavecontrol.ENEMY3:
 			_retract_support_field()
-		Savecontrol.add_stat("Enemies defeated", 1)
-		Signalbus.score.emit(score_amount)
+		Savecontrol.add_stat("enemies_defeated", 1)
+		var points: int = score_amount
+		if campaign_generation == Wavecontrol.spawn_generation and campaign_spawn_id >= 0:
+			points = Savecontrol.score_kill(score_amount, dash_hit, stun_remaining > 0.0,
+				_inside_gravity_well(), enhancement_active)
+			if points > score_amount:
+				_show_score_bonus(points - score_amount)
+		Signalbus.score.emit(points)
 		Signalbus.money.emit(reward_amount)
 		Signalbus.kc_point.emit(campaign_generation, campaign_spawn_id)
 		queue_free()
@@ -1191,24 +1197,24 @@ func _segment_crosses_enhanced_shield(start: Vector2, finish: Vector2) -> bool:
 ## Restore full hull HP at the increased maximum; timed roles expire after fifteen seconds,
 ## while railgun and mineship enhancements end only after their respective special bursts.
 func apply_harvester_enhancement() -> bool:
-	if not alive or is_queued_for_deletion() or enhancement_active or type == Wavecontrol.HARVESTER:
+	if not alive or is_queued_for_deletion() or enhancement_active or type == Wavecontrol.ENEMY7:
 		return false
 	enhancement_active = true
 	enhancement_remaining = ENHANCEMENT_SECONDS
 	enhancement_base_health = int(hpbar.max_value)
 	_set_enhanced_max_health(roundi(enhancement_base_health * ENHANCED_HEALTH), true)
 	match type:
-		Wavecontrol.TANK:
+		Wavecontrol.ENEMY4:
 			max_tank_shield_hp = roundi(max_tank_shield_hp * ENHANCED_SHIELD_HEALTH)
 			tank_shield_hp = max_tank_shield_hp
 			_begin_tank_shield_transition()
-		Wavecontrol.SUPPORT:
+		Wavecontrol.ENEMY3:
 			support_heal_progress.clear()
-		Wavecontrol.RAILGUN:
+		Wavecontrol.ENEMY5:
 			enhanced_shots_remaining = 3
 			enhanced_attack_delay = 0.6
 			$RGShootTimer.paused = true
-		Wavecontrol.MINESHIP:
+		Wavecontrol.ENEMY6:
 			_cancel_mine_attack()
 			enhanced_shots_remaining = 5
 			enhanced_attack_delay = 0.7
@@ -1233,21 +1239,21 @@ func _set_enhanced_max_health(maximum: int, restore_full: bool = false) -> void:
 ## Advance buff lifetime or special attack sequence; stunned burst ships wait without
 ## losing their remaining shots. Railgun bursts begin only when fully in the arena.
 func _update_enhancement(delta: float) -> void:
-	if type not in [Wavecontrol.RAILGUN, Wavecontrol.MINESHIP]:
+	if type not in [Wavecontrol.ENEMY5, Wavecontrol.ENEMY6]:
 		enhancement_remaining -= delta
 		if enhancement_remaining <= 0.0:
 			_end_enhancement()
 		return
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		$RGShootTimer.paused = true
 	else:
 		$MineTimer.paused = true
-	if is_stunned() or (type == Wavecontrol.RAILGUN and not railgun_entered):
+	if is_stunned() or (type == Wavecontrol.ENEMY5 and not railgun_entered):
 		return
 	enhanced_attack_delay -= delta
 	if enhanced_attack_delay > 0.0:
 		return
-	if type == Wavecontrol.RAILGUN:
+	if type == Wavecontrol.ENEMY5:
 		_on_shoot_timer_timeout()
 		enhanced_attack_delay = 0.65
 	else:
@@ -1266,16 +1272,16 @@ func _update_enhancement(delta: float) -> void:
 func _end_enhancement() -> void:
 	enhancement_active = false
 	_set_enhanced_max_health(enhancement_base_health)
-	if type == Wavecontrol.TANK:
+	if type == Wavecontrol.ENEMY4:
 		max_tank_shield_hp = 25
 		tank_shield_hp = mini(tank_shield_hp, max_tank_shield_hp)
 		_sync_tank_shield()
-	elif type == Wavecontrol.SUPPORT:
+	elif type == Wavecontrol.ENEMY3:
 		support_heal_progress.clear()
-	elif type == Wavecontrol.RAILGUN:
+	elif type == Wavecontrol.ENEMY5:
 		$RGShootTimer.start()
 		$RGShootTimer.paused = is_stunned()
-	elif type == Wavecontrol.MINESHIP:
+	elif type == Wavecontrol.ENEMY6:
 		$MineTimer.start()
 		$MineTimer.paused = is_stunned()
 	if is_instance_valid(enhancement_particles):
@@ -1375,5 +1381,34 @@ func death_identity() -> Dictionary:
 		texture = harvester.visual.capture_hull()
 	else:
 		texture = skin.sprite_frames.get_frame_texture(skin.animation, skin.frame)
-	return {"name": Wavecontrol.DISPLAY_NAMES[type], "texture": texture,
+	return {"enemy_id": Wavecontrol.enemies[type].id, "texture": texture,
 		"enhanced": enhancement_active}
+
+	
+## Return whether a deployed, active gravity well contains this enemy's current center.
+func _inside_gravity_well() -> bool:
+	for well: Node in get_tree().get_nodes_in_group("gravity_wells"):
+		if well.has_method("contains_active_point") and well.contains_active_point(global_position):
+			return true
+	return false
+
+## Display a short pixel-aligned earned score bonus independently of the dying enemy node.
+func _show_score_bonus(points: int) -> void:
+	var parent: Node = get_parent()
+	if parent == null:
+		return
+	var label: Label = Label.new()
+	label.text = "+%d SCORE" % points
+	label.add_theme_font_override("font", preload("res://assets/fonts/space_grotesk.ttf"))
+	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_color_override("font_color", Color("#e2bc67"))
+	label.add_theme_color_override("font_outline_color", Color("#101318"))
+	label.add_theme_constant_override("outline_size", 4)
+	label.z_index = 20
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+	label.global_position = global_position + Vector2(-40, -40)
+	var tween: Tween = label.create_tween().set_parallel()
+	tween.tween_property(label, "position:y", label.position.y - 42.0, 0.7)
+	tween.tween_property(label, "modulate:a", 0.0, 0.7)
+	tween.chain().tween_callback(label.queue_free)

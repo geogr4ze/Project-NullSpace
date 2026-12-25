@@ -6,9 +6,6 @@
 [node name="CombatSandbox" unique_id=1276815137 instance=ExtResource("1_arena")]
 script = ExtResource("2_sandbox")
 
-[node name="TextureRect" parent="." index="2" unique_id=1196957029]
-z_index = -8
-
 [node name="EnemySpawnLocation" parent="EnemySpawn" parent_id_path=PackedInt32Array(1069572321) index="0" unique_id=2120266173]
 position = Vector2(1775, 0)
 rotation = 1.5707964

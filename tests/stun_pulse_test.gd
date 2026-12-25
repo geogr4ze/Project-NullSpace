@@ -3,7 +3,7 @@ extends Node
 const Player = preload("res://scripts/player.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
 const Controls = preload("res://scripts/combat/player_controls.gd")
-const Projectile = preload("res://scripts/bullet.gd")
+const Projectile = preload("res://scripts/player_projectile.gd")
 var failures: int = 0
 
 ## Defer integration tests until the game autoloads and physics world are available.
@@ -13,7 +13,7 @@ func _ready() -> void:
 ## Exercise the actual pulse, enemy combat paths, recoveries and demand-driven support field.
 func _run() -> void:
 	Shopcontrol.reset_run()
-	Shopcontrol.bought_mode1 = true
+	Shopcontrol.bought_primary2 = true
 	Modecontrol.reset_run()
 	Wavecontrol.reset_run()
 	var main: Node2D = (load("res://scenes/main.tscn") as PackedScene).instantiate()
@@ -33,18 +33,18 @@ func _run() -> void:
 ## Check a real wave pulse across enemy types, including preserved heavy knockback resistance.
 ## Tests suppressed tank damage handling, attack cancellation, timing and nonlinear recovery.
 func _test_pulse(main: Node2D, player: Player) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	var origin: Vector2 = Vector2(800, 450)
 	player.global_position = origin
-	var basic: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin + Vector2(220, 0))
-	var speedy: EnemyShip = _spawn(main, Wavecontrol.SPEED, origin - Vector2(220, 0))
-	var tank: EnemyShip = _spawn(main, Wavecontrol.TANK, origin + Vector2(0, -220))
-	var rail: EnemyShip = _spawn(main, Wavecontrol.RAILGUN, origin + Vector2(0, 220))
-	var mine: EnemyShip = _spawn(main, Wavecontrol.MINESHIP, origin + Vector2(160, 150))
-	var support: EnemyShip = _spawn(main, Wavecontrol.SUPPORT, origin + Vector2(-160, -150))
-	var outside: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin + Vector2(326, 0))
-	var edge: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin + Vector2(325, 0))
-	var center: EnemyShip = _spawn(main, Wavecontrol.BASIC, origin)
+	var basic: EnemyShip = _spawn(main, Wavecontrol.ENEMY1, origin + Vector2(220, 0))
+	var speedy: EnemyShip = _spawn(main, Wavecontrol.ENEMY2, origin - Vector2(220, 0))
+	var tank: EnemyShip = _spawn(main, Wavecontrol.ENEMY4, origin + Vector2(0, -220))
+	var rail: EnemyShip = _spawn(main, Wavecontrol.ENEMY5, origin + Vector2(0, 220))
+	var mine: EnemyShip = _spawn(main, Wavecontrol.ENEMY6, origin + Vector2(160, 150))
+	var support: EnemyShip = _spawn(main, Wavecontrol.ENEMY3, origin + Vector2(-160, -150))
+	var outside: EnemyShip = _spawn(main, Wavecontrol.ENEMY1, origin + Vector2(326, 0))
+	var edge: EnemyShip = _spawn(main, Wavecontrol.ENEMY1, origin + Vector2(325, 0))
+	var center: EnemyShip = _spawn(main, Wavecontrol.ENEMY1, origin)
 	var targets: Array[EnemyShip] = [basic, speedy, tank, rail, mine, support]
 	rail.railgun_entered = true
 	rail.get_node("RGShootTimer").start(2.0)
@@ -105,8 +105,8 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 		"Stun cancels pending mine deployment and restores its normal speed")
 	# In this same tick, an old shield collider can still appear in a swept query even
 	# though its logical defense is down. Neither rays nor blades may hit that phantom.
-	var bullet: Projectile = (load("res://scenes/bullet.tscn") as PackedScene).instantiate()
-	bullet.configure_mode(Modecontrol.DEFAULT)
+	var bullet: Projectile = (load("res://scenes/player_projectile.tscn") as PackedScene).instantiate()
+	bullet.configure_mode(Modecontrol.PRIMARY1)
 	bullet.position = tank.global_position + Vector2(90, 20)
 	main.add_child(bullet)
 	bullet.set_physics_process(false)
@@ -124,10 +124,10 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 	_check(tank.get_node("TankShield/ShieldCollision").disabled,
 		"Tank shield's physics collision also retracts")
 	tank._on_tank_shield_body_entered(bullet)
-	_check(tank.health == startup_hp[Wavecontrol.TANK] and bullet.hit_targets.is_empty(),
+	_check(tank.health == startup_hp[Wavecontrol.ENEMY4] and bullet.hit_targets.is_empty(),
 		"A suppressed shield callback cannot create a phantom hull hit")
 	tank.intercept_projectile(bullet)
-	_check(tank.health == startup_hp[Wavecontrol.TANK] - bullet.damage
+	_check(tank.health == startup_hp[Wavecontrol.ENEMY4] - bullet.damage
 		and tank.tank_shield_hp == 13, "Ordinary shots damage the exposed hull")
 	var hp_before_blade: int = tank.health
 	tank.receive_dash_blade_hit(6)
@@ -231,10 +231,10 @@ func _test_pulse(main: Node2D, player: Player) -> void:
 ## Verify healing using real sensor overlaps and deterministic per-provider physics steps.
 func _test_support(main: Node2D, player: Player) -> void:
 	player.global_position = Vector2(150, 150)
-	var support: EnemyShip = _spawn(main, Wavecontrol.SUPPORT, Vector2(1000, 450))
-	var ally: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1200, 450))
-	var second_ally: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1100, 500))
-	var distant: EnemyShip = _spawn(main, Wavecontrol.TANK, Vector2(1600, 450))
+	var support: EnemyShip = _spawn(main, Wavecontrol.ENEMY3, Vector2(1000, 450))
+	var ally: EnemyShip = _spawn(main, Wavecontrol.ENEMY4, Vector2(1200, 450))
+	var second_ally: EnemyShip = _spawn(main, Wavecontrol.ENEMY4, Vector2(1100, 500))
+	var distant: EnemyShip = _spawn(main, Wavecontrol.ENEMY4, Vector2(1600, 450))
 	distant.health = 10
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -270,7 +270,7 @@ func _test_support(main: Node2D, player: Player) -> void:
 
 	var extra_supports: Array[EnemyShip] = []
 	for index: int in 3:
-		extra_supports.append(_spawn(main, Wavecontrol.SUPPORT, Vector2(1050 + index * 20, 450)))
+		extra_supports.append(_spawn(main, Wavecontrol.ENEMY3, Vector2(1050 + index * 20, 450)))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var providers: Array[EnemyShip] = [support]
@@ -379,17 +379,17 @@ func _test_support(main: Node2D, player: Player) -> void:
 func _test_gliding(main: Node2D, player: Player) -> void:
 	player.global_position = Vector2(1000, 450)
 	var delta: float = 1.0 / 60.0
-	for enemy_type: int in [Wavecontrol.BASIC, Wavecontrol.SPEED, Wavecontrol.TANK,
-			Wavecontrol.SUPPORT, Wavecontrol.RAILGUN, Wavecontrol.MINESHIP]:
+	for enemy_type: int in [Wavecontrol.ENEMY1, Wavecontrol.ENEMY2, Wavecontrol.ENEMY4,
+			Wavecontrol.ENEMY3, Wavecontrol.ENEMY5, Wavecontrol.ENEMY6]:
 		var enemy: EnemyShip = _spawn(main, enemy_type, Vector2(700, 450))
-		if enemy_type == Wavecontrol.RAILGUN:
+		if enemy_type == Wavecontrol.ENEMY5:
 			enemy.railgun_entered = true
 		enemy.decision_timer = 100.0
 		enemy.motion_velocity = Vector2.ZERO
 		enemy._physics_process(delta)
 		var first: Vector2 = enemy.motion_velocity
 		var limit: float = enemy.speed
-		if enemy_type == Wavecontrol.RAILGUN:
+		if enemy_type == Wavecontrol.ENEMY5:
 			limit = enemy.RAILGUN_RETREAT_SPEED
 		_check(first.length() > 0.0 and first.length() <= limit * 1.5 * delta + 0.001,
 			"Enemy type %d accelerates from rest at the shared glide rate" % enemy_type)
@@ -414,7 +414,7 @@ func _test_gliding(main: Node2D, player: Player) -> void:
 		_check(enemy.motion_velocity.is_equal_approx(Vector2(72.25, 0)),
 			"Renewed stun continues deceleration instead of resetting velocity")
 		enemy.free()
-	var coasting: EnemyShip = _spawn(main, Wavecontrol.BASIC, player.global_position)
+	var coasting: EnemyShip = _spawn(main, Wavecontrol.ENEMY1, player.global_position)
 	coasting.decision_timer = 100.0
 	coasting.motion_velocity = Vector2(20, 0)
 	coasting._physics_process(0.1)
@@ -438,7 +438,7 @@ func _test_gliding(main: Node2D, player: Player) -> void:
 ## Check that stunned overlapping enemies do not inflict contact damage and recover normally.
 func _test_contact(main: Node2D, player: Player) -> void:
 	player.global_position = Vector2(600, 450)
-	var enemy: EnemyShip = _spawn(main, Wavecontrol.BASIC, player.global_position)
+	var enemy: EnemyShip = _spawn(main, Wavecontrol.ENEMY1, player.global_position)
 	enemy.rotation = 0.0
 	enemy.apply_stun(Ability.PULSE_STUN_MAX_SECONDS)
 	var hits: Array[int] = [0]

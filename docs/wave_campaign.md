@@ -105,3 +105,11 @@ rejects invalid or duplicate kills and verifies a single victory after wave 50:
 ```bash
 godot --headless --path . res://tests/test_runner.tscn -- res://tests/wave_campaign_test.gd
 ```
+
+## Registered enemy IDs
+
+Wave JSON uses permanent IDs `enemy1` through `enemy7` in the same order as the
+original numeric enemy enum: Sentinel, Razor Wing, Conduit, Bastion, S.P.E.A.R.,
+O.R.B. and R.U.I.N. Display names can change without altering rosters. All enemies
+share one scene and script for the common behavior; specialized assets and
+scripts use their numbered prefix.

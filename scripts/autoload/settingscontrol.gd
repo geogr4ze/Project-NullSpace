@@ -4,10 +4,18 @@ signal changed(key: String)
 
 const SETTINGS_PATH: String = "user://nullspace_settings.cfg"
 const HOME: String = "res://scenes/start_page.tscn"
+const LEGACY_SETTINGS: Dictionary = {
+	"master_volume": "master",
+	"music_volume": "music",
+	"sfx_volume": "sfx",
+	"particle_density": "particles",
+	"glow_intensity": "glow",
+	"shake_intensity": "shake",
+}
 const DEFAULTS: Dictionary = {
-	"master": 100, "music": 100, "sfx": 100,
+	"master_volume": 100, "music_volume": 100, "sfx_volume": 100,
 	"fullscreen": false, "resolution": Vector2i(1700, 900), "vsync": true, "fps_limit": 0,
-	"particles": 100, "glow": 100, "shake": 100,
+	"particle_density": 100, "glow_intensity": 100, "shake_intensity": 100,
 	"show_fps": false, "damage_numbers": false, "crosshair": true
 }
 const RESOLUTIONS: Array[Vector2i] = [
@@ -15,12 +23,18 @@ const RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1920, 1080), Vector2i(2560, 1440)
 ]
 const FPS_LIMITS: Array[int] = [0, 30, 60, 120, 144, 165, 240]
+const LEGACY_ACTIONS: Dictionary = {
+	"fire": "Fire",
+	"select_primary1": "default_shooting",
+	"select_primary2": "mode1_shooting",
+	"select_primary3": "mode2_shooting",
+}
 const ACTIONS: Dictionary = {
 	"move_forward": "Move up", "move_backward": "Move down",
 	"strafe_left": "Move left", "strafe_right": "Move right",
-	"Fire": "Fire / charge", "secondary_ability": "Alternate / pulse",
-	"default_shooting": "Default gun", "mode1_shooting": "Shockwave",
-	"mode2_shooting": "Heavy Armament", "next_weapon": "Next weapon",
+	"fire": "Fire / charge", "secondary_ability": "Alternate / pulse",
+	"select_primary1": Modecontrol.DISPLAY_NAMES[0], "select_primary2": Modecontrol.DISPLAY_NAMES[1],
+	"select_primary3": Modecontrol.DISPLAY_NAMES[2], "next_weapon": "Next weapon",
 	"previous_weapon": "Previous weapon", "shop": "Shop",
 	"next_wave": "Next wave", "auto_next_wave": "Autoplay"
 }
@@ -29,6 +43,12 @@ var values: Dictionary = DEFAULTS.duplicate()
 var default_bindings: Dictionary = {}
 var config_path: String = SETTINGS_PATH
 var persist: bool = true
+# Transient presentation flag; not a preference and never written to disk.
+var home_reentry: bool = false
+# One-shot gameplay entry flag; never persisted.
+var gameplay_entry: bool = false
+# Runtime-only quote deck shared by successive loading screens.
+var loading_quotes = preload("res://scripts/visuals/loading_quotes.gd").new()
 
 ## Capture authored input bindings, initialize audio buses, then load only preferences.
 ## Headless runs do not read or write the player's real configuration.
@@ -56,7 +76,7 @@ func factor(key: String) -> float:
 
 ## Scale an authored cosmetic particle count without changing collision or damage.
 func particle_count(base: int) -> int:
-	return maxi(0, roundi(float(base) * factor("particles")))
+	return maxi(0, roundi(float(base) * factor("particle_density")))
 
 
 ## Validate a scalar preference, returning its default for malformed or unsupported values.
@@ -98,8 +118,8 @@ func _ensure_bus(bus_name: String) -> void:
 
 ## Convert linear sliders to decibels; zero explicitly mutes the corresponding bus.
 func _apply_audio() -> void:
-	for key: String in ["master", "music", "sfx"]:
-		var bus_name: String = {"master": "Master", "music": "Music", "sfx": "SFX"}[key]
+	for key: String in ["master_volume", "music_volume", "sfx_volume"]:
+		var bus_name: String = {"master_volume": "Master", "music_volume": "Music", "sfx_volume": "SFX"}[key]
 		var index: int = AudioServer.get_bus_index(bus_name)
 		var volume: float = factor(key)
 		AudioServer.set_bus_mute(index, is_zero_approx(volume))
@@ -108,7 +128,7 @@ func _apply_audio() -> void:
 
 ## Apply only the affected engine setting. Window operations are skipped in headless tests.
 func _apply(key: String) -> void:
-	if key in ["master", "music", "sfx"]:
+	if key in ["master_volume", "music_volume", "sfx_volume"]:
 		_apply_audio()
 	elif key == "fps_limit":
 		Engine.max_fps = int(value(key))
@@ -154,10 +174,11 @@ func load_preferences() -> void:
 	var valid: bool = true
 	var occupied: Array[Dictionary] = []
 	for action: String in ACTIONS:
-		if not config.has_section_key("bindings", action):
+		var stored_action: String = action if config.has_section_key("bindings", action) else LEGACY_ACTIONS.get(action, action)
+		if not config.has_section_key("bindings", stored_action):
 			valid = false
 			break
-		var data: Variant = config.get_value("bindings", action)
+		var data: Variant = config.get_value("bindings", stored_action)
 		var event: InputEvent = _decode_binding(data)
 		if event == null or _encode_binding(event) in occupied:
 			valid = false
@@ -169,7 +190,9 @@ func load_preferences() -> void:
 			InputMap.action_erase_events(action)
 			InputMap.action_add_event(action, restored[action])
 	for key: String in DEFAULTS:
-		values[key] = _validated(key, config.get_value("settings", key, DEFAULTS[key]))
+		var stored_key: String = key if config.has_section_key("settings", key) else (
+			LEGACY_SETTINGS.get(key, key))
+		values[key] = _validated(key, config.get_value("settings", stored_key, DEFAULTS[key]))
 	for key: String in DEFAULTS:
 		_apply(key)
 	changed.emit("all")
@@ -255,6 +278,7 @@ func reset_defaults() -> void:
 func return_home(tree: SceneTree) -> Error:
 	var error: Error = tree.change_scene_to_file(HOME)
 	if error == OK:
+		home_reentry = true
 		Savecontrol.clear_session()
 		Wavecontrol.reset_run()
 		Modecontrol.reset_run()
