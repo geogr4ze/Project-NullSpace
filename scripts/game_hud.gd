@@ -17,6 +17,11 @@ var powering_up: bool = false
 var startup_tween: Tween
 var shutdown_values: Array[int] = []
 var sandbox_panel: CanvasLayer
+var counter_values: Array[int] = [-1, -1, -1]
+var gain_totals: Array[int] = [0, 0, 0]
+var gain_labels: Array[Label] = []
+var gain_tweens: Dictionary = {}
+var gains_enabled: bool = false
 
 @onready var player: PlayerShipScript = $"../Player"
 @onready var wave_label: Label = $wave_message
@@ -32,6 +37,9 @@ func _ready() -> void:
 		player, [$energy_count, $money_count, $score_count], wave_label,
 		[$combat_controls/play_tab, $combat_controls/autoplay_tab, $combat_controls/shop_tab]
 	)
+	_create_gain_labels()
+	counter_values[2] = 0
+	_enable_gains.call_deferred()
 	get_viewport().size_changed.connect(_layout_hud)
 	_layout_hud()
 	settings_menu = SettingsMenu.new()
@@ -85,14 +93,81 @@ func update_wave(wave: int) -> void:
 	wave_tween.tween_interval(2.0)
 	wave_tween.tween_property(wave_label, "modulate:a", 0.0, 1.0)
 
+## Create click-through, palette-matched gain readouts parented to the actual counter rows.
+## Inheriting each row's transform and opacity keeps compact layouts and proximity fades intact.
+func _create_gain_labels() -> void:
+	for index: int in status_hud.counters.size():
+		var parent: Label = status_hud.counters[index]
+		var gain: Label = Label.new()
+		gain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		gain.add_theme_font_override("font", PlayerStatusHUD.FONT)
+		gain.add_theme_font_size_override("font_size", 25)
+		gain.add_theme_color_override("font_color", PlayerStatusHUD.COUNTER_COLORS[index])
+		gain.add_theme_color_override("font_outline_color", PlayerStatusHUD.INK)
+		gain.add_theme_constant_override("outline_size", 4)
+		parent.add_child(gain)
+		gain.hide()
+		gain_labels.append(gain)
+
+
+## Enable reward feedback only after initial/restored campaign values have been installed.
+func _enable_gains() -> void:
+	gains_enabled = true
+
+
+## Remember actual counter values, showing positive deltas only during ordinary gameplay.
+## Accumulate quick successive rewards and restart the fade without changing counter text.
+func _record_gain(index: int, value: int) -> void:
+	var previous: int = counter_values[index]
+	counter_values[index] = value
+	if not gains_enabled or power_down or powering_up or previous < 0 or value <= previous:
+		return
+	var gain: Label = gain_labels[index]
+	var existing: Tween = gain_tweens.get(index)
+	if existing != null and existing.is_valid():
+		existing.kill()
+	else:
+		gain_totals[index] = 0
+	gain_totals[index] += value - previous
+	gain.text = "+%d" % gain_totals[index]
+	gain.show()
+	gain.modulate.a = 1.0
+	var animation: Tween = create_tween()
+	animation.tween_interval(0.65)
+	animation.tween_property(gain, "modulate:a", 0.0, 0.35)
+	animation.tween_callback(gain.hide)
+	gain_tweens[index] = animation
+
+
+## Keep gain labels next to their formatted totals when text widths or HUD layout change.
+func _process(_delta: float) -> void:
+	for index: int in gain_labels.size():
+		var parent: Label = status_hud.counters[index]
+		var gain: Label = gain_labels[index]
+		gain.position = Vector2(parent.get_combined_minimum_size().x + 10.0,
+			(parent.size.y - gain.get_combined_minimum_size().y) * 0.5)
+
+
+## Clear cosmetic gains during shutdown and startup without altering underlying totals.
+func _clear_gains() -> void:
+	for index: int in gain_labels.size():
+		var animation: Tween = gain_tweens.get(index)
+		if animation != null and animation.is_valid():
+			animation.kill()
+		gain_labels[index].hide()
+		gain_totals[index] = 0
+
+
 ## Format the supplied balance as whole-dollar HUD text beside the money icon.
 func update_money(money: float) -> void:
+	_record_gain(1, int(money))
 	if power_down or powering_up:
 		return
 	$money_count.text = "$%d" % int(money)
 
 ## Display energy remaining, or an out-of-energy message for nonpositive values.
 func update_energy(energy: int) -> void:
+	_record_gain(0, energy)
 	if power_down or powering_up:
 		return
 	if energy <= 0:
@@ -102,6 +177,7 @@ func update_energy(energy: int) -> void:
 
 ## Replace HUD score text with the supplied total.
 func update_score(score: int) -> void:
+	_record_gain(2, score)
 	if power_down or powering_up:
 		return
 	$score_count.text = str(score)
@@ -113,6 +189,7 @@ func shutdown() -> void:
 	if power_down or powering_up:
 		return
 	power_down = true
+	_clear_gains()
 	original_counter_text.assign([$energy_count.text, $money_count.text, $score_count.text])
 	original_wave_alpha = wave_label.modulate.a
 	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney),
@@ -156,6 +233,7 @@ func recover_shutdown() -> void:
 func power_up(score: int) -> void:
 	Settingscontrol.gameplay_entry = false
 	powering_up = true
+	_clear_gains()
 	Wavecontrol.startup_active = true
 	get_tree().paused = true
 	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney), score])
