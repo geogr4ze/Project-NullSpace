@@ -1,6 +1,7 @@
 extends Node2D
 
 const TutorialProgress = preload("res://scripts/tutorial/tutorial_progress.gd")
+const PROLOGUE_SCENE: String = "res://scenes/campaign_prologue.tscn"
 const TUTORIAL_SCENE: String = "res://scenes/tutorial.tscn"
 var tutorial_button: Button
 
@@ -67,8 +68,10 @@ func _open_campaign_menu() -> void:
 
 ## Load the chosen campaign after the slot has been selected.
 func _load_campaign(_slot: int) -> void:
-	var needs_training: bool = Savecontrol.record.is_empty() and not TutorialProgress.completed()
-	_load_scene(TUTORIAL_SCENE if needs_training else MAIN_SCENE)
+	if Savecontrol.record.is_empty():
+		_load_scene(PROLOGUE_SCENE)
+	else:
+		_load_scene(MAIN_SCENE)
 
 
 ## Launch isolated training from the home screen without selecting or modifying any save slot.
@@ -96,7 +99,9 @@ func _load_scene(scene_path: String) -> void:
 	_set_navigation_visible(false)
 	settings_menu.blocked = true
 	settings_menu._layout_gear()
-	var is_campaign: bool = scene_path == MAIN_SCENE
+	var is_campaign: bool = scene_path in [MAIN_SCENE, PROLOGUE_SCENE]
+	if scene_path == TUTORIAL_SCENE:
+		is_campaign = Savecontrol.active_slot > 0
 	var is_new: bool = Savecontrol.record.is_empty()
 	var wave: int = 1 if is_new else int(Savecontrol.record.auto.wave)
 	loading_screen.begin(is_campaign, Savecontrol.active_slot, wave, is_new,
