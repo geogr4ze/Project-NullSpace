@@ -82,6 +82,7 @@ func tick(delta: float) -> void:
 					stored = 0
 					ship.repulsion_velocity -= Vector2.RIGHT.rotated(ship.rotation) * RECOIL
 					_enter(State.FIRE)
+					Sfxcontrol.play_cue("enemy7")
 					damage_elapsed = LASER_TICK
 					firing_delta = 0.0
 		State.FIRE:

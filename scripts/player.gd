@@ -448,6 +448,8 @@ func _begin_secondary() -> void:
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
 			_shield_deact()
+	if secondary_charging:
+		Sfxcontrol.play_cue("charge")
 
 ## Check available energy without spending it; signal the existing HUD warning if insufficient.
 ## Requires a nonnegative ability cost; returns true only when that cost is affordable.
@@ -813,6 +815,7 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
+	Sfxcontrol.play_cue("impact")
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
@@ -826,6 +829,7 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 			maxi(damage, actual_damage), true, shield == 0, true)
 		shield_regen_timer.start(15.0 * Shopcontrol.reduction("shield_delay", 0.1))
 		if shield == 0:
+			Sfxcontrol.play_cue("shield_break")
 			shield_act = false
 			shield_skin.play()
 	else:
@@ -1034,6 +1038,8 @@ func _on_shield_regen_timeout() -> void:
 	else:
 		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
 	Savecontrol.add_stat("shield_recovered", shield - before)
+	if shield > before and (before == 0 or shield == max_shield):
+		Sfxcontrol.play_cue("shield_regen")
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
@@ -1223,6 +1229,8 @@ func primary3_control(delta: float) -> void:
 			player_skin.play("primary3_cooldown")
 		return
 	if fire_held:
+		if is_zero_approx(charge_time_m2):
+			Sfxcontrol.play_cue("charge")
 		if shield > 0:
 			_shield_deact()
 		charge_time_m2 = minf(_laser_charge_seconds(), charge_time_m2 + delta)
@@ -1251,6 +1259,8 @@ var charge_time_m1: float = 0.0
 ## Advance wave-shot charge using elapsed seconds, update its animation and fire when fully charged and allowed.
 func primary2_control(delta: float) -> void:
 	if fire_held:
+		if is_zero_approx(charge_time_m1):
+			Sfxcontrol.play_cue("charge")
 		charge_time_m1 = minf(_wave_charge_seconds(), charge_time_m1 + delta)
 		frameindex_m1 = mini(wave_last_frame,
 			roundi(charge_time_m1 / _wave_charge_seconds() * float(wave_last_frame)))
