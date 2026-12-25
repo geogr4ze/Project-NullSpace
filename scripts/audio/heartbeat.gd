@@ -69,7 +69,8 @@ func _process(delta: float) -> void:
 		phase += delta * bpm / 60.0
 	if phase >= 1.0:
 		phase = fmod(phase, 1.0)
-		output.play()
+		if DisplayServer.get_name() != "headless":
+			output.play()
 
 ## Stop any remaining pulse and reset phase so fresh damage starts a new beat immediately.
 func _stop() -> void:

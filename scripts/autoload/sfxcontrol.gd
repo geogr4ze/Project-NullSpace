@@ -82,7 +82,8 @@ func play_cue(id: String) -> bool:
 	if last_played.has(id) and now - float(last_played[id]) < float(CUES[id][5]):
 		return false
 	last_played[id] = now
-	players[id].play()
+	if DisplayServer.get_name() != "headless":
+		players[id].play()
 	return true
 
 ## Map a committed primary attack to its actual selected weapon.

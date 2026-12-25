@@ -121,7 +121,7 @@ func _show_step(value: int) -> void:
 			description.text = "Hold left-click to charge the dash, then release to travel toward your cursor."
 		Step.ENEMIES:
 			title.text = "Flight training // Combat"
-			description.text = "Right-click back to Primary and defeat five incoming ships. 0 / 5"
+			description.text = "The dash automatically returns to Primary. Defeat five incoming ships. 0 / 5"
 			_spawn_target()
 		Step.HULL:
 			title.text = "Ship systems // Hull"
