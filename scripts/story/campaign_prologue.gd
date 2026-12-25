@@ -14,8 +14,6 @@ const TUTORIAL_SCENE: String = "res://scenes/tutorial.tscn"
 
 var elapsed: float = 0.0
 var finished: bool = false
-var mine_played: bool = false
-var discovery_played: bool = false
 
 ## Initialize the isolated cinematic; the selected campaign is not created until gameplay begins.
 ## Use the original space artwork and a uniform design-space transform for all viewport sizes.
@@ -33,17 +31,11 @@ func _layout() -> void:
 	position = (size - DESIGN_SIZE * fit) * 0.5
 	queue_redraw()
 
-## Advance a deterministic 28-second visual story, playing each cinematic effect at most once.
+## Advance the deterministic, silent 28-second visual story until completion.
 func _process(delta: float) -> void:
 	if finished:
 		return
 	elapsed = minf(DURATION, elapsed + delta)
-	if elapsed >= 9.0 and not mine_played:
-		mine_played = true
-		Sfxcontrol.play_cue("enemy6_explode")
-	if elapsed >= 24.0 and not discovery_played:
-		discovery_played = true
-		Sfxcontrol.play_cue("enemy7")
 	queue_redraw()
 	if elapsed >= DURATION:
 		_finish()

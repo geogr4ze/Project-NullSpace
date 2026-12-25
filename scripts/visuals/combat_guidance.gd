@@ -26,7 +26,13 @@ const WEAPON_TIPS: Dictionary = {
 var seen: Dictionary = {}
 var pending: Array[String] = []
 var warning: Label
+const WARNING_TEXT_RATE: float = 22.0
+const WARNING_HOLD_SECONDS: float = 6.0
 var warning_seconds: float = 0.0
+var warning_text: String = ""
+var warning_typed: float = 0.0
+var warning_cursor_clock: float = 0.0
+var warning_in_combat: bool = false
 var frame: Control
 var panel: PanelContainer
 var clip: Control
@@ -88,14 +94,31 @@ func _ready() -> void:
 ## Fit notifications and the clipped guide to the safe extent of the current window.
 func _layout() -> void:
 	var size: Vector2 = get_viewport().get_visible_rect().size
-	warning.size = Vector2(minf(680.0, size.x * 0.60), 1)
-	warning.position = Vector2((size.x - warning.size.x) * 0.5, 18)
 	panel.reset_size()
 	var fit: float = minf(1.0, minf(size.x / 600.0, size.y / 420.0))
 	frame.size = panel.size
 	frame.scale = Vector2.ONE * fit
 	frame.position = size - panel.size * fit - Vector2(20, 20)
 	_set_reveal(reveal)
+	_layout_warning(size)
+
+## Reserve the full warning's wrapped height near bottom center, above the wave controls.
+## Keep the baseline stationary as characters are revealed and leave room for the weapon guide.
+func _layout_warning(viewport_size: Vector2) -> void:
+	var width: float = minf(680.0, viewport_size.x * 0.60)
+	var current_text: String = warning.text
+	warning.text = warning_text + "_"
+	warning.size = Vector2(width, 1.0)
+	var height: float = warning.get_combined_minimum_size().y
+	warning.text = current_text
+	warning.size = Vector2(width, height)
+	var hud_fit: float = minf(1.0, minf(viewport_size.x / 1400.0,
+		viewport_size.y / 700.0))
+	var bottom_margin: float = 100.0 * hud_fit + 12.0
+	if frame.visible:
+		bottom_margin = maxf(bottom_margin, viewport_size.y - frame.position.y + 12.0)
+	warning.position = Vector2((viewport_size.x - width) * 0.5,
+		maxf(12.0, viewport_size.y - bottom_margin - height))
 
 ## Return every previously unseen type with a positive count in the supplied roster.
 static func new_types(counts: Dictionary, encountered: Dictionary) -> Array[int]:
@@ -109,13 +132,18 @@ static func new_types(counts: Dictionary, encountered: Dictionary) -> Array[int]
 ## Warn about all newly introduced types before a campaign wave; no spawn timing is changed.
 func _preview(number: int) -> void:
 	if number < 1 or number > Wavecontrol.campaign.size():
-		warning.text = ""
 		return
 	var lines: PackedStringArray = []
 	for id: int in new_types(Wavecontrol.campaign[number - 1].counts, seen):
 		lines.append("INCOMING // %s\n%s" % [Wavecontrol.DISPLAY_NAMES[id], ENEMY_TIPS[id]])
-	warning.text = "\n".join(lines)
+	if lines.is_empty():
+		return
+	warning_text = "\n".join(lines)
+	warning.text = ""
+	warning_typed = 0.0
+	warning_cursor_clock = 0.0
 	warning_seconds = 0.0
+	warning_in_combat = false
 	_layout()
 
 ## Prepare the next enemy encounter using the next wave's authored roster.
@@ -124,21 +152,33 @@ func _on_wave_complete(completed: int) -> void:
 		_preview(completed + 1)
 
 ## Mark introduced types as seen once the corresponding wave really starts.
-## Keep a displayed warning for six seconds into combat, even during autoplay.
+## Start the hold only after typing finishes, including when autoplay starts immediately.
 func _on_wave_started(number: int) -> void:
 	if Wavecontrol.sandbox_mode or Wavecontrol.test_enable:
 		return
 	if number >= 1 and number <= Wavecontrol.campaign.size():
 		for id: int in new_types(Wavecontrol.campaign[number - 1].counts, seen):
 			seen[id] = true
-	warning_seconds = 6.0
+	if not warning_text.is_empty() and not warning_in_combat:
+		warning_in_combat = true
+		warning_seconds = WARNING_HOLD_SECONDS
 
-## Update visual warning duration only during gameplay; never intercept enemy scheduling.
+## Type the warning slowly with a blinking cursor; hold the complete text during combat.
+## Pause its presentation clock while the shop or startup animation hides the warning.
 func _process(delta: float) -> void:
 	warning.visible = not Shopcontrol.shop_open and not Wavecontrol.startup_active
-	if warning_seconds > 0.0:
-		warning_seconds = maxf(0.0, warning_seconds - delta)
-		if warning_seconds == 0.0:
+	if not warning.visible or warning_text.is_empty():
+		return
+	var remaining_characters: float = warning_text.length() - warning_typed
+	var typing_time: float = minf(delta, remaining_characters / WARNING_TEXT_RATE)
+	warning_typed = minf(warning_text.length(), warning_typed + typing_time * WARNING_TEXT_RATE)
+	warning_cursor_clock += delta
+	var cursor: String = "_" if fposmod(warning_cursor_clock, 0.8) < 0.4 else ""
+	warning.text = warning_text.substr(0, floori(warning_typed)) + cursor
+	if warning_in_combat and warning_typed >= warning_text.length():
+		warning_seconds = maxf(0.0, warning_seconds - (delta - typing_time))
+		if warning_seconds <= 0.0:
+			warning_text = ""
 			warning.text = ""
 
 ## Queue only successful weapon unlocks; restored equipment never sends this purchase event.
@@ -152,6 +192,7 @@ func _on_purchase(id: String) -> void:
 func _show_next() -> void:
 	if pending.is_empty():
 		frame.hide()
+		_layout_warning(get_viewport().get_visible_rect().size)
 		return
 	var item: Array = WEAPON_TIPS[pending.pop_front()]
 	heading.text = "ACQUIRED // " + Modecontrol.DISPLAY_NAMES[item[0]]

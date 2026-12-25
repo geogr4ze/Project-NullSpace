@@ -14,7 +14,8 @@ Settings are stored separately at `user://nullspace_settings.cfg`, not in a camp
 Audio includes master, music and SFX buses with linear volume sliders and mute at 0%.
 Sliders have bordered tracks, blue progress fills, square handles and percentages; toggles
 use compact labeled ON/OFF pixel switches.
-There are currently no authored music or SFX assets; future AudioStreamPlayers should be
+There are currently no music or SFX playback assets; procedural sound effects have been
+removed. The existing audio settings remain available. Future AudioStreamPlayers should be
 routed to Music or SFX. Display settings include windowed resolution, fullscreen, VSync and
 FPS limit. Resolution changes are applied in windowed mode and clamped to the available screen.
 Graphics settings scale combat and dash trails, impact sparks, laser particles and destruction sparks,

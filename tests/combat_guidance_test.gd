@@ -11,6 +11,18 @@ func _run() -> void:
 	var passed: bool = Guidance.new_types({0: 3, 1: 2, 2: 0}, {0: true}) == [1]
 	var guide: Guidance = Guidance.new()
 	add_child(guide)
+	guide._process(0.15)
+	passed = passed and guide.warning_text.length() > 10
+	passed = passed and guide.warning.text.length() < guide.warning_text.length()
+	passed = passed and guide.warning.position.y > get_viewport().get_visible_rect().size.y * 0.5
+	guide._on_wave_started(1)
+	guide._process(1.0)
+	passed = passed and guide.warning_seconds == Guidance.WARNING_HOLD_SECONDS
+	guide._process(guide.warning_text.length() / Guidance.WARNING_TEXT_RATE)
+	passed = passed and guide.warning_typed == guide.warning_text.length()
+	passed = passed and not guide.warning_text.is_empty()
+	guide._process(Guidance.WARNING_HOLD_SECONDS)
+	passed = passed and guide.warning.text.is_empty()
 	guide._on_purchase("primary1_damage")
 	passed = passed and not guide.frame.visible
 	guide._on_purchase("unlock_primary2")

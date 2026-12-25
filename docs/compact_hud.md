@@ -28,12 +28,22 @@
   from the displayed fill. Capacity
   upgrades reset the displayed fractions without false damage feedback.
   These animations never alter healing, shield regeneration or damage mechanics.
+  Below 80% hull HP, the heart glyph silently expands and contracts in two pulses,
+  accelerating from 72 toward 172 beats per minute as health falls. Only the glyph
+  changes size; the health gauge and numbers stay fixed. Recovery to 80% or death
+  stops the pulse.
 - HUD rows fade separately near the ship (120–240 px from their bounds; 36% minimum)
   and regain opacity smoothly. Wave messages retain their own timed fade; existing
   control tabs retain their independent proximity fades. Crosshair visuals are untouched.
 - Shop, play/pause and autoplay have 70 px dark metallic buttons with matching
   fine pixel-art icons, hover accents and their existing press animations.
-  Play and autoplay retain the bottom-left dock. Shop is below the counters and
+  Play and autoplay retain the bottom-left dock and share a 0.50-second eased
+  entrance/retraction; their individual hover responses remain independent.
+  Wave completion text types beside them at 22 characters per second without a
+  cursor, remains until the next wave, then fades over 0.50 seconds. New-enemy
+  tips use the same Space Grotesk family at bottom center and type at 22
+  characters per second, holding for six seconds after typing in combat.
+  Shop is below the counters and
   synchronizes its vertical position with their animated movement while its
   original horizontal hover/retraction animates independently. Any wave start
   disables and retracts shop; completion of a manual wave restores it to the

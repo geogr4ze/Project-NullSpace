@@ -1,18 +1,21 @@
 extends Node
 
-## Check all procedural SFX are finite valid streams, on the designated SFX bus and rate limited.
+## Ensure gameplay no longer installs procedural sound players and retains the audio buses.
 func _ready() -> void:
-	var passed: bool = not Sfxcontrol.CUES.is_empty()
-	for id: String in Sfxcontrol.CUES:
-		var output: AudioStreamPlayer = Sfxcontrol.players[id]
-		passed = passed and output.bus == &"SFX" and output.max_polyphony == 2
-		passed = passed and output.stream.get_length() > 0.0
-	passed = passed and Sfxcontrol.play_cue("primary3")
-	passed = passed and not Sfxcontrol.play_cue("primary3")
-	passed = passed and not Sfxcontrol.play_cue("invalid")
-	# Give the audio server time to release the one-shot playback before quitting.
-	Sfxcontrol.players["primary3"].stop()
-	await get_tree().create_timer(0.2).timeout
+	call_deferred("_run")
+
+## Instantiate gameplay, then check the live scene and autoloads for sound playback nodes.
+func _run() -> void:
+	var game: Node2D = load("res://scenes/main.tscn").instantiate()
+	add_child(game)
+	await get_tree().process_frame
+	var root: Window = get_tree().root
+	var passed: bool = not ProjectSettings.has_setting("autoload/Sfxcontrol")
+	passed = passed and root.find_children("*", "AudioStreamPlayer", true, false).is_empty()
+	passed = passed and root.find_children("*", "AudioStreamPlayer2D", true, false).is_empty()
+	passed = passed and AudioServer.get_bus_index("SFX") >= 0
+	passed = passed and AudioServer.get_bus_index("Music") >= 0
+	game.free()
 	if not passed:
-		printerr("FAIL: audio assets, bus or voice limits")
+		printerr("FAIL: procedural audio remains or audio settings buses are missing")
 	get_tree().quit(0 if passed else 1)
