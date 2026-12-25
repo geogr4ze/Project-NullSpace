@@ -5,21 +5,23 @@ const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const Secondary = preload("res://scripts/combat/secondary_ability.gd")
-const GravityAnchor = preload("res://scripts/combat/gravity_anchor.gd")
-const RepulsionPulse = preload("res://scripts/combat/repulsion_pulse.gd")
+const GravityAnchor = preload("res://scripts/combat/alternate3_well.gd")
+const RepulsionPulse = preload("res://scripts/combat/alternate2_pulse.gd")
 const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
 var damage_readout: WeakRef
 var dash_particles_default: int = 32
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
-const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
-const DashBlades = preload("res://scripts/combat/dash_blades.gd")
-const DashShipForm = preload("res://scripts/visuals/dash_ship_form.gd")
+const EnergyBall = preload("res://scripts/visuals/alternate3_charge.gd")
+const DashBlades = preload("res://scripts/combat/alternate1_blades.gd")
+const DashShipForm = preload("res://scripts/visuals/alternate1_form.gd")
 const Impact = preload("res://scripts/visuals/combat_impact.gd")
 const Destruction = preload("res://scripts/visuals/ship_destruction.gd")
 var destruction: ShipDestruction
 
 # Misc Variables
 var death: bool = false
+var fatal_enemy: Dictionary = {}
+var fatal_attack: String = ""
 const CAMPAIGN_STARTING_ENERGY: int = 150
 var energy: int = CAMPAIGN_STARTING_ENERGY
 var energy_cost: int
@@ -123,6 +125,10 @@ func _ready():
 	skin_rest_position = player_skin.position
 	glow_rest_position = ship_glow.position
 	Signalbus.hit.connect(_on_hit)
+	Signalbus.next_wave.connect(_resume_regeneration)
+	Signalbus.wave_complete.connect(_pause_regeneration)
+	if not Wavecontrol.wave_active:
+		_pause_regeneration(0)
 	Signalbus.energy.connect(_on_energy)
 	Signalbus.mine_hit.connect(_on_mine)
 	Signalbus.player_shield.connect(_on_shield)
@@ -135,8 +141,8 @@ func _ready():
 	_update_screen_size()
 	get_viewport().size_changed.connect(_update_screen_size)
 	healing_timer.wait_time = healdelay
-	wave_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"mode1") - 1)
-	laser_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"mode2") - 1)
+	wave_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"primary2") - 1)
+	laser_last_frame = maxi(0, player_skin.sprite_frames.get_frame_count(&"primary3") - 1)
 	_on_shield()
 	_refresh_laser_geometry()
 	aim_indicator = AimIndicator.new()
@@ -203,19 +209,19 @@ func start(pos: Vector2) -> void:
 
 ## Apply mode-specific energy cost, delay and visuals; clear charge state for weapons being unequipped.
 func _change_mode(mode: int) -> void:
-	if mode != Modecontrol.DEFAULT and is_instance_valid(dash_ship_form):
+	if mode != Modecontrol.PRIMARY1 and is_instance_valid(dash_ship_form):
 		dash_ship_form.set_tucked(false)
 	if secondary_charging and secondary_mode != mode:
 		_cancel_secondary_charge()
-	if mode == Modecontrol.MODE1 and secondary_alt_active:
+	if mode == Modecontrol.PRIMARY2 and secondary_alt_active:
 		# Wave uses an instantaneous right-click pulse, never a latched alternate mode.
 		secondary_alt_active = false
 		_cancel_secondary_charge()
 		_set_crosshair(true)
-	if mode != Modecontrol.MODE1:
+	if mode != Modecontrol.PRIMARY2:
 		charge_time_m1 = 0.0
 		frameindex_m1 = 0
-	if mode != Modecontrol.MODE2:
+	if mode != Modecontrol.PRIMARY3:
 		_reset_laser_charge()
 	energy_cost = Modecontrol.modes[mode]["energy"]
 	delay = Modecontrol.modes[mode]["delay"]
@@ -223,12 +229,12 @@ func _change_mode(mode: int) -> void:
 	shield_skin.animation = Modecontrol.modes[mode]["skin"]
 	$Default.set_deferred("polygon", Modecontrol.modes[mode]["collision"])
 	ship_glow.match_sprite(player_skin)
-	if shield <= 0 or m2_kill or shield_recovery_remaining > 0.0 or !shield_conf:
+	if shield <= 0 or primary3_overheated or shield_recovery_remaining > 0.0 or !shield_conf:
 		shield_skin.frame = 7
 
 ## Record combat-button releases even over the HUD. Releasing right-click leaves mode unchanged.
 func _input(event: InputEvent) -> void:
-	if event.is_action_released("Fire"):
+	if event.is_action_released("fire"):
 		fire_held = false
 		if secondary_held:
 			secondary_held = false
@@ -239,7 +245,7 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if death or Shopcontrol.shop_open or event.is_echo():
 		return
-	if event.is_action_pressed("Fire"):
+	if event.is_action_pressed("fire"):
 		if secondary_alt_active:
 			if not secondary_held:
 				secondary_held = true
@@ -248,7 +254,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			fire_held = true
 			fire_requested = true
 	elif event.is_action_pressed("secondary_ability"):
-		if Modecontrol.mode == Modecontrol.MODE1:
+		if Modecontrol.mode == Modecontrol.PRIMARY2:
 			_try_repulsion_pulse()
 			return
 		secondary_alt_active = not secondary_alt_active
@@ -262,7 +268,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			secondary_held = false
 	else:
 		for action: StringName in [
-			&"default_shooting", &"mode1_shooting", &"mode2_shooting",
+			&"select_primary1", &"select_primary2", &"select_primary3",
 			&"next_weapon", &"previous_weapon"
 		]:
 			if event.is_action_pressed(action):
@@ -314,18 +320,18 @@ func _physics_process(delta: float) -> void:
 	shot_timer.advance(delta)
 	handle_fire_modes()
 	laser_fired_this_tick = false
-	if Modecontrol.mode == Modecontrol.MODE2:
-		mode2_control(delta)
-	elif Modecontrol.mode == Modecontrol.MODE1:
-		mode1_control(delta)
+	if Modecontrol.mode == Modecontrol.PRIMARY3:
+		primary3_control(delta)
+	elif Modecontrol.mode == Modecontrol.PRIMARY2:
+		primary2_control(delta)
 	else:
-		if fire_requested or (fire_held and Shopcontrol.upgrade_level("autofire") > 0):
+		if fire_requested or (fire_held and Shopcontrol.upgrade_level("primary1_autofire") > 0):
 			fire()
 	fire_requested = false
 	_update_laser_heat(delta)
 	# Render one steady beam at the muzzle; moving projectiles still do damage.
-	laser_beam.visible = (Modecontrol.mode == Modecontrol.MODE2
-		and firing_m2 and laser_fired_this_tick and !m2_kill)
+	laser_beam.visible = (Modecontrol.mode == Modecontrol.PRIMARY3
+		and primary3_firing and laser_fired_this_tick and !primary3_overheated)
 
 ## Update the contextual cursor and charge animation for a living player.
 func _process(delta: float) -> void:
@@ -349,7 +355,7 @@ func dash_control(delta: float) -> void:
 ## Return the maximum full-charge hold duration for the active charged ability.
 ## A dash holds for three seconds and the gravity anchor holds for five.
 func _secondary_max_hold_seconds() -> float:
-	return Secondary.DASH_MAX_HOLD_SECONDS if secondary_mode == Modecontrol.DEFAULT else (
+	return Secondary.DASH_MAX_HOLD_SECONDS if secondary_mode == Modecontrol.PRIMARY1 else (
 		Secondary.ANCHOR_MAX_HOLD_SECONDS
 	)
 
@@ -380,11 +386,11 @@ func _finish_secondary() -> void:
 	secondary_held = false
 	secondary_mode = -1
 	var activated: bool = false
-	if selected_mode == Modecontrol.DEFAULT:
+	if selected_mode == Modecontrol.PRIMARY1:
 		activated = _try_start_dash(cursor, fraction)
 		if not activated:
 			_shield_act()
-	elif selected_mode == Modecontrol.MODE2:
+	elif selected_mode == Modecontrol.PRIMARY3:
 		activated = _try_launch_anchor(cursor, fraction)
 		_shield_act()
 	if activated:
@@ -403,10 +409,10 @@ func _begin_secondary() -> void:
 	if death or secondary_charging or dashing or fire_held or fire_requested:
 		return
 	match Modecontrol.mode:
-		Modecontrol.DEFAULT:
+		Modecontrol.PRIMARY1:
 			if dash_cooldown or energy < Secondary.DASH_ENERGY_COST:
 				return
-			secondary_mode = Modecontrol.DEFAULT
+			secondary_mode = Modecontrol.PRIMARY1
 			secondary_charging = true
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
@@ -414,13 +420,13 @@ func _begin_secondary() -> void:
 			dash_ship_form.set_tucked(true)
 			if Shopcontrol.bought_blades:
 				dash_blades.show_charge(0.0)
-		Modecontrol.MODE2:
-			if (not Shopcontrol.bought_mode2 or m2_kill or gravity_cooldown > 0.0
+		Modecontrol.PRIMARY3:
+			if (not Shopcontrol.bought_primary3 or primary3_overheated or gravity_cooldown > 0.0
 					or is_instance_valid(gravity_anchor)):
 				return
 			if not _can_afford_secondary(_anchor_energy_cost()):
 				return
-			secondary_mode = Modecontrol.MODE2
+			secondary_mode = Modecontrol.PRIMARY3
 			secondary_charging = true
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
@@ -439,19 +445,21 @@ func _can_afford_secondary(cost: int) -> bool:
 ## Requires sufficient energy and a nonnegative cost; only call on committed activations.
 func _spend_secondary_energy(cost: int) -> void:
 	energy -= cost
+	Savecontrol.add_stat("energy_consumed", cost)
+	Savecontrol.add_stat(Savecontrol.ALTERNATE_STATS[Modecontrol.mode], 1)
 	Signalbus.secondary_energy_spent.emit()
 
 
 ## Activate one wave-mode pulse if ready and affordable; leave primary fire and movement unchanged.
 ## Returns false without spending energy, creating an effect or starting cooldown when unavailable.
 func _try_repulsion_pulse() -> bool:
-	if (death or not Shopcontrol.bought_mode1 or Modecontrol.mode != Modecontrol.MODE1
+	if (death or not Shopcontrol.bought_primary2 or Modecontrol.mode != Modecontrol.PRIMARY2
 			or pulse_cooldown > 0.0 or dashing):
 		return false
 	if not _can_afford_secondary(_pulse_energy_cost()):
 		return false
 	_spend_secondary_energy(_pulse_energy_cost())
-	pulse_cooldown = Secondary.PULSE_COOLDOWN * Shopcontrol.reduction("stun_cooldown", 0.1)
+	pulse_cooldown = Secondary.PULSE_COOLDOWN * Shopcontrol.reduction("alternate2_cooldown", 0.1)
 	var pulse: RepulsionPulse = RepulsionPulse.new()
 	pulse.configure(global_position)
 	add_child(pulse)
@@ -484,11 +492,11 @@ func _cancel_secondary_charge() -> void:
 ## Return the world-space destination for a charge and direction using the same arena bounds as movement.
 func secondary_destination(cursor: Vector2, fraction: float, mode: int) -> Vector2:
 	var direction: Vector2 = Secondary.aim_direction(global_position, cursor, global_rotation)
-	var multiplier: float = Shopcontrol.increase("dash_distance", 0.1)
+	var multiplier: float = Shopcontrol.increase("alternate1_distance", 0.1)
 	var minimum: float = Secondary.DASH_MIN_DISTANCE * multiplier
 	var maximum: float = Secondary.DASH_MAX_DISTANCE * multiplier
-	if mode == Modecontrol.MODE2:
-		multiplier = Shopcontrol.increase("anchor_distance", 0.1)
+	if mode == Modecontrol.PRIMARY3:
+		multiplier = Shopcontrol.increase("alternate3_distance", 0.1)
 		minimum = Secondary.ANCHOR_MIN_DISTANCE * multiplier
 		maximum = Secondary.ANCHOR_MAX_DISTANCE * multiplier
 	return Secondary.destination(
@@ -499,12 +507,12 @@ func secondary_destination(cursor: Vector2, fraction: float, mode: int) -> Vecto
 ## Return remaining/total cooldown seconds for the selected mode, independent of other modes.
 func _current_secondary_cooldown() -> Vector2:
 	match Modecontrol.mode:
-		Modecontrol.DEFAULT:
-			return Vector2(dash_cooldown_remaining, DASH_COOLDOWN * Shopcontrol.reduction("dash_cooldown", 0.1))
-		Modecontrol.MODE1:
-			return Vector2(pulse_cooldown, Secondary.PULSE_COOLDOWN * Shopcontrol.reduction("stun_cooldown", 0.1))
-		Modecontrol.MODE2:
-			return Vector2(gravity_cooldown, Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("anchor_cooldown", 0.1))
+		Modecontrol.PRIMARY1:
+			return Vector2(dash_cooldown_remaining, DASH_COOLDOWN * Shopcontrol.reduction("alternate1_cooldown", 0.1))
+		Modecontrol.PRIMARY2:
+			return Vector2(pulse_cooldown, Secondary.PULSE_COOLDOWN * Shopcontrol.reduction("alternate2_cooldown", 0.1))
+		Modecontrol.PRIMARY3:
+			return Vector2(gravity_cooldown, Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("alternate3_cooldown", 0.1))
 	return Vector2.ZERO
 
 ## Update a charged ability preview or the selected secondary's cooldown around the cursor.
@@ -522,12 +530,12 @@ func _update_aim_preview(delta: float = 0.0) -> void:
 	var fraction: float = clampf(secondary_elapsed / _secondary_charge_seconds(), 0.0, 1.0)
 	var target: Vector2 = secondary_destination(cursor, fraction, secondary_mode)
 	var radius: float = 0.0
-	if secondary_mode == Modecontrol.MODE2:
-		radius = Secondary.ANCHOR_RADIUS * Shopcontrol.increase("anchor_radius", 0.1)
+	if secondary_mode == Modecontrol.PRIMARY3:
+		radius = Secondary.ANCHOR_RADIUS * Shopcontrol.increase("alternate3_radius", 0.1)
 	var preview_origin: Vector2 = global_position
 	charge_animation_elapsed += delta
 	_update_charge_shake(fraction)
-	if secondary_mode == Modecontrol.MODE2:
+	if secondary_mode == Modecontrol.PRIMARY3:
 		charge_ball.global_rotation = 0.0
 		charge_ball.show_charge(fraction, charge_animation_elapsed)
 		preview_origin = charge_ball.global_position
@@ -552,7 +560,7 @@ func _update_charge_shake(fraction: float) -> void:
 	) * amplitude
 	player_skin.position = skin_rest_position + jitter
 	ship_glow.position = glow_rest_position + jitter
-	if secondary_mode == Modecontrol.DEFAULT:
+	if secondary_mode == Modecontrol.PRIMARY1:
 		# The blades are cosmetic during charge, and reset before the swept hitbox is active.
 		dash_ship_form.position = dash_form_rest_position + jitter
 		dash_blades.position = dash_blades_rest_position + jitter
@@ -574,18 +582,18 @@ func _reset_charge_shake() -> void:
 ## Start a cursor-directed dash with the tucked ship form, charged range and optional blade damage.
 ## Returns false without consuming energy if unavailable; blades do not gate mobility.
 func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
-	if (death or Modecontrol.mode != Modecontrol.DEFAULT or dashing or dash_cooldown
+	if (death or Modecontrol.mode != Modecontrol.PRIMARY1 or dashing or dash_cooldown
 			or energy < Secondary.DASH_ENERGY_COST):
 		return false
 	dash_direction = Secondary.aim_direction(global_position, cursor_position, global_rotation)
 	var distance: float = Secondary.charge_distance(
 		fraction, Secondary.DASH_MIN_DISTANCE, Secondary.DASH_MAX_DISTANCE
-	) * Shopcontrol.increase("dash_distance", 0.1)
+	) * Shopcontrol.increase("alternate1_distance", 0.1)
 	_spend_secondary_energy(Secondary.DASH_ENERGY_COST)
 	dashing = true
 	dash_cooldown = true
 	dash_time_remaining = distance / _dash_speed()
-	dash_cooldown_remaining = DASH_COOLDOWN * Shopcontrol.reduction("dash_cooldown", 0.1)
+	dash_cooldown_remaining = DASH_COOLDOWN * Shopcontrol.reduction("alternate1_cooldown", 0.1)
 	_shield_deact()
 	dash_ship_form.set_tucked(true)
 	if Shopcontrol.bought_blades:
@@ -623,19 +631,19 @@ func _move_dash(delta: float) -> void:
 ## Reject insufficient energy, heat capacity or lockout without costs.
 ## Successful throws consume energy once and add heat and recoil.
 func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
-	if (death or not Shopcontrol.bought_mode2 or Modecontrol.mode != Modecontrol.MODE2
-			or gravity_cooldown > 0.0 or m2_kill):
+	if (death or not Shopcontrol.bought_primary3 or Modecontrol.mode != Modecontrol.PRIMARY3
+			or gravity_cooldown > 0.0 or primary3_overheated):
 		return false
 	if is_instance_valid(gravity_anchor):
 		return false
 	if not _can_afford_secondary(_anchor_energy_cost()):
 		return false
-	var heat_cost: float = maxoverheat * Secondary.ANCHOR_HEAT_FRACTION * Shopcontrol.reduction("anchor_heat", 0.08)
+	var heat_cost: float = maxoverheat * Secondary.ANCHOR_HEAT_FRACTION * Shopcontrol.reduction("alternate3_heat", 0.08)
 	var new_heat: float = laser_heat + heat_cost
 	if new_heat > maxoverheat and not is_equal_approx(new_heat, maxoverheat):
 		return false
 	_spend_secondary_energy(_anchor_energy_cost())
-	var target: Vector2 = secondary_destination(cursor_position, fraction, Modecontrol.MODE2)
+	var target: Vector2 = secondary_destination(cursor_position, fraction, Modecontrol.PRIMARY3)
 	var launch_direction: Vector2 = charge_ball.global_position.direction_to(target)
 	if launch_direction.is_zero_approx():
 		launch_direction = Secondary.aim_direction(global_position, cursor_position, global_rotation)
@@ -647,7 +655,7 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 	)
 	charge_ball.hide()
 	add_child(gravity_anchor)
-	gravity_cooldown = Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("anchor_cooldown", 0.1)
+	gravity_cooldown = Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("alternate3_cooldown", 0.1)
 	velocity -= launch_direction * ANCHOR_RECOIL_SPEED
 	laser_heat = minf(maxoverheat, new_heat)
 	anchor_heat_added = true
@@ -669,7 +677,7 @@ func _on_ship_upgraded(id: String) -> void:
 			healing_timer.wait_time = healdelay / Shopcontrol.increase(id, 0.15)
 		"heat_capacity":
 			maxoverheat = BASE_HEAT_CAPACITY * Shopcontrol.increase(id, 0.1)
-		"laser_range":
+		"primary3_range":
 			_refresh_laser_geometry()
 		"hull":
 			max_health += 10
@@ -707,24 +715,24 @@ func _on_upgrades_reset(ids: Array[String]) -> void:
 	if "heat_capacity" in ids:
 		maxoverheat = BASE_HEAT_CAPACITY
 		laser_heat = minf(laser_heat, maxoverheat)
-		if laser_heat >= maxoverheat and not m2_kill:
+		if laser_heat >= maxoverheat and not primary3_overheated:
 			_enter_overheat()
-	if "laser_range" in ids:
+	if "primary3_range" in ids:
 		_refresh_laser_geometry()
-	if "unlock_mode1" in ids:
+	if "unlock_primary2" in ids:
 		pulse_cooldown = 0.0
 		for child: Node in get_children():
 			if child is RepulsionPulse:
 				child.process_mode = Node.PROCESS_MODE_DISABLED
 				child.queue_free()
-	if "unlock_mode2" in ids:
+	if "unlock_primary3" in ids:
 		gravity_cooldown = 0.0
 		if is_instance_valid(gravity_anchor):
 			gravity_anchor.process_mode = Node.PROCESS_MODE_DISABLED
 			gravity_anchor.queue_free()
 		gravity_anchor = null
 		laser_heat = 0.0
-		m2_kill = false
+		primary3_overheated = false
 		shield_recovery_remaining = 0.0
 		_reset_laser_charge()
 		_shield_act()
@@ -751,41 +759,47 @@ func _shield_deact() -> void:
 ## Restore a configured, nonempty shield unless dashing, charging a secondary or overheated.
 ## This also guards automatic recharge and the primary laser's idle shield recovery.
 func _shield_act() -> void:
-	if Modecontrol.mode == Modecontrol.MODE2 and fire_held:
+	if Modecontrol.mode == Modecontrol.PRIMARY3 and fire_held:
 		return
-	if (shield_conf and not shield_act and shield > 0 and not m2_kill
+	if (shield_conf and not shield_act and shield > 0 and not primary3_overheated
 		and shield_recovery_remaining <= 0.0 and not dashing and not secondary_charging):
 		shield_act = true
 		shield_skin.play_backwards()
 
 ## Add pickup energy scaled by the current shop energy multiplier.
 func _on_energy() -> void:
-	energy += int(BASE_PICKUP_ENERGY * Shopcontrol.energy_multi)
+	var amount: int = int(BASE_PICKUP_ENERGY * Shopcontrol.energy_multi)
+	energy += amount
+	Savecontrol.add_stat("energy_collected", amount)
 
 ## Apply the basic enemy contact damage type.
 func _on_hit() -> void:
-	damage_taken(BASIC, Signalbus.contact_position, Signalbus.contact_direction)
+	damage_taken(BASIC, Signalbus.contact_position, Signalbus.contact_direction,
+		Signalbus.contact_enemy)
 
 ## Apply railgun projectile damage.
 func _on_enemy_bullet_hit() -> void:
-	damage_taken(RAILGUN, Signalbus.contact_position, Signalbus.contact_direction)
+	damage_taken(RAILGUN, Signalbus.contact_position, Signalbus.contact_direction,
+		Signalbus.contact_enemy)
 
 ## Apply explosive mine damage.
 func _on_mine() -> void:
-	damage_taken(EXPLOSIVE, Signalbus.contact_position, Signalbus.contact_direction)
+	damage_taken(EXPLOSIVE, Signalbus.contact_position, Signalbus.contact_direction,
+		Signalbus.contact_enemy)
 
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
 ## A Harvester laser consumes the entire active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
 ## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
-		travel: Vector2 = Vector2.ZERO) -> void:
+		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
+		Savecontrol.add_stat("damage_taken", actual_damage)
 		damage_readout = DamageNumber.record(self, damage_readout, actual_damage, true)
 		var outward: Vector2 = _impact_normal(source, travel)
 		var color: Color = Impact.SHIELD_BLUE
@@ -800,6 +814,10 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 	else:
 		var previous_health: int = health
 		health = maxi(0, health - damage)
+		Savecontrol.add_stat("damage_taken", previous_health - health)
+		if health == 0:
+			fatal_enemy = attacker.duplicate()
+			fatal_attack = ["Contact Kill", "Railgun projectile", "Void bomb", "Energy laser"][type]
 		damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 		if type == RAILGUN:
 			var heading: Vector2 = travel.normalized()
@@ -906,7 +924,7 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 	healing_timer.wait_time = healdelay
 	shield_regen_timer.wait_time = 15.0
 	_refresh_laser_geometry()
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	reset_for_sandbox(energy_amount)
 
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
@@ -931,7 +949,7 @@ func reset_for_sandbox(energy_amount: int) -> void:
 	dash_cooldown_remaining = 0.0
 	gravity_cooldown = 0.0
 	pulse_cooldown = 0.0
-	m2_kill = false
+	primary3_overheated = false
 	shield_recovery_remaining = 0.0
 	_cancel_secondary_charge()
 	clear_active_secondary_effects()
@@ -968,6 +986,11 @@ func reset_for_sandbox(energy_amount: int) -> void:
 ## Advance the damage-delay timer or heal hull toward max_health.
 ## Stop the healing timer at capacity and check the live hull for death.
 func _on_healing_timer_timeout() -> void:
+	if not Wavecontrol.wave_active and not Wavecontrol.sandbox_mode:
+		return
+	var before: int = health
+	# A restored timer can have a shorter first interval than its normal cadence.
+	healing_timer.wait_time = healdelay / Shopcontrol.increase("hull_regen", 0.15)
 	if hit_timer > 0:
 		hit_timer -= 1
 	elif health < max_health:
@@ -975,10 +998,14 @@ func _on_healing_timer_timeout() -> void:
 	if health >= max_health:
 		health = max_health
 		healing_timer.stop()
+	Savecontrol.add_stat("hull_healed", health - before)
 	_check_hull_death()
 
 ## Regenerate shield toward max_shield, stop the timer at capacity and attempt activation.
 func _on_shield_regen_timeout() -> void:
+	if not Wavecontrol.wave_active and not Wavecontrol.sandbox_mode:
+		return
+	var before: int = shield
 	if not shield_conf:
 		shield_regen_timer.stop()
 		return
@@ -989,6 +1016,7 @@ func _on_shield_regen_timeout() -> void:
 		shield_regen_timer.stop()
 	else:
 		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
+	Savecontrol.add_stat("shield_recovered", shield - before)
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
@@ -997,19 +1025,19 @@ func handle_rotation(delta: float) -> void:
 	var cursor_heading: float = PlayerControlsScript.aim_rotation(
 		global_position, get_global_mouse_position(), global_rotation
 	)
-	if Modecontrol.mode != Modecontrol.MODE2:
+	if Modecontrol.mode != Modecontrol.PRIMARY3:
 		# Default and wave weapons retain immediate cursor aiming.
 		laser_aim_recovering = false
 		laser_release_elapsed = 0.0
 		global_rotation = cursor_heading
-	elif fire_held and !m2_kill:
+	elif fire_held and !primary3_overheated:
 		# Keep the laser's deliberately heavy turning during charge and fire.
 		laser_aim_recovering = true
 		laser_release_elapsed = 0.0
 		var charge_fraction: float = charge_time_m2 / _laser_charge_seconds()
 		var max_turn_rate: float = PlayerControlsScript.laser_turn_rate(
 			charge_fraction
-		) * Shopcontrol.increase("laser_turn", 0.1)
+		) * Shopcontrol.increase("primary3_turn", 0.1)
 		global_rotation = PlayerControlsScript.capped_aim_rotation(
 			global_rotation, cursor_heading, max_turn_rate, delta
 		)
@@ -1075,7 +1103,7 @@ func handle_movement(delta: float) -> void:
 			)
 		var movement_direction: Vector2 = PlayerControlsScript.screen_move_direction(input_vector)
 		var movement_speed: float = max_speed * harvester_mobility
-		if Modecontrol.mode == Modecontrol.MODE2 and fire_held and not m2_kill:
+		if Modecontrol.mode == Modecontrol.PRIMARY3 and fire_held and not primary3_overheated:
 			movement_speed *= LASER_MOVE_MULTIPLIER
 		var target_velocity: Vector2 = movement_direction * movement_speed
 		velocity = PlayerControlsScript.glide_velocity(
@@ -1096,20 +1124,20 @@ func handle_fire_modes() -> void:
 	):
 		mode_requests.clear()
 		return
-	var available: Array[int] = [Modecontrol.DEFAULT]
-	if Shopcontrol.bought_mode1:
-		available.append(Modecontrol.MODE1)
-	if Shopcontrol.bought_mode2:
-		available.append(Modecontrol.MODE2)
+	var available: Array[int] = [Modecontrol.PRIMARY1]
+	if Shopcontrol.bought_primary2:
+		available.append(Modecontrol.PRIMARY2)
+	if Shopcontrol.bought_primary3:
+		available.append(Modecontrol.PRIMARY3)
 	for action: StringName in mode_requests:
 		var selected: int = Modecontrol.mode
 		match action:
-			&"default_shooting":
-				selected = Modecontrol.DEFAULT
-			&"mode1_shooting":
-				selected = Modecontrol.MODE1
-			&"mode2_shooting":
-				selected = Modecontrol.MODE2
+			&"select_primary1":
+				selected = Modecontrol.PRIMARY1
+			&"select_primary2":
+				selected = Modecontrol.PRIMARY2
+			&"select_primary3":
+				selected = Modecontrol.PRIMARY3
 			&"next_weapon":
 				selected = PlayerControlsScript.cycle_mode(available, selected, 1)
 			&"previous_weapon":
@@ -1119,26 +1147,26 @@ func handle_fire_modes() -> void:
 	mode_requests.clear()
 
 var frameindex_m2: int = 0
-var firing_m2: bool = false
-var m2_kill: bool = false
+var primary3_firing: bool = false
+var primary3_overheated: bool = false
 var charge_time_m2: float = 0.0
 
 ## Hide the laser and reset firing, charge, recoil and animation-frame state.
 func _reset_laser_charge() -> void:
 	laser_beam.visible = false
-	firing_m2 = false
+	primary3_firing = false
 	laser_recoil_applied = false
 	charge_time_m2 = 0.0
 	frameindex_m2 = 0
 
 ## Enter thermal lockout for any source of heat; suppress the shield until recovery completes.
 func _enter_overheat() -> void:
-	m2_kill = true
+	primary3_overheated = true
 	shield_recovery_remaining = 0.0
 	_shield_deact()
 	_reset_laser_charge()
-	if Modecontrol.mode == Modecontrol.MODE2:
-		player_skin.play("CD_mode2")
+	if Modecontrol.mode == Modecontrol.PRIMARY3:
+		player_skin.play("primary3_cooldown")
 
 
 ## Advance the shield-only post-overheat delay; restore the shield when otherwise eligible.
@@ -1162,20 +1190,20 @@ func _update_laser_heat(delta: float) -> void:
 		var cooling_rate: float = LASER_COOL_PER_SECOND * Shopcontrol.increase("cooling", 0.12)
 		laser_heat = maxf(0.0, laser_heat - cooling_rate * delta)
 	anchor_heat_added = false
-	if m2_kill and laser_heat <= 0.0:
-		m2_kill = false
+	if primary3_overheated and laser_heat <= 0.0:
+		primary3_overheated = false
 		shield_recovery_remaining = OVERHEAT_SHIELD_RECOVERY
 		_reset_laser_charge()
-		if Modecontrol.mode == Modecontrol.MODE2:
-			player_skin.animation = "mode2"
+		if Modecontrol.mode == Modecontrol.PRIMARY3:
+			player_skin.animation = "primary3"
 			player_skin.frame = 0
 
 ## Advance laser charge/fire and shield state, respecting overheat lockout.
 ## Apply one backward impulse on the first successful shot of each firing cycle.
-func mode2_control(delta: float) -> void:
-	if m2_kill:
-		if player_skin.animation != "CD_mode2":
-			player_skin.play("CD_mode2")
+func primary3_control(delta: float) -> void:
+	if primary3_overheated:
+		if player_skin.animation != "primary3_cooldown":
+			player_skin.play("primary3_cooldown")
 		return
 	if fire_held:
 		if shield > 0:
@@ -1183,19 +1211,19 @@ func mode2_control(delta: float) -> void:
 		charge_time_m2 = minf(_laser_charge_seconds(), charge_time_m2 + delta)
 		frameindex_m2 = mini(laser_last_frame,
 			roundi(charge_time_m2 / _laser_charge_seconds() * float(laser_last_frame)))
-		if !firing_m2:
+		if !primary3_firing:
 			player_skin.frame = frameindex_m2
 		if charge_time_m2 >= _laser_charge_seconds():
-			if !firing_m2:
-				player_skin.play("Stage2_mode2")
-			firing_m2 = true
+			if !primary3_firing:
+				player_skin.play("primary3_stage2")
+			primary3_firing = true
 			laser_fired_this_tick = fire()
 			if laser_fired_this_tick and not laser_recoil_applied:
 				velocity += Vector2.DOWN.rotated(global_rotation) * LASER_RECOIL_SPEED
 				laser_recoil_applied = true
 		return
 	_reset_laser_charge()
-	player_skin.animation = "mode2"
+	player_skin.animation = "primary3"
 	player_skin.frame = 0
 	if shield_conf:
 		_shield_act()
@@ -1204,7 +1232,7 @@ var frameindex_m1: int = 0
 var charge_time_m1: float = 0.0
 
 ## Advance wave-shot charge using elapsed seconds, update its animation and fire when fully charged and allowed.
-func mode1_control(delta: float) -> void:
+func primary2_control(delta: float) -> void:
 	if fire_held:
 		charge_time_m1 = minf(_wave_charge_seconds(), charge_time_m1 + delta)
 		frameindex_m1 = mini(wave_last_frame,
@@ -1220,7 +1248,7 @@ func mode1_control(delta: float) -> void:
 		charge_time_m1 = 0.0
 		frameindex_m1 = 0
 		player_skin.frame = 0
-		player_skin.animation = "mode1"
+		player_skin.animation = "primary2"
 
 var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
@@ -1230,16 +1258,18 @@ func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
 	var shot_cost: int = energy_cost
-	if Modecontrol.mode == Modecontrol.MODE2:
+	if Modecontrol.mode == Modecontrol.PRIMARY3:
 		shot_cost = Shopcontrol.laser_energy_cost(laser_heat / maxoverheat)
 	if energy < shot_cost:
 		Signalbus.energy_low.emit()
 		return false
 	energy -= shot_cost
+	Savecontrol.add_stat("energy_consumed", shot_cost)
+	Savecontrol.add_stat(Savecontrol.PRIMARY_STATS[Modecontrol.mode], 1)
 	var cooldown: float = delay
-	if Modecontrol.mode == Modecontrol.DEFAULT:
-		cooldown /= Shopcontrol.increase("fire_rate", 0.1)
-	elif Modecontrol.mode == Modecontrol.MODE1:
+	if Modecontrol.mode == Modecontrol.PRIMARY1:
+		cooldown /= Shopcontrol.increase("primary1_fire_rate", 0.1)
+	elif Modecontrol.mode == Modecontrol.PRIMARY2:
 		cooldown *= 0.05
 	shot_timer.start(cooldown)
 	Signalbus.shot.emit()
@@ -1248,37 +1278,37 @@ func fire() -> bool:
 
 ## Return whether the requested combat configuration has been unlocked for this run.
 func _mode_unlocked(mode: int) -> bool:
-	return (mode == Modecontrol.DEFAULT or (mode == Modecontrol.MODE1 and Shopcontrol.bought_mode1)
-		or (mode == Modecontrol.MODE2 and Shopcontrol.bought_mode2))
+	return (mode == Modecontrol.PRIMARY1 or (mode == Modecontrol.PRIMARY2 and Shopcontrol.bought_primary2)
+		or (mode == Modecontrol.PRIMARY3 and Shopcontrol.bought_primary3))
 
 ## Return the full-charge time of the current dash or anchor, including upgrades.
 func _secondary_charge_seconds() -> float:
-	var track: String = "anchor_charge" if secondary_mode == Modecontrol.MODE2 else "dash_charge"
+	var track: String = "alternate3_charge" if secondary_mode == Modecontrol.PRIMARY3 else "alternate1_charge"
 	return Secondary.CHARGE_SECONDS / Shopcontrol.increase(track, 0.12)
 
 ## Return the upgraded dash speed; its travel distance is separately controlled.
 func _dash_speed() -> float:
-	return DASH_SPEED * Shopcontrol.increase("dash_speed", 0.1)
+	return DASH_SPEED * Shopcontrol.increase("alternate1_speed", 0.1)
 
 ## Return the upgraded wave primary charge time in seconds.
 func _wave_charge_seconds() -> float:
-	return MODE1_CHARGE_TIME / Shopcontrol.increase("wave_charge", 0.12)
+	return MODE1_CHARGE_TIME / Shopcontrol.increase("primary2_charge", 0.12)
 
 ## Return the upgraded laser primary charge time in seconds.
 func _laser_charge_seconds() -> float:
-	return LASER_CHARGE_TIME / Shopcontrol.increase("laser_charge", 0.12)
+	return LASER_CHARGE_TIME / Shopcontrol.increase("primary3_charge", 0.12)
 
 ## Return required energy for a pulse; reductions never make the activation free.
 func _pulse_energy_cost() -> int:
-	return maxi(1, Secondary.PULSE_ENERGY_COST - Shopcontrol.upgrade_level("stun_energy"))
+	return maxi(1, Secondary.PULSE_ENERGY_COST - Shopcontrol.upgrade_level("alternate2_energy"))
 
 ## Return required energy for a gravity well, bounded below by one unit.
 func _anchor_energy_cost() -> int:
-	return maxi(1, Secondary.ANCHOR_ENERGY_COST - Shopcontrol.upgrade_level("anchor_energy"))
+	return maxi(1, Secondary.ANCHOR_ENERGY_COST - Shopcontrol.upgrade_level("alternate3_energy"))
 
 ## Match the continuous beam and particles to purchased range; preserve authored widths.
 func _refresh_laser_geometry() -> void:
-	var length: float = Shopcontrol.projectile_range(Modecontrol.MODE2)
+	var length: float = Shopcontrol.projectile_range(Modecontrol.PRIMARY3)
 	var base_widths: Dictionary = {"OuterGlow": 46.0, "BlueBand": 24.0, "Core": 10.0}
 	for part_name: String in base_widths:
 		var part: Line2D = laser_beam.get_node(part_name)
@@ -1287,3 +1317,38 @@ func _refresh_laser_geometry() -> void:
 	var pixels: Node2D = laser_beam.get_node("BeamPixels")
 	pixels.beam_length = length
 	pixels.beam_width = 24.0
+
+	
+## Freeze regeneration timers during campaign preparation, retaining remaining delay.
+func _pause_regeneration(_wave: int) -> void:
+	if not Wavecontrol.sandbox_mode:
+		healing_timer.paused = true
+		shield_regen_timer.paused = true
+
+## Resume regeneration only once combat starts.
+func _resume_regeneration(_wave: int) -> void:
+	healing_timer.paused = false
+	shield_regen_timer.paused = false
+
+## Rebuild cached ship capacities and movement from restored levels, then restore exact points.
+func restore_campaign_resources(snapshot: Dictionary) -> void:
+	max_health = BASE_HULL + 10 * Shopcontrol.upgrade_level("hull")
+	max_speed = BASE_MAX_SPEED * Shopcontrol.increase("move_speed", 0.08)
+	acceleration = PlayerControlsScript.GLIDE_ACCELERATION * Shopcontrol.increase("acceleration", 0.12)
+	maxoverheat = BASE_HEAT_CAPACITY * Shopcontrol.increase("heat_capacity", 0.1)
+	healing_timer.wait_time = healdelay / Shopcontrol.increase("hull_regen", 0.15)
+	_on_shield()
+	health = clampi(snapshot.health, 1, max_health)
+	shield = clampi(snapshot.shield, 0, max_shield)
+	energy = snapshot.energy
+	hit_timer = maxf(0.0, float(snapshot.get("hit_delay", 0.0)))
+	if shield == 0:
+		shield_act = false
+		shield_skin.frame = 7
+	if health < max_health:
+		healing_timer.start(maxf(0.001, float(snapshot.get("hull_wait", healdelay))))
+	if shield < max_shield:
+		var delay_seconds: float = 15.0 * Shopcontrol.reduction("shield_delay", 0.1)
+		shield_regen_timer.start(maxf(0.001, float(snapshot.get("shield_wait", delay_seconds))))
+	_pause_regeneration(0)
+	_refresh_laser_geometry()

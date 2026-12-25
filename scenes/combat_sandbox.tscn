@@ -1,7 +1,11 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cffj2y1wom5ye"]
 
-[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1_arena"]
-[ext_resource type="Script" path="res://scripts/sandbox/combat_sandbox.gd" id="2_sandbox"]
+[ext_resource type="PackedScene" uid="uid://ymh374d61pbd" path="res://scenes/main.tscn" id="1_arena"]
+[ext_resource type="Script" uid="uid://dn1aolmih1qgs" path="res://scripts/sandbox/combat_sandbox.gd" id="2_sandbox"]
 
-[node name="CombatSandbox" instance=ExtResource("1_arena")]
+[node name="CombatSandbox" unique_id=1276815137 instance=ExtResource("1_arena")]
 script = ExtResource("2_sandbox")
+
+[node name="EnemySpawnLocation" parent="EnemySpawn" parent_id_path=PackedInt32Array(1069572321) index="0" unique_id=2120266173]
+position = Vector2(1775, 0)
+rotation = 1.5707964

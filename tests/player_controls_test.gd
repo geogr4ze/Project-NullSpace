@@ -4,10 +4,10 @@ extends Node
 const Controls = preload("res://scripts/combat/player_controls.gd")
 const Player = preload("res://scripts/player.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
-const Anchor = preload("res://scripts/combat/gravity_anchor.gd")
+const Anchor = preload("res://scripts/combat/alternate3_well.gd")
 const AimIndicator = preload("res://scripts/visuals/secondary_aim_indicator.gd")
-const EnergyBall = preload("res://scripts/visuals/gravity_energy_ball.gd")
-const Pulse = preload("res://scripts/combat/repulsion_pulse.gd")
+const EnergyBall = preload("res://scripts/visuals/alternate3_charge.gd")
+const Pulse = preload("res://scripts/combat/alternate2_pulse.gd")
 var failures: int = 0
 
 ## Defer control tests until scene-tree initialization.
@@ -117,16 +117,16 @@ func _run() -> void:
 	_check(_mapped_to_key("strafe_right", KEY_D), "D is mapped to strafe_right")
 	_check(_mapped_to_key("move_forward", KEY_W), "W remains forward")
 	_check(_mapped_to_key("move_backward", KEY_S), "S remains backward")
-	_check(_mapped_to_mouse("Fire", MOUSE_BUTTON_LEFT), "Fire uses left click")
+	_check(_mapped_to_mouse("fire", MOUSE_BUTTON_LEFT), "Fire uses left click")
 	_check(_mapped_to_mouse("secondary_ability", MOUSE_BUTTON_RIGHT), "Alternate mode uses right click")
 	_check(not InputMap.has_action("secondary_charge"), "No separate charge key is needed")
-	_check(not _mapped_to_key("Fire", KEY_SPACE), "Space does not fire either attack")
+	_check(not _mapped_to_key("fire", KEY_SPACE), "Space does not fire either attack")
 	_check(not _mapped_to_key("secondary_ability", KEY_E), "E does not activate secondary")
 	_check(_mapped_to_mouse("next_weapon", MOUSE_BUTTON_WHEEL_DOWN), "Scroll down advances")
 	_check(_mapped_to_mouse("previous_weapon", MOUSE_BUTTON_WHEEL_UP), "Scroll up reverses")
-	_check(_mapped_to_key("default_shooting", KEY_1), "1 selects default")
-	_check(_mapped_to_key("mode1_shooting", KEY_2), "2 selects wave")
-	_check(_mapped_to_key("mode2_shooting", KEY_3), "3 selects laser")
+	_check(_mapped_to_key("select_primary1", KEY_1), "1 selects default")
+	_check(_mapped_to_key("select_primary2", KEY_2), "2 selects wave")
+	_check(_mapped_to_key("select_primary3", KEY_3), "3 selects laser")
 	_check(Controls.cycle_mode([0, 1, 2], 2, 1) == 0, "Cycle wraps forward")
 	_check(Controls.cycle_mode([0, 1, 2], 0, -1) == 2, "Cycle wraps backward")
 	_check(Controls.cycle_mode([0, 2], 0, 1) == 2, "Cycle skips locked wave")
@@ -143,8 +143,8 @@ func _run() -> void:
 func _test_gameplay_inputs() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
-	Shopcontrol.bought_mode1 = true
-	Shopcontrol.bought_mode2 = true
+	Shopcontrol.bought_primary2 = true
+	Shopcontrol.bought_primary3 = true
 	Shopcontrol.bought_blades = true
 	Shopcontrol.bought_shield = true
 	Wavecontrol.reset_run()
@@ -160,25 +160,25 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.MODE2, "Two scroll notches select laser")
+	_check(Modecontrol.mode == Modecontrol.PRIMARY3, "Two scroll notches select laser")
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Scroll down wraps to default")
+	_check(Modecontrol.mode == Modecontrol.PRIMARY1, "Scroll down wraps to default")
 	_send_mouse(MOUSE_BUTTON_WHEEL_UP, true, arena)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.MODE2, "Scroll up wraps to laser")
+	_check(Modecontrol.mode == Modecontrol.PRIMARY3, "Scroll up wraps to laser")
 
 	var key_event: InputEventKey = InputEventKey.new()
 	key_event.physical_keycode = KEY_2
 	key_event.pressed = true
 	get_viewport().push_input(key_event, true)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.MODE1, "2 selects wave through viewport input")
-	Shopcontrol.bought_mode2 = false
+	_check(Modecontrol.mode == Modecontrol.PRIMARY2, "2 selects wave through viewport input")
+	Shopcontrol.bought_primary3 = false
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Wheel skips locked laser")
-	Shopcontrol.bought_mode2 = true
+	_check(Modecontrol.mode == Modecontrol.PRIMARY1, "Wheel skips locked laser")
+	Shopcontrol.bought_primary3 = true
 
 	var original_energy: int = player.energy
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
@@ -186,7 +186,7 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player._physics_process(1.0 / 60.0)
 	_check(player.energy == original_energy - player.energy_cost, "Left click fires a shot")
-	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Cannot switch weapons while firing")
+	_check(Modecontrol.mode == Modecontrol.PRIMARY1, "Cannot switch weapons while firing")
 	_check(is_equal_approx(player.shot_timer.remaining, 0.5), "Stock cooldown is half a second")
 	player._physics_process(0.6)
 	_check(player.energy == original_energy - player.energy_cost,
@@ -205,7 +205,7 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	Shopcontrol.shop_open = true
 	Shopcontrol.shopmoney = 1000.0
-	_check(Shopcontrol.buy("autofire") and Shopcontrol.buy("fire_rate"),
+	_check(Shopcontrol.buy("primary1_autofire") and Shopcontrol.buy("primary1_fire_rate"),
 		"Automatic fire and firing frequency are independent purchases")
 	Shopcontrol.shop_open = false
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
@@ -219,7 +219,7 @@ func _test_gameplay_inputs() -> void:
 	_check(not player.fire_held, "Releasing left click stops holding Fire")
 
 	# Both charge weapons still respond to the same held Fire input and release.
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	original_energy = player.energy
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player._physics_process(player.MODE1_CHARGE_TIME)
@@ -229,17 +229,17 @@ func _test_gameplay_inputs() -> void:
 	player._physics_process(1.0 / 60.0)
 	_check(is_zero_approx(player.charge_time_m1), "Wave charge resets on release")
 
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	original_energy = player.energy
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player._physics_process(player.LASER_CHARGE_TIME)
-	_check(player.firing_m2 and player.energy < original_energy,
+	_check(player.primary3_firing and player.energy < original_energy,
 		"Holding left click charges and fires the laser")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player._physics_process(1.0 / 60.0)
-	_check(not player.firing_m2 and is_zero_approx(player.charge_time_m2),
+	_check(not player.primary3_firing and is_zero_approx(player.charge_time_m2),
 		"Laser stops and resets charge on release")
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 
 	# Click a real GUI surface; gameplay must not receive the press or start a shot.
 	var overlay: Button = Button.new()
@@ -274,7 +274,7 @@ func _test_gameplay_inputs() -> void:
 ## Verify the laser slows steering during charge/fire and recoils once per successful burst.
 ## Reset the fixture to its initial weapon, heat and velocity afterward.
 func _test_laser_mobility(player: Player) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.global_position = Vector2(800, 450)
 	player.global_rotation = PI / 2.0
 	player.velocity = Vector2.ZERO
@@ -290,16 +290,16 @@ func _test_laser_mobility(player: Player) -> void:
 	player.global_rotation = 0.0
 	player.velocity = Vector2.ZERO
 	player.shot_timer.advance(10.0)
-	player.mode2_control(player.LASER_CHARGE_TIME)
+	player.primary3_control(player.LASER_CHARGE_TIME)
 	_check(player.laser_fired_this_tick and player.velocity.is_equal_approx(
 		Vector2.DOWN * player.LASER_RECOIL_SPEED), "First successful shot recoils backward")
 	var recoil: Vector2 = player.velocity
 	player.shot_timer.advance(1.0)
-	player.mode2_control(0.02)
+	player.primary3_control(0.02)
 	_check(player.laser_fired_this_tick and player.velocity.is_equal_approx(recoil),
 		"Sustained fire never repeats the initial recoil")
 	player.fire_held = false
-	player.mode2_control(0.0)
+	player.primary3_control(0.0)
 	_check(not player.laser_recoil_applied, "Releasing primary resets recoil for the next burst")
 	player.velocity = Vector2.ZERO
 	Input.action_press(&"move_forward")
@@ -309,11 +309,11 @@ func _test_laser_mobility(player: Player) -> void:
 		"Releasing the laser restores normal movement target")
 	player.velocity = Vector2.ZERO
 	player.laser_heat = 0.0
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 
 ## Verify left-click routing, cancellation and fresh-button rearming in the arena.
 func _test_charge_input(player: Player, arena: Vector2) -> void:
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player.shield_conf = true
 	player.shield_act = true
 	var original_energy: int = player.energy
@@ -362,7 +362,7 @@ func _test_charge_input(player: Player, arena: Vector2) -> void:
 	_check(not player.secondary_charging and not player.dashing and not player.secondary_alt_active,
 		"Second right-click cancels a queued charge before physics")
 	# Switching to alternate mode interrupts a normal primary laser charge without spending energy.
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	player._physics_process(0.2)
 	_check(player.charge_time_m2 > 0.0, "Primary laser begins charging")
@@ -374,11 +374,11 @@ func _test_charge_input(player: Player, arena: Vector2) -> void:
 	player._physics_process(0.2)
 	_check(is_zero_approx(player.charge_time_m2), "Primary does not restart while left-click is held")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 
 ## Verify charge duration, shield state, cursor preview, tap distance and exact dash travel.
 func _test_dash(player: Player, arena: Vector2) -> void:
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player.global_position = Vector2(350, 350)
 	player.shield_conf = true
 	player.shield_act = true
@@ -425,7 +425,7 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 	player.shield_skin.stop()
 	_send_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, arena)
 	player.handle_fire_modes()
-	_check(Modecontrol.mode == Modecontrol.DEFAULT, "Mode switching is blocked during charge")
+	_check(Modecontrol.mode == Modecontrol.PRIMARY1, "Mode switching is blocked during charge")
 
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	player.secondary_control(0.0)
@@ -512,7 +512,7 @@ func _test_dash(player: Player, arena: Vector2) -> void:
 ## Verify the expanded dash range, visual-only shake and exact three-second full-charge hold.
 ## A successful timeout consumes energy once; cancellation or failed activation resets all visuals.
 func _test_dash_timeout(player: Player, arena: Vector2) -> void:
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player.global_position = Vector2(800, 450)
 	player.shield_skin.stop()
 	player.velocity = Vector2.ZERO
@@ -582,7 +582,7 @@ func _test_dash_timeout(player: Player, arena: Vector2) -> void:
 
 ## Verify laser-only placement, capped/tap ranges, cooldown and enemy attraction without heat changes.
 func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.shield_skin.stop()
 	player.global_position = Vector2(300, 350)
 	player.laser_heat = 1.5
@@ -596,7 +596,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	_check(not player.shield_act, "Gravity anchor charge retracts the shield")
 	_check(not player.dash_ship_form.visible and player.player_skin.visible,
 		"Gravity charging preserves the normal laser ship")
-	player.mode2_control(0.1)
+	player.primary3_control(0.1)
 	player._on_shield_regen_timeout()
 	_check(not player.shield_act, "Idle laser and recharge cannot reactivate a charging shield")
 	player._update_aim_preview(0.2)
@@ -674,8 +674,8 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 		EnergyBall.inward_radius(Ability.ANCHOR_RADIUS, 8.0, 0.8), "Gravity pulse moves inward")
 	_check(EnergyBall.inward_alpha(0.2) > EnergyBall.inward_alpha(0.8) and
 		is_zero_approx(EnergyBall.inward_alpha(1.0)), "Inward pixels fade toward the core")
-	main.call("spawn_enemy", Wavecontrol.BASIC)
-	main.call("spawn_enemy", Wavecontrol.TANK)
+	main.call("spawn_enemy", Wavecontrol.ENEMY1)
+	main.call("spawn_enemy", Wavecontrol.ENEMY4)
 	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemy_ai")
 	var basic: EnemyShip = enemies[-2] as EnemyShip
 	var tank: EnemyShip = enemies[-1] as EnemyShip
@@ -732,7 +732,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 		"Cancelled charge starts no cooldown and spawns no anchor")
 	_check_movement_available(player, "Cancelling a full anchor charge restores movement")
 	# Cancellation respects the existing laser lockout, even if the shield has energy.
-	player.m2_kill = true
+	player.primary3_overheated = true
 	player.shield_act = false
 	_toggle_alt(arena)
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
@@ -740,7 +740,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 	_toggle_alt(arena)
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	_check(not player.shield_act, "Cancellation does not bypass laser overheat shield lockout")
-	player.m2_kill = false
+	player.primary3_overheated = false
 	player._shield_act()
 	basic.free()
 	tank.free()
@@ -748,7 +748,7 @@ func _test_anchor(player: Player, main: Node2D, arena: Vector2) -> void:
 ## Verify exact-capacity and insufficient-capacity throws, the five-second full-charge timeout,
 ## and independent post-overheat shield recovery. Reset all changed player state afterward.
 func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.gravity_cooldown = 0.0
 	player.laser_heat = player.maxoverheat * 0.66
 	player.velocity = Vector2.ZERO
@@ -768,7 +768,7 @@ func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
 	_check(is_instance_valid(player.gravity_anchor) and not player.secondary_charging
 		and not player.secondary_held and not player.secondary_alt_active,
 		"Five seconds at full charge automatically launches and returns to primary")
-	_check(player.m2_kill and not player.shield_act
+	_check(player.primary3_overheated and not player.shield_act
 		and is_equal_approx(player.laser_heat, player.maxoverheat),
 		"Exactly the remaining heat capacity triggers lockout")
 	_check(player.energy == energy_before - Ability.ANCHOR_ENERGY_COST,
@@ -780,11 +780,11 @@ func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
 	player.laser_fired_this_tick = false
 	player._update_laser_heat(0.0)
 	player._update_laser_heat(10.0)
-	_check(not player.m2_kill and not player.shield_act,
+	_check(not player.primary3_overheated and not player.shield_act,
 		"Weapon lockout ends before shield recovery")
 	_check(player.energy == energy_before - Ability.ANCHOR_ENERGY_COST,
 		"Lockout rejection and passive cooling do not consume more energy")
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player._shield_act()
 	player._on_shield_regen_timeout()
 	_check(not player.shield_act, "Switching mode and regenerating cannot bypass the delay")
@@ -792,7 +792,7 @@ func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
 	_check(not player.shield_act, "Shield remains offline until delay expires")
 	player._advance_shield_recovery(0.02)
 	_check(player.shield_act, "Eligible shield restores after the extra delay")
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.laser_heat = player.maxoverheat * 0.66
 	player.secondary_alt_active = true
 	player.secondary_held = true
@@ -808,32 +808,32 @@ func _test_anchor_heat_and_timeout(player: Player, arena: Vector2) -> void:
 
 ## Verify that charging and failed wave shots produce no impulse, while each successful shot does.
 func _test_wave_recoil(player: Player) -> void:
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	player.global_rotation = 0.0
 	player.velocity = Vector2.ZERO
 	player.fire_held = true
 	player.charge_time_m1 = 0.0
 	player.shot_timer.advance(10.0)
-	player.mode1_control(player.MODE1_CHARGE_TIME * 0.5)
+	player.primary2_control(player.MODE1_CHARGE_TIME * 0.5)
 	_check(player.velocity.is_zero_approx(), "Charging wave does not recoil")
-	player.mode1_control(player.MODE1_CHARGE_TIME * 0.5)
+	player.primary2_control(player.MODE1_CHARGE_TIME * 0.5)
 	_check(player.velocity.is_equal_approx(Vector2.DOWN * player.WAVE_RECOIL_SPEED),
 		"Successful wave shot recoils backward")
 	player.fire_held = false
-	player.mode1_control(0.0)
+	player.primary2_control(0.0)
 	player.velocity = Vector2.ZERO
 
 
 ## Verify an instant right-click pulse, enlarged radius, cooldown and concurrent primary input.
 func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	_toggle_alt(arena)
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	_check(not player.secondary_alt_active and player._selected_crosshair() == player.crosshair,
 		"Entering wave mode exits charged alternate selection")
 	player.shield_skin.stop()
-	main.call("spawn_enemy", Wavecontrol.BASIC)
-	main.call("spawn_enemy", Wavecontrol.BASIC)
+	main.call("spawn_enemy", Wavecontrol.ENEMY1)
+	main.call("spawn_enemy", Wavecontrol.ENEMY1)
 	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemy_ai")
 	var inner: EnemyShip = enemies[-2] as EnemyShip
 	var outer: EnemyShip = enemies[-1] as EnemyShip
@@ -869,10 +869,10 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 	player.dash_control(Ability.PULSE_COOLDOWN * 0.25)
 	player._update_aim_preview()
 	_check(is_equal_approx(player.aim_indicator.fraction, 0.25), "Wave cooldown refills correctly")
-	Modecontrol.set_mode(Modecontrol.DEFAULT)
+	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player._update_aim_preview()
 	_check(not player.aim_indicator.cooling_down, "Switching to a ready mode hides cooldown")
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	player._update_aim_preview()
 	_check(player.aim_indicator.cooling_down and is_equal_approx(player.aim_indicator.fraction, 0.25),
 		"Returning to wave shows its independent cooldown")
@@ -886,9 +886,9 @@ func _test_pulse(player: Player, main: Node2D, arena: Vector2) -> void:
 ## Verify exact alternate costs, HUD feedback, insufficient energy guards, charge cancellation,
 ## exact-capacity thermal lockout and cost-free cooling with zero or positive energy.
 func _test_secondary_energy(player: Player, main: Node2D, arena: Vector2) -> void:
-	var energy_label: Label = main.get_node("UI/EnergyCount")
+	var energy_label: Label = main.get_node("game_hud/energy_count")
 	Shopcontrol.bought_shield = true
-	Modecontrol.set_mode(Modecontrol.MODE1)
+	Modecontrol.set_mode(Modecontrol.PRIMARY2)
 	player.reset_for_sandbox(9)
 	var before: int = player.get_child_count()
 	_check(not player._try_repulsion_pulse() and player.energy == 9
@@ -905,7 +905,7 @@ func _test_secondary_energy(player: Player, main: Node2D, arena: Vector2) -> voi
 	_check(not player._try_repulsion_pulse() and player.energy == 25,
 		"Repeated pulse during cooldown charges nothing")
 
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	player.reset_for_sandbox(14)
 	player.secondary_alt_active = true
 	player._begin_secondary()
@@ -936,13 +936,13 @@ func _test_secondary_energy(player: Player, main: Node2D, arena: Vector2) -> voi
 	player.laser_heat = player.maxoverheat * 0.65
 	_check(player._try_launch_anchor(arena, 1.0) and player.energy == 0
 		and player.gravity_cooldown == Ability.ANCHOR_COOLDOWN
-		and player.m2_kill and is_equal_approx(player.laser_heat, player.maxoverheat),
+		and player.primary3_overheated and is_equal_approx(player.laser_heat, player.maxoverheat),
 		"Successful anchor deducts exactly 15 energy and still triggers exact-capacity lockout")
 	_check(energy_label.text == "0 — Out of energy", "Anchor immediately updates live HUD")
 	player._update_laser_heat(0.0)
 	player._update_laser_heat(10.0)
 	_check(player.energy == 0 and is_zero_approx(player.laser_heat)
-		and not player.m2_kill and player.shield_recovery_remaining > 0.0,
+		and not player.primary3_overheated and player.shield_recovery_remaining > 0.0,
 		"Free cooling exits thermal lockout even with no energy")
 	player.energy = 30
 	player.laser_heat = 1.5

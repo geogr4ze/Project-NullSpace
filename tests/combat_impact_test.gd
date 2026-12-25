@@ -3,8 +3,8 @@ extends Node
 const Main = preload("res://scripts/main.gd")
 const Player = preload("res://scripts/player.gd")
 const Sandbox = preload("res://scripts/sandbox/combat_sandbox.gd")
-const Projectile = preload("res://scripts/bullet.gd")
-const LaserFeedback = preload("res://scripts/visuals/laser_contact.gd")
+const Projectile = preload("res://scripts/player_projectile.gd")
+const LaserFeedback = preload("res://scripts/visuals/primary3_contact.gd")
 
 var failures: int = 0
 
@@ -80,11 +80,11 @@ func _test_player_shield(main: Main) -> void:
 
 ## Verify a standard hit emits blue debris independently of its existing damage and pierce.
 func _test_blue_hull_hit(main: Main) -> void:
-	main.spawn_enemy(Wavecontrol.BASIC)
+	main.spawn_enemy(Wavecontrol.ENEMY1)
 	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1]
 	enemy.set_physics_process(false)
 	var shot: Projectile = main.bullet_scene.instantiate()
-	shot.configure_mode(Modecontrol.DEFAULT)
+	shot.configure_mode(Modecontrol.PRIMARY1)
 	main.add_child(shot)
 	shot.set_physics_process(false)
 	var hull: int = enemy.health
@@ -120,7 +120,7 @@ func _test_enemy_destruction(main: Main) -> void:
 			and wreck.fragments.size() >= 4 and wreck.fragments.size() <= 5
 			and wreck.momentum == Vector2(40.0, -20.0)
 			and wreck.texture != null, "Detached four/five-piece actual-art wreck: %d" % type)
-		if type != Wavecontrol.HARVESTER:
+		if type != Wavecontrol.ENEMY7:
 			_check(wreck.texture == sprite, "Wreck preserves the current authored frame")
 		else:
 			_check(wreck.texture.get_image().get_used_rect().has_area(),
@@ -184,7 +184,7 @@ func _check_fragment_art(wreck: ShipDestruction) -> void:
 ## Create a real laser projectile, applying only its registered contact to the target.
 func _laser_shot(main: Main, enemy: EnemyShip, damage: int) -> Projectile:
 	var shot: Projectile = main.bullet_scene.instantiate()
-	shot.configure_mode(Modecontrol.MODE2)
+	shot.configure_mode(Modecontrol.PRIMARY3)
 	main.add_child(shot)
 	shot.set_physics_process(false)
 	shot.linear_velocity = Vector2.RIGHT * 1000.0
@@ -196,7 +196,7 @@ func _laser_shot(main: Main, enemy: EnemyShip, damage: int) -> Projectile:
 
 ## Exercise sustained shield and hull contacts without stacking effects or moving the physics hull.
 func _test_laser_contact(main: Main) -> void:
-	main.spawn_enemy(Wavecontrol.TANK)
+	main.spawn_enemy(Wavecontrol.ENEMY4)
 	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1]
 	enemy.set_physics_process(false)
 	var original: int = enemy.health

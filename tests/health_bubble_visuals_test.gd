@@ -1,10 +1,10 @@
 extends Node
 
 const Energy = preload("res://scenes/energy.tscn")
-const Bullet = preload("res://scenes/bullet.tscn")
-const Mine = preload("res://scenes/enemy_mine.tscn")
-const AI = preload("res://scripts/ai/harvester.gd")
-const ReleaseVisual = preload("res://scripts/visuals/harvester_bubble_release.gd")
+const Bullet = preload("res://scenes/player_projectile.tscn")
+const Mine = preload("res://scenes/enemy6_mine.tscn")
+const AI = preload("res://scripts/ai/enemy7.gd")
+const ReleaseVisual = preload("res://scripts/visuals/enemy7_bubble_release.gd")
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 
 var failures: int = 0
@@ -49,7 +49,7 @@ func _verify_easing() -> void:
 
 ## Damage, heal and enhance a real ship; confirm that death and bar fading are not delayed.
 func _verify_enemy_bar(arena: Node2D, center: Vector2) -> void:
-	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.TANK, -1, -1,
+	var tank: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY4, -1, -1,
 		center + Vector2(220, 0))
 	tank.set_physics_process(false)
 	tank.set_process(false)
@@ -71,7 +71,7 @@ func _verify_enemy_bar(arena: Node2D, center: Vector2) -> void:
 	tank._process(5.0)
 	tank._process(0.4)
 	_check(is_equal_approx(tank.hpbar.self_modulate.a, 0.6), "Existing fade duration remains")
-	var support: EnemyShip = arena.spawn_enemy(Wavecontrol.SUPPORT, -1, -1,
+	var support: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY3, -1, -1,
 		tank.global_position + Vector2(80, 0))
 	support.set_physics_process(false)
 	support.support_field_active = true
@@ -123,7 +123,7 @@ func _verify_mine_bar(arena: Node2D, center: Vector2) -> void:
 ## Exercise capture, partial damage, break, interrupted capture and absorption.
 ## Check detached art survives collection and remains collision-free.
 func _verify_bubble(arena: Node2D, player: Node2D, center: Vector2) -> void:
-	var collector: EnemyShip = arena.spawn_enemy(Wavecontrol.HARVESTER, -1, -1,
+	var collector: EnemyShip = arena.spawn_enemy(Wavecontrol.ENEMY7, -1, -1,
 		center + Vector2(140, 100))
 	collector.set_physics_process(false)
 	var ai: Node2D = collector.harvester
@@ -213,7 +213,7 @@ func _claim(arena: Node2D, collector: EnemyShip, location: Vector2) -> RigidBody
 ## Spawn an ordinary projectile well away from the test bodies with specified damage.
 func _shot(arena: Node2D, damage: int) -> RigidBody2D:
 	var shot: RigidBody2D = Bullet.instantiate()
-	shot.configure_mode(Modecontrol.DEFAULT)
+	shot.configure_mode(Modecontrol.PRIMARY1)
 	shot.position = Vector2(-5000, -5000)
 	arena.add_child(shot)
 	shot.damage = damage

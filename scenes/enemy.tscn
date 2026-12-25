@@ -2,44 +2,44 @@
 
 [ext_resource type="Script" uid="uid://ds4aon3rw8rpv" path="res://scripts/enemy.gd" id="1_eyyi7"]
 [ext_resource type="Script" path="res://scripts/visuals/ship_glow.gd" id="50_glow"]
-[ext_resource type="Texture2D" uid="uid://c6fa2xijtjstw" path="res://assets/enemies/Enemy_basic.png" id="2_wsd4a"]
-[ext_resource type="Texture2D" uid="uid://dnkvm60fwlcma" path="res://assets/enemies/mine_ship/MineShip (5).png" id="3_07pct"]
-[ext_resource type="Texture2D" uid="uid://3t186vhshxbx" path="res://assets/enemies/railgun/Railgun Animation-2.png.png" id="3_mukef"]
+[ext_resource type="Texture2D" uid="uid://c6fa2xijtjstw" path="res://assets/enemies/enemy1_skin.png" id="2_wsd4a"]
+[ext_resource type="Texture2D" uid="uid://dnkvm60fwlcma" path="res://assets/enemies/enemy6/enemy6_skin_05.png" id="3_07pct"]
+[ext_resource type="Texture2D" uid="uid://3t186vhshxbx" path="res://assets/enemies/enemy5/enemy5_skin_02.png" id="3_mukef"]
 [ext_resource type="Theme" uid="uid://ccvaedgyc116f" path="res://resources/ui/hp_bar_theme.tres" id="3_yvp5j"]
-[ext_resource type="Texture2D" uid="uid://bdt2gkcmgwl8r" path="res://assets/enemies/railgun/Railgun Animation-1.png.png" id="4_2qaxb"]
-[ext_resource type="Texture2D" uid="uid://b1ms6itylw481" path="res://assets/enemies/Enemy_speed.png" id="4_k3s3g"]
-[ext_resource type="Texture2D" uid="uid://cfhwbaofqstsu" path="res://assets/enemies/mine_ship/MineShip (6).png" id="4_uq328"]
-[ext_resource type="Texture2D" uid="uid://c7wpiq7g86xd8" path="res://assets/enemies/railgun/Railgun Animation-3.png.png" id="5_7x4i2"]
-[ext_resource type="Texture2D" uid="uid://dafrvnm74vt3w" path="res://assets/enemies/mine_ship/MineShip (7).png" id="5_iq318"]
-[ext_resource type="Texture2D" uid="uid://dxxprxrbixyb7" path="res://assets/enemies/mine_ship/MineShip (8).png" id="6_7ltsu"]
-[ext_resource type="Texture2D" uid="uid://owij3qisfpto" path="res://assets/enemies/tank/Tank Animation + Shield-1.png.png" id="6_t3hhj"]
-[ext_resource type="Texture2D" uid="uid://dhkpwxb0nmgv3" path="res://assets/enemies/mine_ship/MineShip (9).png" id="7_h33j4"]
-[ext_resource type="Texture2D" uid="uid://l0ii5tvvlg7p" path="res://assets/enemies/support/Support Animation-1.png.png" id="7_hadhx"]
-[ext_resource type="Texture2D" uid="uid://cgfogtdxfa23k" path="res://assets/enemies/tank/Tank Animation + Shield-2.png.png" id="7_pk2x4"]
-[ext_resource type="Texture2D" uid="uid://7amaspb58qak" path="res://assets/enemies/support/Support Animation-2.png.png" id="8_3brvt"]
-[ext_resource type="Texture2D" uid="uid://cq8xob4yic0xg" path="res://assets/enemies/mine_ship/MineShip (1).png" id="8_bhisw"]
-[ext_resource type="Texture2D" uid="uid://shaad1i21acc" path="res://assets/enemies/tank/Tank Animation + Shield-3.png.png" id="8_mukef"]
-[ext_resource type="Texture2D" uid="uid://bc7l1voc2fb0s" path="res://assets/enemies/abilities/Warning_1.png" id="9_83h23"]
-[ext_resource type="Texture2D" uid="uid://c4j6vbn5iwwf2" path="res://assets/enemies/support/Support Animation-3.png.png" id="9_d3xy7"]
-[ext_resource type="Texture2D" uid="uid://c586jpm3xp13k" path="res://assets/enemies/mine_ship/MineShip (2).png" id="9_wlbp5"]
-[ext_resource type="Texture2D" uid="uid://c1aokj44tw540" path="res://assets/enemies/abilities/Warning_2.png" id="10_1ksyb"]
-[ext_resource type="Texture2D" uid="uid://blth1omfxgr46" path="res://assets/enemies/mine_ship/MineShip (3).png" id="10_5kscc"]
-[ext_resource type="Texture2D" uid="uid://bt54p72qdxlt4" path="res://assets/enemies/support/Support Animation-4.png.png" id="10_8vpro"]
-[ext_resource type="Texture2D" uid="uid://gpusnp2y8fky" path="res://assets/enemies/support/Support Animation-5.png.png" id="11_6hi5h"]
-[ext_resource type="Texture2D" uid="uid://dpbn1jgofjv10" path="res://assets/enemies/mine_ship/MineShip (4).png" id="11_gho5p"]
-[ext_resource type="Texture2D" uid="uid://c7bxepgn4i5xx" path="res://assets/enemies/abilities/Warning_3.png" id="11_t3hhj"]
-[ext_resource type="Texture2D" uid="uid://dqxkiu1augakn" path="res://assets/enemies/support/Support Animation-6.png.png" id="12_t4h4w"]
-[ext_resource type="Texture2D" uid="uid://cq3u50qykd24q" path="res://assets/enemies/support/Support Animation-7.png.png" id="13_l46x0"]
-[ext_resource type="Texture2D" uid="uid://n8eyktxy5v08" path="res://assets/enemies/abilities/Aoe_Support.png" id="21_hadhx"]
-[ext_resource type="Texture2D" uid="uid://bss881um474n" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-4.png.png" id="31_gho5p"]
-[ext_resource type="Texture2D" uid="uid://csuxao6gflxva" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-5.png.png" id="32_xl7wb"]
-[ext_resource type="Texture2D" uid="uid://c205f714f2hd5" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-6.png.png" id="33_eljib"]
-[ext_resource type="Texture2D" uid="uid://bkfccl22dp0ew" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-7.png.png" id="34_3pjt7"]
-[ext_resource type="Texture2D" uid="uid://c1n7lll4570pd" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-8.png.png" id="35_b5tyu"]
-[ext_resource type="Texture2D" uid="uid://gfynmtbrbyr" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-9.png.png" id="36_c256f"]
-[ext_resource type="Texture2D" uid="uid://60qp57wla3ui" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-10.png.png" id="37_2euev"]
-[ext_resource type="Texture2D" uid="uid://cxgl0mb84swmt" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-11.png.png" id="38_fdj5h"]
-[ext_resource type="Texture2D" uid="uid://bvgkmix374xbn" path="res://assets/enemies/abilities/shield/Tank Animation + Shield-12.png.png" id="39_ooexf"]
+[ext_resource type="Texture2D" uid="uid://bdt2gkcmgwl8r" path="res://assets/enemies/enemy5/enemy5_skin_01.png" id="4_2qaxb"]
+[ext_resource type="Texture2D" uid="uid://b1ms6itylw481" path="res://assets/enemies/enemy2_skin.png" id="4_k3s3g"]
+[ext_resource type="Texture2D" uid="uid://cfhwbaofqstsu" path="res://assets/enemies/enemy6/enemy6_skin_06.png" id="4_uq328"]
+[ext_resource type="Texture2D" uid="uid://c7wpiq7g86xd8" path="res://assets/enemies/enemy5/enemy5_skin_03.png" id="5_7x4i2"]
+[ext_resource type="Texture2D" uid="uid://dafrvnm74vt3w" path="res://assets/enemies/enemy6/enemy6_skin_07.png" id="5_iq318"]
+[ext_resource type="Texture2D" uid="uid://dxxprxrbixyb7" path="res://assets/enemies/enemy6/enemy6_skin_08.png" id="6_7ltsu"]
+[ext_resource type="Texture2D" uid="uid://owij3qisfpto" path="res://assets/enemies/enemy4/enemy4_skin_01.png" id="6_t3hhj"]
+[ext_resource type="Texture2D" uid="uid://dhkpwxb0nmgv3" path="res://assets/enemies/enemy6/enemy6_skin_09.png" id="7_h33j4"]
+[ext_resource type="Texture2D" uid="uid://l0ii5tvvlg7p" path="res://assets/enemies/enemy3/enemy3_skin_01.png" id="7_hadhx"]
+[ext_resource type="Texture2D" uid="uid://cgfogtdxfa23k" path="res://assets/enemies/enemy4/enemy4_skin_02.png" id="7_pk2x4"]
+[ext_resource type="Texture2D" uid="uid://7amaspb58qak" path="res://assets/enemies/enemy3/enemy3_skin_02.png" id="8_3brvt"]
+[ext_resource type="Texture2D" uid="uid://cq8xob4yic0xg" path="res://assets/enemies/enemy6/enemy6_skin_01.png" id="8_bhisw"]
+[ext_resource type="Texture2D" uid="uid://shaad1i21acc" path="res://assets/enemies/enemy4/enemy4_skin_03.png" id="8_mukef"]
+[ext_resource type="Texture2D" uid="uid://bc7l1voc2fb0s" path="res://assets/enemies/enemy6/enemy6_warning_01.png" id="9_83h23"]
+[ext_resource type="Texture2D" uid="uid://c4j6vbn5iwwf2" path="res://assets/enemies/enemy3/enemy3_skin_03.png" id="9_d3xy7"]
+[ext_resource type="Texture2D" uid="uid://c586jpm3xp13k" path="res://assets/enemies/enemy6/enemy6_skin_02.png" id="9_wlbp5"]
+[ext_resource type="Texture2D" uid="uid://c1aokj44tw540" path="res://assets/enemies/enemy6/enemy6_warning_02.png" id="10_1ksyb"]
+[ext_resource type="Texture2D" uid="uid://blth1omfxgr46" path="res://assets/enemies/enemy6/enemy6_skin_03.png" id="10_5kscc"]
+[ext_resource type="Texture2D" uid="uid://bt54p72qdxlt4" path="res://assets/enemies/enemy3/enemy3_skin_04.png" id="10_8vpro"]
+[ext_resource type="Texture2D" uid="uid://gpusnp2y8fky" path="res://assets/enemies/enemy3/enemy3_skin_05.png" id="11_6hi5h"]
+[ext_resource type="Texture2D" uid="uid://dpbn1jgofjv10" path="res://assets/enemies/enemy6/enemy6_skin_04.png" id="11_gho5p"]
+[ext_resource type="Texture2D" uid="uid://c7bxepgn4i5xx" path="res://assets/enemies/enemy6/enemy6_warning_03.png" id="11_t3hhj"]
+[ext_resource type="Texture2D" uid="uid://dqxkiu1augakn" path="res://assets/enemies/enemy3/enemy3_skin_06.png" id="12_t4h4w"]
+[ext_resource type="Texture2D" uid="uid://cq3u50qykd24q" path="res://assets/enemies/enemy3/enemy3_skin_07.png" id="13_l46x0"]
+[ext_resource type="Texture2D" uid="uid://n8eyktxy5v08" path="res://assets/enemies/enemy3/enemy3_heal_field.png" id="21_hadhx"]
+[ext_resource type="Texture2D" uid="uid://bss881um474n" path="res://assets/enemies/enemy4/enemy4_shield_04.png" id="31_gho5p"]
+[ext_resource type="Texture2D" uid="uid://csuxao6gflxva" path="res://assets/enemies/enemy4/enemy4_shield_05.png" id="32_xl7wb"]
+[ext_resource type="Texture2D" uid="uid://c205f714f2hd5" path="res://assets/enemies/enemy4/enemy4_shield_06.png" id="33_eljib"]
+[ext_resource type="Texture2D" uid="uid://bkfccl22dp0ew" path="res://assets/enemies/enemy4/enemy4_shield_07.png" id="34_3pjt7"]
+[ext_resource type="Texture2D" uid="uid://c1n7lll4570pd" path="res://assets/enemies/enemy4/enemy4_shield_08.png" id="35_b5tyu"]
+[ext_resource type="Texture2D" uid="uid://gfynmtbrbyr" path="res://assets/enemies/enemy4/enemy4_shield_09.png" id="36_c256f"]
+[ext_resource type="Texture2D" uid="uid://60qp57wla3ui" path="res://assets/enemies/enemy4/enemy4_shield_10.png" id="37_2euev"]
+[ext_resource type="Texture2D" uid="uid://cxgl0mb84swmt" path="res://assets/enemies/enemy4/enemy4_shield_11.png" id="38_fdj5h"]
+[ext_resource type="Texture2D" uid="uid://bvgkmix374xbn" path="res://assets/enemies/enemy4/enemy4_shield_12.png" id="39_ooexf"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_pk2x4"]
 resource_name = "basic"
@@ -66,7 +66,7 @@ animations = [{
 "texture": ExtResource("2_wsd4a")
 }],
 "loop": true,
-"name": &"basic",
+"name": &"enemy1",
 "speed": 5.0
 }, {
 "frames": [{
@@ -98,7 +98,7 @@ animations = [{
 "texture": ExtResource("11_gho5p")
 }],
 "loop": false,
-"name": &"mineship",
+"name": &"enemy6",
 "speed": 5.0
 }, {
 "frames": [{
@@ -145,7 +145,7 @@ animations = [{
 "texture": ExtResource("4_2qaxb")
 }],
 "loop": true,
-"name": &"railgun",
+"name": &"enemy5",
 "speed": 5.0
 }, {
 "frames": [{
@@ -153,7 +153,7 @@ animations = [{
 "texture": ExtResource("4_k3s3g")
 }],
 "loop": true,
-"name": &"speed",
+"name": &"enemy2",
 "speed": 5.0
 }, {
 "frames": [{
@@ -194,7 +194,7 @@ animations = [{
 "texture": ExtResource("13_l46x0")
 }],
 "loop": true,
-"name": &"support",
+"name": &"enemy3",
 "speed": 4.0
 }, {
 "frames": [{
@@ -241,7 +241,7 @@ animations = [{
 "texture": ExtResource("7_pk2x4")
 }],
 "loop": true,
-"name": &"tank",
+"name": &"enemy4",
 "speed": 10.0
 }]
 
@@ -383,7 +383,7 @@ position = Vector2(-9.53674e-07, 5.96046e-08)
 rotation = 1.5708
 scale = Vector2(0.098, 0.099)
 sprite_frames = SubResource("SpriteFrames_1ksyb")
-animation = &"tank"
+animation = &"enemy4"
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=77744227]
 position = Vector2(3.8147e-06, 0)

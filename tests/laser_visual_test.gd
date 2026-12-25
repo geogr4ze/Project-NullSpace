@@ -1,6 +1,6 @@
 extends Node
 # Run: godot --headless --path . res://tests/test_runner.tscn -- res://tests/laser_visual_test.gd
-const BeamParticles = preload("res://scripts/visuals/beam_pixel_particles.gd")
+const BeamParticles = preload("res://scripts/visuals/primary3_particles.gd")
 var failures: int = 0
 
 ## Defer laser visual checks until scene-tree initialization completes.
@@ -61,19 +61,19 @@ func _run() -> void:
 				"Particles move over time along the beam")
 		player.free()
 
-	var bullet_scene: PackedScene = load("res://scenes/bullet.tscn") as PackedScene
+	var bullet_scene: PackedScene = load("res://scenes/player_projectile.tscn") as PackedScene
 	_check(bullet_scene != null, "Projectile scene loads")
 	if bullet_scene == null:
 		get_tree().quit(1)
 		return
-	for mode: int in [Modecontrol.DEFAULT, Modecontrol.MODE1, Modecontrol.MODE2]:
+	for mode: int in [Modecontrol.PRIMARY1, Modecontrol.PRIMARY2, Modecontrol.PRIMARY3]:
 		var projectile: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
 		_check(projectile != null, "Projectile spawns")
 		if projectile == null:
 			continue
 		projectile.call("configure_mode", mode)
 		get_tree().root.add_child(projectile)
-		var laser: bool = mode == Modecontrol.MODE2
+		var laser: bool = mode == Modecontrol.PRIMARY3
 		var sprite: AnimatedSprite2D = projectile.get_node("Skin") as AnimatedSprite2D
 		var collision: CollisionShape2D = (
 			projectile.get_node("CollisionShape2D") as CollisionShape2D
@@ -84,13 +84,13 @@ func _run() -> void:
 			projectile.get_node_or_null("LaserBlueSparks") == null,
 			"Individual laser projectiles do not have beam overlays")
 		var authored: CollisionShape2D
-		if mode == Modecontrol.DEFAULT:
+		if mode == Modecontrol.PRIMARY1:
 			authored = projectile.get_node("BulletCollision") as CollisionShape2D
-		elif mode == Modecontrol.MODE1:
+		elif mode == Modecontrol.PRIMARY2:
 			authored = projectile.get_node("WaveCollision") as CollisionShape2D
 		else:
 			authored = projectile.get_node("LaserCollision") as CollisionShape2D
-		if mode == Modecontrol.MODE1:
+		if mode == Modecontrol.PRIMARY2:
 			_check(collision.disabled, "Wave uses segmented collision instead of its old capsule")
 		else:
 			_check(collision.shape == authored.shape,

@@ -60,16 +60,16 @@ func _run() -> void:
 		"shop state reset"
 	)
 	_check(
-		not Shopcontrol.bought_mode1
-		and not Shopcontrol.bought_mode2
+		not Shopcontrol.bought_primary2
+		and not Shopcontrol.bought_primary3
 		and not Shopcontrol.bought_shield
 		and not Shopcontrol.bought_blades,
 		"stock loadout restored"
 	)
-	Shopcontrol.bought_mode2 = true
-	Modecontrol.set_mode(Modecontrol.MODE2)
+	Shopcontrol.bought_primary3 = true
+	Modecontrol.set_mode(Modecontrol.PRIMARY3)
 	Modecontrol.reset_run()
-	_check(Modecontrol.mode == Modecontrol.DEFAULT, "weapon resets")
+	_check(Modecontrol.mode == Modecontrol.PRIMARY1, "weapon resets")
 	get_tree().quit(1 if failures > 0 else 0)
 
 ## Count victory signals only when won is true.

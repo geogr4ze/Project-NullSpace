@@ -53,21 +53,21 @@ func _run() -> void:
 		"Protecting a support never makes a tank retreat from the player")
 	# The tank evaluates each in-flight projectile's captured weapon mode.
 	# Switching the player's active weapon cannot change an existing shot.
-	_check(!Tactics.can_evade_weapon(Wavecontrol.TANK, Modecontrol.DEFAULT),
+	_check(!Tactics.can_evade_weapon(Wavecontrol.ENEMY4, Modecontrol.PRIMARY1),
 		"Tank ignores default fire")
-	_check(!Tactics.can_evade_weapon(Wavecontrol.TANK, Modecontrol.MODE1),
+	_check(!Tactics.can_evade_weapon(Wavecontrol.ENEMY4, Modecontrol.PRIMARY2),
 		"Tank ignores wave fire")
-	_check(Tactics.can_evade_weapon(Wavecontrol.TANK, Modecontrol.MODE2),
+	_check(Tactics.can_evade_weapon(Wavecontrol.ENEMY4, Modecontrol.PRIMARY3),
 		"Tank evades the damaging laser")
 	for non_tank: int in [
-		Wavecontrol.BASIC, Wavecontrol.SPEED, Wavecontrol.SUPPORT,
-		Wavecontrol.RAILGUN, Wavecontrol.MINESHIP
+		Wavecontrol.ENEMY1, Wavecontrol.ENEMY2, Wavecontrol.ENEMY3,
+		Wavecontrol.ENEMY5, Wavecontrol.ENEMY6
 	]:
-		_check(Tactics.can_evade_weapon(non_tank, Modecontrol.DEFAULT),
+		_check(Tactics.can_evade_weapon(non_tank, Modecontrol.PRIMARY1),
 			"Non-tank enemies still evade default fire")
-		_check(Tactics.can_evade_weapon(non_tank, Modecontrol.MODE1),
+		_check(Tactics.can_evade_weapon(non_tank, Modecontrol.PRIMARY2),
 			"Non-tank enemies still evade wave fire")
-		_check(Tactics.can_evade_weapon(non_tank, Modecontrol.MODE2),
+		_check(Tactics.can_evade_weapon(non_tank, Modecontrol.PRIMARY3),
 			"Non-tank enemies still evade laser fire")
 	# Evasion is based on existing bullets and relative motion, not aim.
 	var velocity: Vector2 = Vector2(1000, 0)

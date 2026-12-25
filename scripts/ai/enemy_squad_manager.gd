@@ -48,11 +48,11 @@ func _assign_protectors() -> void:
 			continue
 		if !enemy.alive or enemy.is_queued_for_deletion():
 			continue
-		if enemy.type == Wavecontrol.TANK:
+		if enemy.type == Wavecontrol.ENEMY4:
 			tanks.append(enemy)
-		elif enemy.type == Wavecontrol.SUPPORT:
+		elif enemy.type == Wavecontrol.ENEMY3:
 			supports.append(enemy)
-		elif enemy.type == Wavecontrol.SPEED:
+		elif enemy.type == Wavecontrol.ENEMY2:
 			all_speeds.append(enemy)
 			if screen_rect.has_point(
 				enemy.get_global_transform_with_canvas().origin

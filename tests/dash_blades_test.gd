@@ -1,9 +1,9 @@
 extends Node
 
 const Player = preload("res://scripts/player.gd")
-const Blades = preload("res://scripts/combat/dash_blades.gd")
+const Blades = preload("res://scripts/combat/alternate1_blades.gd")
 const Ability = preload("res://scripts/combat/secondary_ability.gd")
-const Form = preload("res://scripts/visuals/dash_ship_form.gd")
+const Form = preload("res://scripts/visuals/alternate1_form.gd")
 var failures: int = 0
 
 ## Defer the integration test until the autoloads and viewport are ready.
@@ -27,13 +27,13 @@ func _run() -> void:
 	var start: Vector2 = Vector2(400, 550)
 	player.global_position = start
 	player.global_rotation = 0.0
-	var support: EnemyShip = _spawn_static(main, Wavecontrol.SUPPORT, Vector2(415, 345))
-	var tank: EnemyShip = _spawn_static(main, Wavecontrol.TANK, Vector2(385, 235))
-	var basic: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(415, 210))
-	var outside: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(620, 345))
-	var right_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(424, 300))
-	var left_flank: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(376, 300))
-	var past_flare: EnemyShip = _spawn_static(main, Wavecontrol.BASIC, Vector2(439, 300))
+	var support: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY3, Vector2(415, 345))
+	var tank: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY4, Vector2(385, 235))
+	var basic: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY1, Vector2(415, 210))
+	var outside: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY1, Vector2(620, 345))
+	var right_flank: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY1, Vector2(424, 300))
+	var left_flank: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY1, Vector2(376, 300))
+	var past_flare: EnemyShip = _spawn_static(main, Wavecontrol.ENEMY1, Vector2(439, 300))
 	# Small colliders distinguish the compact wings from their former larger attack area.
 	for flank: EnemyShip in [right_flank, left_flank, past_flare]:
 		var shape: CircleShape2D = CircleShape2D.new()
@@ -68,7 +68,7 @@ func _run() -> void:
 	player.handle_movement(1.0)
 	_check(right_flank.health == 0 and left_flank.health == 0,
 		"Both compact wings damage narrow targets within their revised reach")
-	_check(past_flare.alive and past_flare.health == Wavecontrol.enemies[Wavecontrol.BASIC]["health"],
+	_check(past_flare.alive and past_flare.health == Wavecontrol.enemies[Wavecontrol.ENEMY1]["health"],
 		"A narrow target inside the former larger attack area is now unaffected")
 	_check(basic.health == 0 and not basic.alive,
 		"Dash can strike a second enemy and uses the enemy's normal lethal damage path")
@@ -154,7 +154,7 @@ func _test_blade_geometry() -> void:
 ## Verify the real authored sprite is narrowed by horizontal-only motion of its outer arm pixels.
 ## Center body, vertical silhouette, collision polygon and original sprite resource stay unchanged.
 func _test_tucked_art(player: Player) -> void:
-	var normal_texture: Texture2D = player.player_skin.sprite_frames.get_frame_texture(&"default", 0)
+	var normal_texture: Texture2D = player.player_skin.sprite_frames.get_frame_texture(&"primary1", 0)
 	_check(player.dash_ship_form.texture != null and player.player_skin.visible
 		and not player.dash_ship_form.visible, "Idle uses the authored original sprite")
 	if player.dash_ship_form.texture == null:
@@ -191,7 +191,7 @@ func _test_tucked_art(player: Player) -> void:
 		"Beginning a dash charge tucks both arms")
 	player._cancel_secondary_charge()
 	_check(not player.dash_ship_form.visible and player.player_skin.visible
-		and player.player_skin.sprite_frames.get_frame_texture(&"default", 0) == normal_texture
+		and player.player_skin.sprite_frames.get_frame_texture(&"primary1", 0) == normal_texture
 		and player.get_node("Default").polygon == original_collision,
 		"Cancellation restores the original artwork and leaves hull collision intact")
 

@@ -1,9 +1,9 @@
 extends Node
 
 const Player = preload("res://scripts/player.gd")
-const RailgunBullet = preload("res://scripts/enemy_bullet.gd")
-const MuzzleFlash = preload("res://scripts/visuals/railgun_muzzle_flash.gd")
-const WavePixelTrail = preload("res://scripts/visuals/wave_pixel_trail.gd")
+const RailgunBullet = preload("res://scripts/enemy5_projectile.gd")
+const MuzzleFlash = preload("res://scripts/visuals/enemy5_muzzle_flash.gd")
+const WavePixelTrail = preload("res://scripts/visuals/primary2_trail.gd")
 
 var failures: int = 0
 
@@ -21,7 +21,7 @@ func _run() -> void:
 	add_child(main)
 	var player: Player = main.get_node("Player") as Player
 	player.set_physics_process(false)
-	main.call("spawn_enemy", Wavecontrol.RAILGUN)
+	main.call("spawn_enemy", Wavecontrol.ENEMY5)
 	var rail: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1] as EnemyShip
 	rail.set_physics_process(false)
 	rail.get_node("RGShootTimer").stop()
@@ -259,7 +259,7 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 			"Railgun absorption emits a heavy purple fan")
 		splash._process(splash.lifetime + 0.01)
 		_check(splash.is_queued_for_deletion(), "Shield impact disappears after fading")
-	var breaker: RailgunBullet = load("res://scenes/enemy_bullet.tscn").instantiate()
+	var breaker: RailgunBullet = load("res://scenes/enemy5_projectile.tscn").instantiate()
 	breaker.position = player.position + Vector2.RIGHT * 40
 	main.add_child(breaker)
 	breaker._on_area_2d_body_entered(player)
@@ -268,7 +268,7 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 		and break_splash != splash and break_splash.breaking and break_splash.shield_hit
 		and break_splash.pixels.size() > 48,
 		"Shield-breaking railgun is consumed and creates a larger break splash")
-	var piercing: RailgunBullet = load("res://scenes/enemy_bullet.tscn").instantiate()
+	var piercing: RailgunBullet = load("res://scenes/enemy5_projectile.tscn").instantiate()
 	piercing.position = player.position + Vector2(40, 18)
 	main.add_child(piercing)
 	piercing.linear_velocity = Vector2.LEFT * 1000.0

@@ -1,11 +1,11 @@
 [gd_scene load_steps=11 format=3 uid="uid://pwgletgpgwtm"]
 
 [ext_resource type="Script" uid="uid://bby0bxdmrrj0c" path="res://scripts/energy.gd" id="1_olh12"]
-[ext_resource type="Texture2D" uid="uid://606kv8u402yp" path="res://assets/pickups/energy/Ammo-5.png.png" id="2_xdig1"]
-[ext_resource type="Texture2D" uid="uid://dj0uyss7fggpr" path="res://assets/pickups/energy/Ammo-1.png.png" id="3_6o45n"]
-[ext_resource type="Texture2D" uid="uid://noof46umna5y" path="res://assets/pickups/energy/Ammo-2.png.png" id="4_42w78"]
-[ext_resource type="Texture2D" uid="uid://p513l01hfxny" path="res://assets/pickups/energy/Ammo-3.png.png" id="5_hbhwh"]
-[ext_resource type="Texture2D" uid="uid://bfhtr6tjj18ry" path="res://assets/pickups/energy/Ammo-4.png.png" id="6_2uua5"]
+[ext_resource type="Texture2D" uid="uid://606kv8u402yp" path="res://assets/pickups/energy/energy_05.png" id="2_xdig1"]
+[ext_resource type="Texture2D" uid="uid://dj0uyss7fggpr" path="res://assets/pickups/energy/energy_01.png" id="3_6o45n"]
+[ext_resource type="Texture2D" uid="uid://noof46umna5y" path="res://assets/pickups/energy/energy_02.png" id="4_42w78"]
+[ext_resource type="Texture2D" uid="uid://p513l01hfxny" path="res://assets/pickups/energy/energy_03.png" id="5_hbhwh"]
+[ext_resource type="Texture2D" uid="uid://bfhtr6tjj18ry" path="res://assets/pickups/energy/energy_04.png" id="6_2uua5"]
 
 [sub_resource type="PhysicsMaterial" id="PhysicsMaterial_qkrwn"]
 friction = 0.0

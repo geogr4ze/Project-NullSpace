@@ -25,16 +25,16 @@ func _run() -> void:
 		1, 0, 1, 0, 1, 1, 2, 1, 2, 2, 2, 1, 2, 3, 2, 2, 3, 2, 3, 2, 3
 	]
 	var early_rosters: Array[Dictionary] = [
-		{Wavecontrol.BASIC: 10},
-		{Wavecontrol.BASIC: 15},
-		{Wavecontrol.BASIC: 20},
-		{Wavecontrol.BASIC: 21, Wavecontrol.SPEED: 1},
-		{Wavecontrol.BASIC: 20, Wavecontrol.SPEED: 3},
-		{Wavecontrol.BASIC: 20, Wavecontrol.SPEED: 5},
-		{Wavecontrol.BASIC: 21, Wavecontrol.SPEED: 7},
-		{Wavecontrol.BASIC: 22, Wavecontrol.SPEED: 9},
-		{Wavecontrol.BASIC: 24, Wavecontrol.SPEED: 11},
-		{Wavecontrol.BASIC: 23, Wavecontrol.SPEED: 13, Wavecontrol.SUPPORT: 1},
+		{Wavecontrol.ENEMY1: 10},
+		{Wavecontrol.ENEMY1: 15},
+		{Wavecontrol.ENEMY1: 20},
+		{Wavecontrol.ENEMY1: 21, Wavecontrol.ENEMY2: 1},
+		{Wavecontrol.ENEMY1: 20, Wavecontrol.ENEMY2: 3},
+		{Wavecontrol.ENEMY1: 20, Wavecontrol.ENEMY2: 5},
+		{Wavecontrol.ENEMY1: 21, Wavecontrol.ENEMY2: 7},
+		{Wavecontrol.ENEMY1: 22, Wavecontrol.ENEMY2: 9},
+		{Wavecontrol.ENEMY1: 24, Wavecontrol.ENEMY2: 11},
+		{Wavecontrol.ENEMY1: 23, Wavecontrol.ENEMY2: 13, Wavecontrol.ENEMY3: 1},
 	]
 	for number: int in range(1, 51):
 		Wavecontrol.wave = number
@@ -47,9 +47,9 @@ func _run() -> void:
 			threat += count * int(Wavecontrol.enemies[type]["threat"])
 			if not introductions.has(type):
 				introductions[type] = number
-				if type != Wavecontrol.BASIC:
+				if type != Wavecontrol.ENEMY1:
 					_check(count == 1, "New enemy type %d debuts with one ship" % type)
-		var harvesters: int = int(Wavecontrol.enemy_per_round.get(Wavecontrol.HARVESTER, 0))
+		var harvesters: int = int(Wavecontrol.enemy_per_round.get(Wavecontrol.ENEMY7, 0))
 		var expected_harvesters: int = 0 if number < 30 else harvester_counts[number - 30]
 		_check(harvesters == expected_harvesters, "Wave %d exact Harvester roster" % number)
 		harvester_total += harvesters
@@ -84,13 +84,13 @@ func _run() -> void:
 			Wavecontrol.enemy_per_round[selected] -= 1
 		_check(drawn == roster and Wavecontrol.get_next_wave_enemy() == -1, "Exact roster exhausted")
 	_check(
-		introductions.get(Wavecontrol.BASIC) == 1
-		and introductions.get(Wavecontrol.SPEED) == 4
-		and introductions.get(Wavecontrol.SUPPORT) == 10
-		and introductions.get(Wavecontrol.TANK) == 15
-		and introductions.get(Wavecontrol.RAILGUN) == 20
-		and introductions.get(Wavecontrol.MINESHIP) == 25
-		and introductions.get(Wavecontrol.HARVESTER) == 30,
+		introductions.get(Wavecontrol.ENEMY1) == 1
+		and introductions.get(Wavecontrol.ENEMY2) == 4
+		and introductions.get(Wavecontrol.ENEMY3) == 10
+		and introductions.get(Wavecontrol.ENEMY4) == 15
+		and introductions.get(Wavecontrol.ENEMY5) == 20
+		and introductions.get(Wavecontrol.ENEMY6) == 25
+		and introductions.get(Wavecontrol.ENEMY7) == 30,
 		"Enemy introductions are staged"
 	)
 	_check(harvester_total == 36, "Campaign contains 36 Harvesters across its late waves")
@@ -180,7 +180,7 @@ func _on_campaign_start(number: int) -> void:
 	_check(number == observed_wave + 1, "Wave start numbers are consecutive and unique")
 	observed_wave = number
 	actual_roster.clear()
-	var label: Label = campaign_main.get_node("UI/NextWaveMessage")
+	var label: Label = campaign_main.get_node("game_hud/wave_message")
 	_check(label.text == "Wave: %d" % number, "HUD matches this wave without a maximum suffix")
 
 ## Find the actual spawned ship by its generation and ID, then exercise its real death path.
@@ -200,7 +200,7 @@ func _on_campaign_spawn(type: int, generation: int, spawn_id: int) -> void:
 		"Spawned enemy type and wave match the scheduler")
 	actual_roster[enemy.type] = int(actual_roster.get(enemy.type, 0)) + 1
 	actual_spawn_count += 1
-	if type == Wavecontrol.HARVESTER:
+	if type == Wavecontrol.ENEMY7:
 		_check(is_instance_valid(enemy.harvester) and enemy.health == 90,
 			"Campaign Harvester spawns with specialist AI and original hull health")
 	var before_kills: int = Wavecontrol.enemy_kc

@@ -75,11 +75,22 @@ var contact_direction: Vector2 = Vector2.ZERO
 
 ## Emit a legacy contact signal with world-space source and travel vector.
 ## Restore the previous context even for nested synchronous notifications.
-func emit_contact(event: Signal, point: Vector2, direction: Vector2 = Vector2.ZERO) -> void:
+func emit_contact(event: Signal, point: Vector2, direction: Vector2 = Vector2.ZERO,
+		enemy: Dictionary = {}) -> void:
+	var previous_enemy: Dictionary = contact_enemy
+	contact_enemy = enemy
 	var previous_point: Vector2 = contact_position
 	var previous_direction: Vector2 = contact_direction
 	contact_position = point
 	contact_direction = direction
 	event.emit()
+	contact_enemy = previous_enemy
 	contact_position = previous_point
 	contact_direction = previous_direction
+
+
+@warning_ignore("unused_signal")
+signal purchase_confirmed
+
+# Snapshot of the enemy responsible for a synchronous contact signal.
+var contact_enemy: Dictionary = {}

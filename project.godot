@@ -25,6 +25,7 @@ Signalbus="*res://scripts/autoload/signalbus.gd"
 Modecontrol="*res://scripts/autoload/modecontrol.gd"
 Wavecontrol="*res://scripts/autoload/wavecontrol.gd"
 Shopcontrol="*res://scripts/autoload/shopcontrol.gd"
+Savecontrol="*res://scripts/autoload/savecontrol.gd"
 Settingscontrol="*res://scripts/autoload/settingscontrol.gd"
 
 [display]
@@ -107,7 +108,7 @@ shop={
 "script": null
 )]
 }
-Fire={
+fire={
 "deadzone": 0.5,
 "events": [Object(InputEventMouseButton,
 "resource_local_to_scene": false,
@@ -213,7 +214,7 @@ move_backward={
 "script": null
 )]
 }
-default_shooting={
+select_primary1={
 "deadzone": 0.5,
 "events": [Object(InputEventKey,
 "resource_local_to_scene": false,
@@ -234,7 +235,7 @@ default_shooting={
 "script": null
 )]
 }
-mode1_shooting={
+select_primary2={
 "deadzone": 0.5,
 "events": [Object(InputEventKey,
 "resource_local_to_scene": false,
@@ -255,7 +256,7 @@ mode1_shooting={
 "script": null
 )]
 }
-mode2_shooting={
+select_primary3={
 "deadzone": 0.5,
 "events": [Object(InputEventKey,
 "resource_local_to_scene": false,

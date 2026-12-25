@@ -1,7 +1,7 @@
 extends RigidBody2D
 
 const PlayerShipScript = preload("res://scripts/player.gd")
-const Bubble = preload("res://scripts/combat/harvester_bubble.gd")
+const Bubble = preload("res://scripts/combat/enemy7_bubble.gd")
 
 var dead: bool = false
 var harvester: Node2D

@@ -1,7 +1,10 @@
 extends CanvasLayer
 
+const UITheme = preload("res://scripts/visuals/ui_theme.gd")
+
+const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PixelAlignment = preload("res://scripts/visuals/hud_pixel_alignment.gd")
-var minimum_border: int = 2
+var minimum_border: int = UITheme.BORDER
 
 signal spawn_requested(enemy_type: int, count: int, viewport_location: Vector2)
 signal energy_requested(count: int, viewport_location: Vector2)
@@ -16,7 +19,6 @@ signal exit_requested
 const MAX_QUANTITY: int = 100
 # Whole-number resource edits remain exact when represented by SpinBox's float value.
 const MAX_BALANCE: int = 1000000000000
-const HUD_FONT = preload("res://assets/fonts/SpaceGrotesk-VariableFont_wght.ttf")
 
 enum Placement {NONE, ENEMY, ENERGY}
 
@@ -25,6 +27,11 @@ var quantity: SpinBox
 var location_selector: OptionButton
 var placement: Control
 var panel: PanelContainer
+var frame: Control
+var clip: Control
+var line: ColorRect
+var fraction: float = 0.0
+var transition: Tween
 var body: VBoxContainer
 var root: Control
 var body_scroll: ScrollContainer
@@ -39,15 +46,14 @@ var toggle_button: Button
 var placement_kind: Placement = Placement.NONE
 var pending_enemy: int
 var pending_count: int
+var shop_tab: Control
 
 
-## Return the display name of a registered enemy, using its ID as the default label.
+## Return the player-facing enemy class name while keeping internal spawn IDs unchanged.
 static func enemy_label(enemy_type: int) -> String:
-	var definition: Dictionary = Wavecontrol.enemies.get(enemy_type, {})
-	var id: String = definition.get("id", str(enemy_type))
-	if id == "railgun":
-		return "Railgunner"
-	return str(definition.get("label", id.capitalize()))
+	if enemy_type >= 0 and enemy_type < Wavecontrol.DISPLAY_NAMES.size():
+		return Wavecontrol.DISPLAY_NAMES[enemy_type]
+	return str(enemy_type)
 
 
 ## Build the sandbox controls above the existing HUD; only the panel captures normal clicks.
@@ -66,8 +72,13 @@ func _ready() -> void:
 	placement.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	placement.gui_input.connect(_on_placement_input)
 
+	frame = Control.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(frame)
 	panel = PanelContainer.new()
-	root.add_child(panel)
+	var reveal: Dictionary = Hologram.attach(frame, panel)
+	clip = reveal.clip
+	line = reveal.line
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
@@ -99,7 +110,7 @@ func _ready() -> void:
 	quantity = _add_number(_labeled_row("Quantity"), 1, MAX_QUANTITY, 1)
 	var location_row: HBoxContainer = _labeled_row("Location")
 	location_selector = OptionButton.new()
-	location_selector.add_item("Random / arena edges")
+	location_selector.add_item("Random / right edge")
 	location_selector.add_item("Pick location")
 	location_selector.focus_mode = Control.FOCUS_NONE
 	location_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -132,7 +143,7 @@ func _ready() -> void:
 	notice.custom_minimum_size = Vector2(0.0, 50.0)
 	Signalbus.shop_open_changed.connect(_on_shop_open_changed)
 	root.resized.connect(_layout_panel)
-	_layout_panel.call_deferred()
+	_open_panel.call_deferred()
 
 
 ## Seed the resource edit fields with the starting live balances; no edits are emitted.
@@ -146,27 +157,65 @@ func _on_shop_open_changed(open: bool) -> void:
 	if open:
 		_cancel_placement()
 	visible = not open
+	if not open:
+		if toggle_button.disabled:
+			body.hide()
+			body_scroll.hide()
+			toggle_button.text = "Show"
+			toggle_button.disabled = false
+		_open_panel()
 
-## Keep the sandbox panel inside short or narrow windows, scrolling its body when needed.
-## Reserve the top-right gear slot even when retracted so sandbox controls never move.
-## Leave the header available when collapsed or when body controls exceed the viewport.
+## Materialize the sandbox UI when entering the scene or returning from Upgrade Bay.
+func _open_panel() -> void:
+	_layout_panel()
+	if transition != null and transition.is_valid():
+		transition.kill()
+	_set_reveal(0.0)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
+
+## Clip the panel independently of its proximity opacity, which the player HUD controls.
+func _set_reveal(value: float) -> void:
+	fraction = value
+	Hologram.apply_clip(clip, clip, line, panel.size, fraction, minimum_border)
+
+## Attach the sandbox panel below the HUD's moving Upgrade Bay row.
+func dock_below(tab: Control) -> void:
+	shop_tab = tab
+	_layout_panel()
+
+## Respond to shield/heat row movement, without following the shop button's horizontal retreat.
+func follow_shop_row(_row_y: float) -> void:
+	_layout_panel()
+
+## Dock under the left HUD and scroll the body to fit short viewports.
 func _layout_panel() -> void:
 	var fit: float = PixelAlignment.hud_fit(root.size)
 	var margin: float = PixelAlignment.GEAR_MARGIN * fit
-	var top: float = PixelAlignment.sandbox_top(fit)
-	var desired_height: float = header.get_combined_minimum_size().y + 24.0
-	if body.visible:
-		desired_height += body.get_combined_minimum_size().y + 10.0
-	var available_height: float = maxf(1.0, (root.size.y - top - margin) / fit)
-	panel.size = Vector2(380.0, minf(available_height, desired_height))
-	panel.scale = Vector2.ONE * fit
+	var top: float = margin
+	if is_instance_valid(shop_tab):
+		var shop_bounds: Rect2 = shop_tab.get_global_transform_with_canvas() * Rect2(
+			Vector2.ZERO, shop_tab.size)
+		top = shop_bounds.end.y + UITheme.SPACING * fit
 	var display_transform: Transform2D = get_viewport().get_final_transform()
-	panel.position = PixelAlignment.snap_point(
-		Vector2(root.size.x - panel.size.x * fit - margin, top), display_transform)
 	var border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
 	if border != minimum_border:
 		minimum_border = border
 		root.theme = _build_theme()
+	var origin: Vector2 = PixelAlignment.snap_point(Vector2(margin, top), display_transform)
+	var available_height: float = maxf(1.0, root.size.y - origin.y - margin)
+	var minimum: Vector2 = panel.get_combined_minimum_size()
+	# Account for real themed minimum dimensions before fitting a short viewport.
+	fit = minf(fit, available_height / maxf(1.0, minimum.y))
+	fit = minf(fit, maxf(1.0, root.size.x - origin.x - margin) / maxf(380.0, minimum.x))
+	var desired_height: float = header.get_combined_minimum_size().y + 24.0
+	if body.visible:
+		desired_height += body.get_combined_minimum_size().y + 10.0
+	panel.size = Vector2(maxf(380.0, minimum.x),
+		maxf(minimum.y, minf(available_height / fit, desired_height)))
+	frame.size = panel.size
+	frame.scale = Vector2.ONE * fit
+	frame.position = origin
+	_set_reveal(fraction)
 
 
 ## Prevent overlapping wave requests while a selected wave is active.
@@ -195,33 +244,9 @@ func _add_number(parent: Container, minimum: int, maximum: int, initial: int) ->
 	return field
 
 
-## Return a dark, square-edged HUD-style surface with readable padding.
-func _surface(color: Color, border: Color, padding: float) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = border
-	style.set_border_width_all(minimum_border)
-	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		style.set_content_margin(side, padding)
-	return style
-
-
-## Build a localized theme matching the ship HUD's dark grey surfaces and existing font.
+## Build the shared compact palette and pad all sandbox inputs and buttons.
 func _build_theme() -> Theme:
-	var theme: Theme = Theme.new()
-	var border: Color = Color("#747b86")
-	var foreground: Color = Color("#e9edf3")
-	theme.default_font = HUD_FONT
-	theme.default_font_size = 17
-	theme.set_color("font_color", "Label", foreground)
-	theme.set_stylebox("panel", "PanelContainer", _surface(Color("#101318"), border, 12))
-	for type_name: String in ["Button", "OptionButton"]:
-		theme.set_color("font_color", type_name, foreground)
-		theme.set_stylebox("normal", type_name, _surface(Color("#252a31"), border, 6))
-		theme.set_stylebox("hover", type_name, _surface(Color("#373f49"), foreground, 6))
-		theme.set_stylebox("pressed", type_name, _surface(Color("#14191f"), foreground, 6))
-	theme.set_stylebox("normal", "LineEdit", _surface(Color("#101318"), border, 6))
-	return theme
+	return UITheme.build(17, minimum_border, 6, 12)
 
 
 ## Append a text label to a container and return it for optional additional configuration.
@@ -249,13 +274,35 @@ func set_notice(message: String) -> void:
 	notice.text = message
 
 
-## Collapse the panel to its header, cancelling placement and releasing the arena input.
+## Retract the body while preserving a clickable header, or materialize the expanded panel.
+## Cancel targeting immediately so interaction cannot leak into the arena during the transition.
 func _toggle_panel() -> void:
+	if toggle_button.disabled:
+		return
 	_cancel_placement()
-	body.visible = not body.visible
-	body_scroll.visible = body.visible
-	toggle_button.text = "Hide" if body.visible else "Show"
-	_layout_panel.call_deferred()
+	if transition != null and transition.is_valid():
+		transition.kill()
+	var header_fraction: float = clampf(
+		(header.get_combined_minimum_size().y + 24.0) / maxf(1.0, panel.size.y), 0.0, 1.0)
+	if body.visible:
+		toggle_button.disabled = true
+		transition = Hologram.animate(self, _set_reveal, fraction, header_fraction)
+		await transition.finished
+		body.hide()
+		body_scroll.hide()
+		toggle_button.text = "Show"
+		toggle_button.disabled = false
+		fraction = 1.0
+		_layout_panel()
+	else:
+		body.show()
+		body_scroll.show()
+		toggle_button.text = "Hide"
+		_layout_panel()
+		header_fraction = clampf(
+			(header.get_combined_minimum_size().y + 24.0) / maxf(1.0, panel.size.y), 0.0, 1.0)
+		_set_reveal(header_fraction)
+		transition = Hologram.animate(self, _set_reveal, header_fraction, 1.0)
 
 
 ## Spawn immediately at the edges or arm a manual placement using the selected type and count.
@@ -369,3 +416,17 @@ func _on_reset_progression_pressed() -> void:
 func _on_exit_pressed() -> void:
 	_cancel_placement()
 	exit_requested.emit()
+
+
+## Retract the sandbox controls during the paused arena's shutdown.
+func retract_for_shutdown() -> void:
+	_cancel_placement()
+	if transition != null and transition.is_valid():
+		transition.kill()
+	transition = Hologram.animate(self, _set_reveal, fraction, 0.0)
+	transition.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+
+## Reopen controls if a requested scene change fails.
+func recover_shutdown() -> void:
+	_open_panel()
+	transition.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)

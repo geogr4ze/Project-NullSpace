@@ -2,7 +2,7 @@ extends Node
 
 # One central physics pass predicts collisions from real player projectiles.
 # Enemies don't dodge the player's facing direction or Fire input alone.
-const ProjectileScript = preload("res://scripts/bullet.gd")
+const ProjectileScript = preload("res://scripts/player_projectile.gd")
 const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const TIME_TO_IMPACT_LIMIT: float = 0.70
 const COLLISION_SAFETY_MARGIN: float = 14.0
@@ -160,7 +160,7 @@ func _sample_projectiles() -> Array[ProjectileSample]:
 func _find_incoming_threat(sample: TargetSample, shots: Array) -> Vector2:
 	var enemy: EnemyShip = sample.enemy
 	var target: HitboxSample = sample.geometry
-	var tank: bool = enemy.type == Wavecontrol.TANK
+	var tank: bool = enemy.type == Wavecontrol.ENEMY4
 	var enemy_velocity: Vector2 = enemy.motion_velocity
 	var preferred_side: float = enemy.strafe_direction
 	var enemy_id: int = enemy.get_instance_id()
@@ -170,7 +170,7 @@ func _find_incoming_threat(sample: TargetSample, shots: Array) -> Vector2:
 	var target_bound: float = target.max_width + COLLISION_SAFETY_MARGIN + BOUND_EPSILON
 	for shot: ProjectileSample in shots:
 		# Same captured-mode filter as TacticsScript.can_evade_weapon.
-		if tank and shot.mode != Modecontrol.MODE2:
+		if tank and shot.mode != Modecontrol.PRIMARY3:
 			continue
 		var geometry: HitboxSample = shot.geometry
 		var relative_velocity: Vector2 = shot.velocity - enemy_velocity

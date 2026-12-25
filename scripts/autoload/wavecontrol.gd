@@ -12,54 +12,54 @@ var wave: int = 1
 const max_wave: int = 50
 var spawnrate: float = 0.01 # in seconds
 # Enemy types must be declared before the initial value.
-enum {BASIC = 0, SPEED, SUPPORT, TANK, RAILGUN, MINESHIP, HARVESTER}
-var enemy: int = BASIC
+enum {ENEMY1 = 0, ENEMY2, ENEMY3, ENEMY4, ENEMY5, ENEMY6, ENEMY7}
+var enemy: int = ENEMY1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # Enemy dictionary: speed, score, reward, health, and animation.
 var enemies: Dictionary = {
-	BASIC: {"id": "basic", "threat": 1, "enemy_speed": 0.45, "score": 1, "reward": 1, "health": 3, "enemy_skin": "basic"}, 
-	SPEED: {
-		"id": "speed",
+	ENEMY1: {"id": "enemy1", "threat": 1, "enemy_speed": 0.45, "score": 1, "reward": 1, "health": 3, "enemy_skin": "enemy1"}, 
+	ENEMY2: {
+		"id": "enemy2",
 		"threat": 2,
 		"enemy_speed": 1.8,
 		"speed_multiplier": 1.5,
 		"score": 2,
 		"reward": 3,
 		"health": 2,
-		"enemy_skin": "speed"
+		"enemy_skin": "enemy2"
 	},
-	SUPPORT: {
-		"id": "support",
+	ENEMY3: {
+		"id": "enemy3",
 		"threat": 4,
 		"enemy_speed": 0.1,
 		"score": 4,
 		"reward": 10,
 		"health": 20,
-		"enemy_skin": "support"
+		"enemy_skin": "enemy3"
 	},
-	TANK: {"id": "tank", "threat": 7, "enemy_speed": 0.2, "score": 8, "reward": 30, "health": 75, "enemy_skin": "tank"},
-	RAILGUN: {
-		"id": "railgun",
+	ENEMY4: {"id": "enemy4", "threat": 7, "enemy_speed": 0.2, "score": 8, "reward": 30, "health": 75, "enemy_skin": "enemy4"},
+	ENEMY5: {
+		"id": "enemy5",
 		"threat": 9,
 		"enemy_speed": 0.05,
 		"score": 20,
 		"reward": 40,
 		"health": 100,
-		"enemy_skin": "railgun"
+		"enemy_skin": "enemy5"
 	},
-	MINESHIP: {
-		"id": "mineship",
+	ENEMY6: {
+		"id": "enemy6",
 		"threat": 6,
 		"enemy_speed": 0.1,
 		"score": 25,
 		"reward": 35,
 		"health": 50,
-		"enemy_skin": "mineship"
+		"enemy_skin": "enemy6"
 	},
-	HARVESTER: {
-		"id": "harvester", "threat": 10, "enemy_speed": 23.0 / 60.0,
-		"score": 30, "reward": 45, "health": 90, "enemy_skin": "harvester"
+	ENEMY7: {
+		"id": "enemy7", "threat": 10, "enemy_speed": 23.0 / 60.0,
+		"score": 30, "reward": 45, "health": 90, "enemy_skin": "enemy7"
 	}
 }
  
@@ -79,6 +79,7 @@ var wave_threat: int = 0
 var selection: int
 var spawn_in_progress: bool = false
 var wave_active: bool = false
+var startup_active: bool = false
 var finished: bool = false
 # In the sandbox, each explicitly selected wave is a standalone encounter.
 var sandbox_mode: bool = false
@@ -91,9 +92,10 @@ var outstanding_spawns: Dictionary[int, bool] = {}
 func reset_run() -> void:
 	spawn_generation += 1
 	sandbox_mode = false
+	startup_active = false
 	wave = 1
-	enemy = BASIC
-	selection = BASIC
+	enemy = ENEMY1
+	selection = ENEMY1
 	spawn_in_progress = false
 	wave_active = false
 	finished = false
@@ -117,7 +119,7 @@ func enter_sandbox() -> void:
 ## Start one selected campaign roster using the normal capacity, cadence and spawn tracking.
 ## Return false for an invalid number, an already active wave or a non-sandbox caller.
 func start_sandbox_wave(wave_number: int) -> bool:
-	if not sandbox_mode or wave_active or spawn_in_progress or Shopcontrol.shop_open:
+	if startup_active or not sandbox_mode or wave_active or spawn_in_progress or Shopcontrol.shop_open:
 		return false
 	if wave_number < 1 or wave_number > campaign.size():
 		return false
@@ -152,9 +154,12 @@ func new_enemy_totals() -> void:
 	max_alive = 0
 	wave_threat = 0
 	enemy_per_round.clear()
-	if wave < 1 or wave > campaign.size():
+	if wave < 1 or campaign.is_empty():
 		return
-	var definition: Dictionary = campaign[wave - 1]
+	if wave > campaign.size() and not Savecontrol.enabled():
+		return
+	var definition: Dictionary = (campaign[wave - 1] if wave <= campaign.size()
+		else endless_definition(wave))
 	if int(definition["wave"]) != wave:
 		push_error("Campaign definition does not match wave %d" % wave)
 		return
@@ -211,12 +216,13 @@ func has_spawn_capacity() -> bool:
 func can_start_wave() -> bool:
 	return (
 		not finished
+		and not startup_active
 		and (not test_enable or sandbox_mode)
 		and not wave_active
 		and not Shopcontrol.shop_open
 		and not spawn_in_progress
 		and wave >= 1
-		and wave <= max_wave
+		and (wave <= max_wave or Savecontrol.enabled())
 		and prepared_wave == wave
 		and total_enemy_count > 0
 	)
@@ -268,3 +274,34 @@ func test_spawn() -> void:
 		if generation != spawn_generation or finished:
 			return
 		Signalbus.new_enemy.emit(enemy_type, -1, -1)
+
+
+const DISPLAY_NAMES: Array[String] = [
+	"Sentinel", "Razor Wing", "Conduit", "Bastion", "S.P.E.A.R.", "O.R.B.", "R.U.I.N."
+]
+
+## Resolve a stable enemy ID to its current display name; unknown IDs use the provided fallback.
+func enemy_display_name(id: String, fallback: String = "Unknown") -> String:
+	for type: int in enemies:
+		if enemies[type].id == id:
+			return DISPLAY_NAMES[type]
+	return fallback
+
+## Build a deterministic post-campaign roster; bound concurrent and total enemies for performance.
+## Hull scaling is applied separately to tracked endless enemies.
+func endless_definition(number: int) -> Dictionary:
+	var generator: RandomNumberGenerator = RandomNumberGenerator.new()
+	generator.seed = number
+	var stage: int = mini(number - max_wave, 100)
+	var counts: Dictionary = campaign[-1].counts.duplicate()
+	var additions: int = mini(100, stage * 4)
+	for index: int in additions:
+		var id: int = generator.randi_range(ENEMY1, ENEMY7)
+		counts[id] += 1
+	var total: int = 0
+	var threat: int = 0
+	for id: int in counts:
+		total += counts[id]
+		threat += counts[id] * int(enemies[id].threat)
+	return {"wave": number, "counts": counts, "total": total, "threat": threat,
+		"spawn_interval": 0.1, "max_alive": 40}
