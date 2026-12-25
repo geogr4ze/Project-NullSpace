@@ -51,6 +51,8 @@ var mine_scene: PackedScene = preload("res://scenes/enemy6_mine.tscn")
 @onready var skin_rest_position: Vector2 = skin.position
 var laser_contact: LaserFeedback
 @onready var ship_glow: ShipGlowScript = $GlowHalo
+const RAILGUN_WARNING_LENGTH: float = 176.0
+var railgun_warning_line: Node2D
 @onready var warning_sign: AnimatedSprite2D = $%Warning_Sign
 @onready var railgun_muzzle: Marker2D = $RGMuzzle
 @onready var mine_spawn: Marker2D = $MineSpawn
@@ -190,6 +192,13 @@ func _ready():
 	if type == Wavecontrol.ENEMY5:
 		# Include every authored hull and warning frame plus the glow.
 		railgun_margin = _railgun_visual_margin()
+		railgun_warning_line = Node2D.new()
+		railgun_warning_line.name = "RailgunWarningLine"
+		railgun_warning_line.position = railgun_muzzle.position
+		railgun_warning_line.rotation = railgun_muzzle.rotation
+		railgun_warning_line.draw.connect(_draw_railgun_warning)
+		railgun_warning_line.hide()
+		add_child(railgun_warning_line)
 	if type not in [Wavecontrol.ENEMY6, Wavecontrol.ENEMY7]:
 		skin.play()
 	hpbar.self_modulate.a = 0
@@ -373,6 +382,8 @@ func apply_stun(duration: float) -> void:
 	$RGShootTimer.paused = true
 	$MineTimer.paused = true
 	warning_sign.hide()
+	if is_instance_valid(railgun_warning_line):
+		railgun_warning_line.hide()
 	warning_sign.stop()
 	warning_sign.frame = 0
 	_cancel_mine_attack()
@@ -801,9 +812,18 @@ func detect_player() -> void:
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
-## Show the railgun warning only when entered, not stunned and nearing the firing time.
+## Draw a short pixel-dotted telegraph from the barrel, aligned with the actual shot heading.
+## This visual has no collision, changes no aiming logic, and is approximately one hull long.
+func _draw_railgun_warning() -> void:
+	for distance: int in range(6, int(RAILGUN_WARNING_LENGTH), 11):
+		railgun_warning_line.draw_rect(Rect2(distance, -2, 5, 4), Color("#cb8eff"))
+
+
+## Show the warning and aligned dotted line only when entered, unstunned and nearing fire.
 func warning_RG() -> void:
 	if not railgun_entered or is_stunned():
+		if is_instance_valid(railgun_warning_line):
+			railgun_warning_line.hide()
 		return
 	if $RGShootTimer.time_left <= 3.0:
 		if !warning_sign.visible:
@@ -813,6 +833,8 @@ func warning_RG() -> void:
 		warning_sign.hide()
 		warning_sign.stop()
 		warning_sign.frame = 0
+	if is_instance_valid(railgun_warning_line):
+		railgun_warning_line.visible = warning_sign.visible
 
 var alive: bool = true
 var hit_flash: Tween
