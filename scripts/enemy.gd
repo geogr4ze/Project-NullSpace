@@ -51,7 +51,15 @@ var mine_scene: PackedScene = preload("res://scenes/enemy6_mine.tscn")
 @onready var skin_rest_position: Vector2 = skin.position
 var laser_contact: LaserFeedback
 @onready var ship_glow: ShipGlowScript = $GlowHalo
-const RAILGUN_WARNING_LENGTH: float = 176.0
+const RAILGUN_WARNING_LENGTH: float = 200.0
+const RAILGUN_DASH_LENGTH: float = 8.0
+const RAILGUN_DASH_SPACING: float = 16.0
+const RAILGUN_WARNING_GAP: float = 8.0
+# The largest visible warning frame is centered in a 480 x 480 px art region.
+const RAILGUN_GLYPH_HALF_EXTENT := Vector2(240.0, 240.0)
+const EDGE_BRAKE_DISTANCE: float = 90.0
+var hull_margin: float = 20.0
+var warning_clearance: float = 0.0
 var railgun_warning_line: Node2D
 @onready var warning_sign: AnimatedSprite2D = $%Warning_Sign
 @onready var railgun_muzzle: Marker2D = $RGMuzzle
@@ -186,12 +194,17 @@ func _ready():
 		skin.animation = Wavecontrol.enemies[type]["enemy_skin"]
 		ship_glow.match_sprite(skin)
 		$CollisionShape2D.shape = shapes[type]
+		hull_margin = _sprite_radius(skin) + skin.position.length() + 4.0
 	# Large hulls need a wider but equally faint halo. No sprite scaling.
 	if type == Wavecontrol.ENEMY4 or type == Wavecontrol.ENEMY5 or type == Wavecontrol.ENEMY6:
 		ship_glow.scale = Vector2(1.65, 1.05)
 	if type == Wavecontrol.ENEMY5:
-		# Include every authored hull and warning frame plus the glow.
+		# Keep the upright glyph beside the muzzle, outside the entire 200 px line.
 		railgun_margin = _railgun_visual_margin()
+		warning_clearance = (RAILGUN_GLYPH_HALF_EXTENT * warning_sign.scale).length() + RAILGUN_WARNING_GAP
+		warning_sign.position = railgun_muzzle.position + Vector2(
+			0.0, -warning_clearance - 5.0).rotated(railgun_muzzle.rotation)
+		railgun_margin = maxf(railgun_margin, _railgun_visual_margin())
 		railgun_warning_line = Node2D.new()
 		railgun_warning_line.name = "RailgunWarningLine"
 		railgun_warning_line.position = railgun_muzzle.position
@@ -274,6 +287,9 @@ func _physics_process(delta: float) -> void:
 	# Even during the 0.5 s formation commitment, an enemy that overtakes its
 	# tank immediately returns to its own attack behavior.
 	var goal: Vector2 = _movement_goal()
+	var arena: Rect2 = _railgun_arena() if type == Wavecontrol.ENEMY5 else _hull_arena()
+	if type != Wavecontrol.ENEMY5:
+		goal = _bounded_goal(goal, arena)
 	var movement_speed: float = speed
 	if type == Wavecontrol.ENEMY5:
 		movement_speed = RAILGUN_ENTRY_SPEED
@@ -296,6 +312,8 @@ func _physics_process(delta: float) -> void:
 	if type == Wavecontrol.ENEMY5 and not railgun_entered:
 		# No dodge or separation can push the ship away from its entry point.
 		desired_velocity = preferred_velocity
+	else:
+		desired_velocity = _brake_at_edge(desired_velocity, arena)
 	# Use the player's inertial response while preserving each role's desired speed.
 	motion_velocity = PlayerControlsScript.glide_velocity(
 		motion_velocity, desired_velocity, player.acceleration, delta
@@ -349,8 +367,53 @@ func _apply_external_motion(delta: float) -> void:
 	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
 	if type == Wavecontrol.ENEMY5 and (railgun_entered or not is_stunned()):
 		_update_railgun_bounds()
-	elif is_instance_valid(harvester) and harvester.enhancing():
-		harvester.constrain_defensive_motion(previous_position)
+	elif is_instance_valid(harvester):
+		_constrain_motion(previous_position, harvester.defensive_arena())
+	elif type != Wavecontrol.ENEMY5:
+		_constrain_motion(previous_position, _hull_arena())
+
+## Keep an ordinary steering target inside the visible hull-safe arena.
+## When retreat is blocked by a boundary, find a lateral route that adds separation.
+func _bounded_goal(goal: Vector2, arena: Rect2) -> Vector2:
+	var current: Vector2 = global_position
+	if current != current.clamp(arena.position, arena.end):
+		# Let reinforcements glide inward rather than snapping them onto the screen.
+		var entry_margin: float = minf(20.0, minf(arena.size.x, arena.size.y) * 0.25)
+		var entry: Rect2 = arena.grow(-entry_margin)
+		return goal.clamp(entry.position, entry.end)
+	var bounded: Vector2 = goal.clamp(arena.position, arena.end)
+	if bounded.is_equal_approx(goal):
+		return bounded
+	var player_position: Vector2 = player.global_position
+	var current_distance: float = current.distance_to(player_position)
+	if goal.distance_to(player_position) > current_distance and (
+			bounded.distance_to(player_position) < current_distance + 25.0):
+		return TacticsScript.railgun_target(current, player_position, arena, INF, strafe_direction)
+	return bounded
+
+## Attenuate outward thrust within the edge braking band; leave tangential/inward thrust intact.
+## This changes only the desired velocity, so the normal glide still determines acceleration.
+func _brake_at_edge(desired: Vector2, arena: Rect2) -> Vector2:
+	var current: Vector2 = global_position
+	var distance_x: float = arena.end.x - current.x if desired.x > 0.0 else current.x - arena.position.x
+	var distance_y: float = arena.end.y - current.y if desired.y > 0.0 else current.y - arena.position.y
+	desired.x *= clampf(distance_x / EDGE_BRAKE_DISTANCE, 0.0, 1.0)
+	desired.y *= clampf(distance_y / EDGE_BRAKE_DISTANCE, 0.0, 1.0)
+	return desired
+
+## Prevent motion past the safe hull bounds, including knockback and accumulated inertia.
+## Offscreen spawns and ships displaced by resize may enter continuously but never drift farther out.
+## Clear only blocked outward components so tangential glide is preserved.
+func _constrain_motion(previous: Vector2, arena: Rect2) -> void:
+	var current: Vector2 = global_position
+	var bounded: Vector2 = current.clamp(arena.position.min(previous), arena.end.max(previous))
+	for axis: int in 2:
+		if not is_equal_approx(bounded[axis], current[axis]):
+			if motion_velocity[axis] * (current[axis] - bounded[axis]) > 0.0:
+				motion_velocity[axis] = 0.0
+			if repulsion_velocity[axis] * (current[axis] - bounded[axis]) > 0.0:
+				repulsion_velocity[axis] = 0.0
+	global_position = bounded
 
 ## Return whether a living ship is currently unable to move under its own power or attack.
 func is_stunned() -> bool:
@@ -812,11 +875,19 @@ func detect_player() -> void:
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
-## Draw a short pixel-dotted telegraph from the barrel, aligned with the actual shot heading.
-## This visual has no collision, changes no aiming logic, and is approximately one hull long.
+## Return evenly spaced muzzle-local dashes from zero to exactly 200 px.
+## The warning glyph is positioned beside the muzzle rather than removing dashes.
+func _railgun_warning_dots() -> Array[Rect2]:
+	var dots: Array[Rect2] = []
+	for distance: int in range(0, int(RAILGUN_WARNING_LENGTH), int(RAILGUN_DASH_SPACING)):
+		var length: float = minf(RAILGUN_DASH_LENGTH, RAILGUN_WARNING_LENGTH - distance)
+		dots.append(Rect2(distance, -2.0, length, 4.0))
+	return dots
+
+## Draw the full muzzle-aligned warning without changing aiming, firing or collision.
 func _draw_railgun_warning() -> void:
-	for distance: int in range(6, int(RAILGUN_WARNING_LENGTH), 11):
-		railgun_warning_line.draw_rect(Rect2(distance, -2, 5, 4), Color("#cb8eff"))
+	for dot: Rect2 in _railgun_warning_dots():
+		railgun_warning_line.draw_rect(dot, Color("#cb8eff"))
 
 
 ## Show the warning and aligned dotted line only when entered, unstunned and nearing fire.
@@ -1106,28 +1177,40 @@ func _on_shield_regen_timeout() -> void:
 	tank_shield_hp = max_tank_shield_hp
 	_sync_tank_shield()
 
-## Compute a conservative railgun screen margin from its sprites and frame dimensions.
+## Return a rotation-independent radius covering all current animation frames.
+func _sprite_radius(sprite: AnimatedSprite2D) -> float:
+	var radius: float = 0.0
+	for frame: int in sprite.sprite_frames.get_frame_count(sprite.animation):
+		var texture: Texture2D = sprite.sprite_frames.get_frame_texture(sprite.animation, frame)
+		if texture != null:
+			radius = maxf(radius, (texture.get_size() * sprite.scale).length() * 0.5)
+	return radius
+
+## Compute a conservative railgun screen margin from the ship and warning artwork.
 func _railgun_visual_margin() -> float:
 	var margin: float = RAILGUN_SCREEN_MARGIN
 	for sprite: AnimatedSprite2D in [skin, warning_sign]:
-		for animation: StringName in [sprite.animation]:
-			for frame: int in sprite.sprite_frames.get_frame_count(animation):
-				var texture: Texture2D = sprite.sprite_frames.get_frame_texture(animation, frame)
-				if texture != null:
-					var radius: float = (texture.get_size() * sprite.scale).length() * 0.5
-					margin = maxf(margin, sprite.position.length() + radius + 8.0)
+		margin = maxf(margin, sprite.position.length() + _sprite_radius(sprite) + 8.0)
 	return margin
 
-## Return the viewport converted to world coordinates and inset by a safe visual margin.
-func _railgun_arena() -> Rect2:
-	var canvas: Transform2D = get_canvas_transform()
-	var inverse: Transform2D = canvas.affine_inverse()
+## Return the viewport converted to world coordinates, inset by the requested visual margin.
+## Cap the margin in small windows so the arena remains nonempty.
+func _inset_arena(radius: float) -> Rect2:
+	var inverse: Transform2D = get_canvas_transform().affine_inverse()
 	var view: Rect2 = get_viewport_rect()
 	var first: Vector2 = inverse * view.position
 	var last: Vector2 = inverse * view.end
 	var world: Rect2 = Rect2(first, last - first).abs()
-	var margin: float = minf(railgun_margin, minf(world.size.x, world.size.y) * 0.45)
+	var margin: float = minf(radius, minf(world.size.x, world.size.y) * 0.45)
 	return world.grow(-margin)
+
+## Return the visible arena inset by the current enemy's largest hull frame.
+func _hull_arena() -> Rect2:
+	return _inset_arena(hull_margin)
+
+## Return the railgun's larger inset, covering its warning and hull.
+func _railgun_arena() -> Rect2:
+	return _inset_arena(railgun_margin)
 
 ## Keep the railgun inside its arena after entry; update entry and motion state.
 ## End a recoil kick that runs into the boundary rather than redirecting it along the edge.

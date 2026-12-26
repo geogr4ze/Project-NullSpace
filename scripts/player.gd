@@ -1,7 +1,6 @@
 extends CharacterBody2D
 
 # Use a local script type instead of a global class registration.
-const Heartbeat = preload("res://scripts/audio/heartbeat.gd")
 const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -93,8 +92,11 @@ var laser_recoil_applied: bool = false
 # Keep accelerating after release until the aim almost catches the cursor.
 var laser_aim_recovering: bool = false
 var laser_release_elapsed: float = 0.0
+var spawn_aim_pending: bool = false
+var spawn_cursor: Vector2
 
 # Accept presses only when they have not been consumed by the HUD.
+var ui_mouse_press: bool = false
 var fire_held: bool = false
 var fire_requested: bool = false
 var secondary_alt_active: bool = false
@@ -168,9 +170,6 @@ func _ready():
 	Settingscontrol.changed.connect(_refresh_visual_preferences)
 	_refresh_visual_preferences("particles")
 	_set_crosshair(true)
-	var heartbeat: Heartbeat = Heartbeat.new()
-	heartbeat.ship = self
-	add_child(heartbeat)
 
 
 ## Refresh cosmetic cursor and dash-trail preferences; never change gameplay or input.
@@ -206,9 +205,12 @@ func _exit_tree() -> void:
 func _update_screen_size() -> void:
 	screen_size = get_viewport_rect().size
 
-## Place the ship at the supplied starting position and show it.
+## Place and show the ship facing screen-right until the first aiming or gameplay input.
 func start(pos: Vector2) -> void:
 	position = pos
+	global_rotation = PI * 0.5
+	spawn_cursor = get_global_mouse_position()
+	spawn_aim_pending = true
 	show()
 
 ## Apply mode-specific energy cost, delay and visuals; clear charge state for weapons being unequipped.
@@ -236,23 +238,49 @@ func _change_mode(mode: int) -> void:
 	if shield <= 0 or primary3_overheated or shield_recovery_remaining > 0.0 or !shield_conf:
 		shield_skin.frame = 7
 
-## Record combat-button releases even over the HUD. Releasing right-click leaves mode unchanged.
+## Capture a mouse press before GUI callbacks can move, disable or hide its target.
+## Also record combat releases over the HUD; a release never toggles alternate mode.
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		ui_mouse_press = _mouse_over_combat_ui(event.position)
 	if event.is_action_released("fire"):
 		fire_held = false
 		if secondary_held:
 			secondary_held = false
 			secondary_released = true
 
-## Return whether a mouse press is over an interactive GUI control, including its children.
-## Noninteractive HUD labels and decorative controls do not block aiming or firing.
-func _mouse_over_combat_ui() -> bool:
-	var control: Control = get_viewport().gui_get_hovered_control()
-	while is_instance_valid(control):
-		if control is BaseButton or control is Range or control is LineEdit or control is TextEdit:
+## Return whether a viewport-local point intersects any visible interactive control.
+## Ignore decorative HUD elements; include disabled/retracting buttons until offscreen.
+func _mouse_over_combat_ui(point: Vector2) -> bool:
+	for node: Node in get_viewport().find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if control.get_viewport() != get_viewport() or not control.is_visible_in_tree():
+			continue
+		if not (control is BaseButton or control is Slider or control is ScrollBar
+				or control is SpinBox or control is LineEdit or control is TextEdit
+				or control is ItemList or control is Tree or control is TabBar):
+			continue
+		if _control_contains_point(control, point):
 			return true
-		control = control.get_parent_control()
 	return false
+
+## Return whether the point lies in the transformed hitbox and every clipping ancestor.
+## Account for scaled HUDs, animated tabs and clipped hologram panels.
+static func _control_contains_point(control: Control, point: Vector2) -> bool:
+	if not Rect2(Vector2.ZERO, control.size).has_point(
+			control.get_global_transform_with_canvas().affine_inverse() * point):
+		return false
+	var ancestor: Node = control
+	while ancestor != null and not ancestor is Viewport:
+		if ancestor is CanvasItem and (ancestor.modulate.a <= 0.0
+				or ancestor == control and ancestor.self_modulate.a <= 0.0):
+			return false
+		if ancestor is Control and ancestor.clip_contents:
+			var local_point: Vector2 = ancestor.get_global_transform_with_canvas().affine_inverse() * point
+			if not Rect2(Vector2.ZERO, ancestor.size).has_point(local_point):
+				return false
+		ancestor = ancestor.get_parent()
+	return true
 
 
 ## Accept gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
@@ -260,7 +288,7 @@ func _mouse_over_combat_ui() -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if death or Shopcontrol.shop_open or event.is_echo():
 		return
-	if event is InputEventMouseButton and event.pressed and _mouse_over_combat_ui():
+	if event is InputEventMouseButton and event.pressed and ui_mouse_press:
 		return
 	if event.is_action_pressed("fire"):
 		if secondary_alt_active:
@@ -448,8 +476,6 @@ func _begin_secondary() -> void:
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
 			_shield_deact()
-	if secondary_charging:
-		Sfxcontrol.play_cue("charge")
 
 ## Check available energy without spending it; signal the existing HUD warning if insufficient.
 ## Requires a nonnegative ability cost; returns true only when that cost is affordable.
@@ -807,15 +833,15 @@ func _on_mine() -> void:
 		Signalbus.contact_enemy)
 
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
-## A Harvester laser consumes the entire active shield in its first hit, without spillover.
+## Hard campaigns double incoming damage. A Harvester laser still consumes the entire
+## active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
 ## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
-	var damage: int = rdtype[type]["damage"]
-	Sfxcontrol.play_cue("impact")
+	var damage: int = int(rdtype[type]["damage"]) * Savecontrol.damage_multiplier()
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
@@ -829,7 +855,6 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 			maxi(damage, actual_damage), true, shield == 0, true)
 		shield_regen_timer.start(15.0 * Shopcontrol.reduction("shield_delay", 0.1))
 		if shield == 0:
-			Sfxcontrol.play_cue("shield_break")
 			shield_act = false
 			shield_skin.play()
 	else:
@@ -1038,13 +1063,19 @@ func _on_shield_regen_timeout() -> void:
 	else:
 		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
 	Savecontrol.add_stat("shield_recovered", shield - before)
-	if shield > before and (before == 0 or shield == max_shield):
-		Sfxcontrol.play_cue("shield_regen")
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
-## Aim toward the mouse, with mode-specific laser turn caps and recovery after release. delta is elapsed seconds.
+## Keep the initial right-facing heading until the player moves the cursor, moves or attacks.
+## Thereafter aim at the cursor, preserving the laser turn cap and recovery. Delta is elapsed time.
 func handle_rotation(delta: float) -> void:
+	if spawn_aim_pending:
+		var moving: bool = not Input.get_vector(
+			"strafe_left", "strafe_right", "move_forward", "move_backward").is_zero_approx()
+		var attacking: bool = fire_held or fire_requested or secondary_alt_active or secondary_requested
+		if not moving and not attacking and get_global_mouse_position().is_equal_approx(spawn_cursor):
+			return
+		spawn_aim_pending = false
 	var cursor_heading: float = PlayerControlsScript.aim_rotation(
 		global_position, get_global_mouse_position(), global_rotation
 	)
@@ -1229,8 +1260,6 @@ func primary3_control(delta: float) -> void:
 			player_skin.play("primary3_cooldown")
 		return
 	if fire_held:
-		if is_zero_approx(charge_time_m2):
-			Sfxcontrol.play_cue("charge")
 		if shield > 0:
 			_shield_deact()
 		charge_time_m2 = minf(_laser_charge_seconds(), charge_time_m2 + delta)
@@ -1259,8 +1288,6 @@ var charge_time_m1: float = 0.0
 ## Advance wave-shot charge using elapsed seconds, update its animation and fire when fully charged and allowed.
 func primary2_control(delta: float) -> void:
 	if fire_held:
-		if is_zero_approx(charge_time_m1):
-			Sfxcontrol.play_cue("charge")
 		charge_time_m1 = minf(_wave_charge_seconds(), charge_time_m1 + delta)
 		frameindex_m1 = mini(wave_last_frame,
 			roundi(charge_time_m1 / _wave_charge_seconds() * float(wave_last_frame)))

@@ -17,6 +17,8 @@ var transition: Tween
 var fraction: float = 0.0
 var border_width: int = UITheme.BORDER
 var confirming_slot: int = 0
+var choosing_slot: int = 0
+var viewing_result: bool = false
 const Hologram = preload("res://scripts/visuals/hologram_reveal.gd")
 const PANEL_SIZE := Vector2(760, 430)
 
@@ -77,9 +79,9 @@ static func menu_theme() -> Theme:
 ## Rebuild the three slot rows using current disk records, with delete confirmation.
 func refresh() -> void:
 	confirming_slot = 0
-	for child: Node in content.get_children():
-		content.remove_child(child)
-		child.queue_free()
+	choosing_slot = 0
+	viewing_result = false
+	_clear_content()
 	var title: Label = Label.new()
 	title.text = "CAMPAIGN SAVES"
 	title.add_theme_font_size_override("font_size", 34)
@@ -102,11 +104,12 @@ func refresh() -> void:
 			var score: int = data.auto.score
 			if data.ended:
 				score = int(data.get("final_result", {}).get("score", score))
-			summary += "  |  Score %d" % score
+			summary += "  |  %s  |  Score %d" % [
+				Savecontrol.DIFFICULTY_NAMES[data.difficulty], score]
 		elif exists:
 			summary = "Invalid save"
 		button.text = "%02d  |  %s" % [slot, summary]
-		button.disabled = exists and (data.is_empty() or data.get("ended", false))
+		button.disabled = exists and data.is_empty()
 		button.pressed.connect(_select.bind(slot))
 		row.add_child(button)
 		if exists:
@@ -121,11 +124,71 @@ func refresh() -> void:
 	back.pressed.connect(_close)
 	content.add_child(back)
 
-## Select a valid slot and hand control back to the existing threaded scene loader.
+## Select an existing campaign, display ended results, or ask for a new slot's difficulty.
 func _select(slot: int) -> void:
-	if leaving or confirming_slot > 0:
+	if leaving or confirming_slot > 0 or choosing_slot > 0 or viewing_result:
 		return
-	if Savecontrol.select_slot(slot):
+	var data: Dictionary = Savecontrol.read_slot(slot)
+	if not data.is_empty():
+		if data.ended:
+			_show_final_result(data)
+		else:
+			_open_slot(slot, data.difficulty)
+	elif not FileAccess.file_exists(Savecontrol.slot_path(slot)):
+		_choose_difficulty(slot)
+	else:
+		status.text = "Unable to open this save."
+
+## Remove old controls before switching content without leaving the shared panel.
+func _clear_content() -> void:
+	for child: Node in content.get_children():
+		content.remove_child(child)
+		child.queue_free()
+
+## Present three themed difficulty choices before creating a new campaign.
+## No slot is selected or written unless the player confirms a mode.
+func _choose_difficulty(slot: int) -> void:
+	choosing_slot = slot
+	_clear_content()
+	var title: Label = Label.new()
+	title.text = "CAMPAIGN DIFFICULTY"
+	title.add_theme_font_size_override("font_size", 34)
+	content.add_child(title)
+	for mode: String in [Savecontrol.EASY, Savecontrol.NORMAL, Savecontrol.HARD]:
+		var row: HBoxContainer = HBoxContainer.new()
+		content.add_child(row)
+		var choice: Button = Button.new()
+		choice.text = Savecontrol.DIFFICULTY_NAMES[mode]
+		choice.custom_minimum_size.x = 150.0
+		choice.pressed.connect(_confirm_difficulty.bind(slot, mode))
+		row.add_child(choice)
+		var description: Label = Label.new()
+		description.text = Savecontrol.DIFFICULTY_DESCRIPTIONS[mode]
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		description.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		description.add_theme_font_size_override("font_size", 18)
+		row.add_child(description)
+	status = Label.new()
+	content.add_child(status)
+	var back: Button = Button.new()
+	back.text = "Back"
+	back.pressed.connect(_back_to_slots)
+	content.add_child(back)
+	_play_reveal(0.0, 1.0)
+
+## Commit the mode only for a still-empty slot; saved campaigns cannot change difficulty.
+func _confirm_difficulty(slot: int, mode: String) -> void:
+	if leaving or fraction < 1.0 or choosing_slot != slot:
+		return
+	if FileAccess.file_exists(Savecontrol.slot_path(slot)):
+		refresh()
+		return
+	_open_slot(slot, mode)
+
+## Hand a validated selection to the existing threaded loader and retract the chooser.
+func _open_slot(slot: int, mode: String) -> void:
+	if Savecontrol.select_slot(slot, mode):
 		leaving = true
 		slot_selected.emit(slot)
 		_play_reveal(fraction, 0.0)
@@ -134,14 +197,48 @@ func _select(slot: int) -> void:
 	else:
 		status.text = "Unable to open this save."
 
+## Expose a permanent run's final score and statistics without resuming or altering the slot.
+func _show_final_result(data: Dictionary) -> void:
+	viewing_result = true
+	_clear_content()
+	var result: Dictionary = data.get("final_result", {})
+	var title: Label = Label.new()
+	title.text = "%s CAMPAIGN — ENDED" % Savecontrol.DIFFICULTY_NAMES[data.difficulty].to_upper()
+	title.add_theme_font_size_override("font_size", 32)
+	content.add_child(title)
+	var summary: Label = Label.new()
+	summary.text = "Wave %d  |  Score %d" % [
+		result.get("wave", data.auto.wave), result.get("score", data.auto.score)]
+	content.add_child(summary)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+	var rows: VBoxContainer = VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	var stats: Dictionary = Savecontrol.normalized_stats(result.get("stats", data.auto.stats))
+	for key: String in Savecontrol.STAT_NAMES:
+		var stat: Label = Label.new()
+		stat.text = "%s  |  %d" % [Savecontrol.STAT_NAMES[key], int(stats[key])]
+		rows.add_child(stat)
+	var back: Button = Button.new()
+	back.text = "Back"
+	back.pressed.connect(_back_to_slots)
+	content.add_child(back)
+	_play_reveal(0.0, 1.0)
+
+## Return from mode selection, results or delete confirmation to the unchanged slot list.
+func _back_to_slots() -> void:
+	refresh()
+	_play_reveal(0.0, 1.0)
+
 ## Replace the slot rows with a themed confirmation; default focus is always Cancel.
 func _confirm_delete(slot: int) -> void:
-	if leaving or confirming_slot > 0:
+	if leaving or confirming_slot > 0 or choosing_slot > 0 or viewing_result:
 		return
 	confirming_slot = slot
-	for child: Node in content.get_children():
-		content.remove_child(child)
-		child.queue_free()
+	_clear_content()
 	var title: Label = Label.new()
 	title.text = "Delete campaign slot %d?" % slot
 	title.add_theme_font_size_override("font_size", 34)
@@ -188,8 +285,8 @@ func _delete(slot: int) -> void:
 func _close() -> void:
 	if leaving:
 		return
-	if confirming_slot > 0:
-		_cancel_delete()
+	if confirming_slot > 0 or choosing_slot > 0 or viewing_result:
+		_back_to_slots()
 		return
 	leaving = true
 	_play_reveal(fraction, 0.0)

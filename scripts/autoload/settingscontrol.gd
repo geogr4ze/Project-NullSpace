@@ -14,7 +14,7 @@ const LEGACY_SETTINGS: Dictionary = {
 }
 const DEFAULTS: Dictionary = {
 	"master_volume": 100, "music_volume": 100, "sfx_volume": 100,
-	"fullscreen": false, "resolution": Vector2i(1700, 900), "vsync": true, "fps_limit": 0,
+	"fullscreen": false, "resolution": Vector2i(1920, 1080), "vsync": true, "fps_limit": 0,
 	"particle_density": 100, "glow_intensity": 100, "shake_intensity": 100,
 	"show_fps": false, "damage_numbers": false, "crosshair": true
 }
@@ -47,6 +47,8 @@ var persist: bool = true
 var home_reentry: bool = false
 # One-shot gameplay entry flag; never persisted.
 var gameplay_entry: bool = false
+# One-shot ship-only opening after the prologue; consumed by the destination HUD.
+var prologue_entry: bool = false
 # Runtime-only quote deck shared by successive loading screens.
 var loading_quotes = preload("res://scripts/visuals/loading_quotes.gd").new()
 

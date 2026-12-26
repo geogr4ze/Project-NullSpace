@@ -24,6 +24,9 @@ const BAR_NUMBER_COLOR := Color.WHITE
 const ICON_ORIGIN_X: float = 20.0
 const BAR_ORIGIN_X: float = 59.0
 const ICON_SIZE: float = 30.0
+const HEARTBEAT_THRESHOLD: float = 0.8
+const HEARTBEAT_MIN_BPM: float = 72.0
+const HEARTBEAT_MAX_BPM: float = 172.0
 const REGEN_SECONDS: float = 0.40
 const DAMAGE_HOLD_SECONDS: float = 0.25
 const DAMAGE_DRAIN_SECONDS: float = 0.40
@@ -120,11 +123,15 @@ var transition: float = 0.0
 var shield_transition: float = 0.0
 var last_shop_row_y: float = -1.0
 var overheat_elapsed: float = 0.0
+var heart_phase: float = 0.0
+var heart_scale: float = 1.0
 var bar_font := FontVariation.new()
 var health_display := VitalDisplay.new()
 var shield_display := VitalDisplay.new()
 var shutdown_fraction: float = 1.0
 var shutting_down: bool = false
+var training_spotlight_row: int = -1
+var training_spotlight_tabs: Array[Control] = []
 var row_opacity: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 ## Set HUD data sources and font family, using bold weight only for bar values.
@@ -136,6 +143,8 @@ func configure(
 	player = ship
 	last_shop_row_y = -1.0
 	overheat_elapsed = 0.0
+	heart_phase = 0.0
+	heart_scale = 1.0
 	bar_font.base_font = FONT
 	bar_font.variation_opentype = {
 		TextServerManager.get_primary_interface().name_to_tag("wght"): BAR_NUMBER_WEIGHT
@@ -197,12 +206,14 @@ func _sample_fps() -> void:
 ## Advance the shield ownership and heat timelines independently.
 ## Update visual health/shield animation, overheat warning and each row's proximity opacity.
 ## Convert each HUD row to viewport coordinates so proximity fading follows responsive scaling.
+## Tutorial-only spotlight targets bypass proximity fading; all other rows keep their rules.
 func _process(delta: float) -> void:
 	if not is_instance_valid(player) or shutting_down:
 		return
 	var target: float = 1.0 if _should_show_heat() else 0.0
 	overheat_elapsed = overheat_elapsed + delta if player.primary3_overheated else 0.0
 	health_display.advance(player.health, player.max_health, delta)
+	_advance_heartbeat(delta)
 	shield_display.advance(_shield_points(), player.max_shield, delta)
 	transition = move_toward(transition, target, delta / TRANSITION_SECONDS)
 	var shield_target: float = 1.0 if player.shield_conf else 0.0
@@ -214,8 +225,8 @@ func _process(delta: float) -> void:
 		var area := Rect2(Vector2(ICON_ORIGIN_X, _bar_position(index).y),
 			Vector2(BAR_ORIGIN_X - ICON_ORIGIN_X + BAR_SIZES[index].x,
 				BAR_SIZES[index].y))
-		row_opacity[index] = _ease_opacity(row_opacity[index], hud_transform * area,
-			ship_position, delta)
+		row_opacity[index] = 1.0 if index == training_spotlight_row else _ease_opacity(
+			row_opacity[index], hud_transform * area, ship_position, delta)
 	if fps_label.visible:
 		fps_label.modulate.a = row_opacity[0]
 		fps_clock += delta
@@ -226,7 +237,7 @@ func _process(delta: float) -> void:
 		var label: Label = counters[index]
 		var area := Rect2(Vector2(ICON_ORIGIN_X, label.position.y),
 			Vector2(label.size.x + BAR_ORIGIN_X - ICON_ORIGIN_X, label.size.y))
-		row_opacity[index + 3] = _ease_opacity(
+		row_opacity[index + 3] = 1.0 if index + 3 == training_spotlight_row else _ease_opacity(
 			row_opacity[index + 3], hud_transform * area, ship_position, delta
 		)
 		label.modulate.a = row_opacity[index + 3]
@@ -237,7 +248,8 @@ func _process(delta: float) -> void:
 	)
 	for tab: Control in tabs:
 		var bounds: Rect2 = tab.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, tab.size)
-		tab.modulate.a = _ease_opacity(tab.modulate.a, bounds.abs(), ship_position, delta)
+		tab.modulate.a = 1.0 if tab in training_spotlight_tabs else _ease_opacity(
+			tab.modulate.a, bounds.abs(), ship_position, delta)
 	queue_redraw()
 
 ## Place counters below the bars and publish the matching shop row only when it changes.
@@ -366,6 +378,28 @@ func _bar_icon_origin(index: int) -> Vector2:
 	return Vector2(ICON_ORIGIN_X,
 		_bar_position(index).y + (BAR_SIZES[index].y - ICON_SIZE) * 0.5)
 
+## Return the silent heartbeat cadence for a live hull fraction below 80 percent.
+static func heartbeat_bpm(fraction: float) -> float:
+	if fraction <= 0.0 or fraction >= HEARTBEAT_THRESHOLD:
+		return 0.0
+	return lerpf(HEARTBEAT_MIN_BPM, HEARTBEAT_MAX_BPM,
+		1.0 - fraction / HEARTBEAT_THRESHOLD)
+
+## Advance a two-pulse heartbeat using live hull HP, without changing any gameplay value.
+## Reset both pulse and phase when the ship recovers or dies.
+func _advance_heartbeat(delta: float) -> void:
+	var fraction: float = float(player.health) / maxf(1.0, player.max_health)
+	var bpm: float = heartbeat_bpm(fraction)
+	if bpm == 0.0:
+		heart_phase = 0.0
+		heart_scale = 1.0
+		return
+	heart_phase = fposmod(heart_phase + delta * bpm / 60.0, 1.0)
+	var first: float = sin(PI * clampf(heart_phase / 0.24, 0.0, 1.0))
+	var second: float = sin(PI * clampf((heart_phase - 0.29) / 0.20, 0.0, 1.0))
+	var amplitude: float = lerpf(0.14, 0.28, 1.0 - fraction / HEARTBEAT_THRESHOLD)
+	heart_scale = 1.0 + amplitude * maxf(first, second * 0.65)
+
 ## Draw a vital row and its damage flash, using live numbers and display-only fill fractions.
 func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: String,
 		tint: Color, loss_tint: Color, progress: float = 1.0) -> void:
@@ -373,7 +407,10 @@ func _draw_vital(index: int, icon_index: int, display: VitalDisplay, value: Stri
 	var icon_tint: Color = tint.lerp(Color.WHITE, display.flash_strength())
 	var icon_alpha: float = smoothstep(0.22, 0.65, progress) * opacity
 	var width_fraction: float = smoothstep(0.36, 1.0, progress) * shutdown_fraction
-	_draw_icon(icon_index, _bar_icon_origin(index), icon_tint, icon_alpha)
+	var icon_origin: Vector2 = _bar_icon_origin(index)
+	var side: float = ICON_SIZE * heart_scale if index == 0 else ICON_SIZE
+	icon_origin += Vector2.ONE * (ICON_SIZE - side) * 0.5
+	Glyphs.draw_icon(self, icon_index, icon_origin, side, _alpha(icon_tint, icon_alpha))
 	_draw_gauge(index, display.fill_fraction * shutdown_fraction, value, tint,
 		width_fraction, opacity, display.trail_fraction * shutdown_fraction, loss_tint)
 

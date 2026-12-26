@@ -12,6 +12,8 @@ const BLUE = UITheme.BLUE
 const TEXT = UITheme.TEXT
 const MUTED = UITheme.MUTED
 const PANEL_SIZE := Vector2(880, 610)
+const QUIT_PANEL_SIZE := Vector2(440, 158)
+const QUIT_BUTTON_GAP: float = 10.0
 const GEAR_SECONDS: float = 0.16
 const GEAR_TRIGGER := Vector2(108.0, 92.0)
 const GEAR_RETAIN := Vector2(145.0, 106.0)
@@ -26,13 +28,18 @@ var open: bool = false
 var closing: bool = false
 var confirming: bool = false
 var confirm_reset: bool = false
+var confirm_exit: bool = false
 var previous_pause: bool = false
 var active_tab: String = "audio"
 var capture_action: String = ""
 var root: Control
 var launch_button: Button
+var quit_button: Button
+var heading: Label
+var back_button: Button
 var gear_fraction: float = 0.0
 var gear_requested: bool = false
+var training_reveal: bool = false
 var gear_border: int = 0
 var modal: Control
 var frame: Control
@@ -84,6 +91,11 @@ func _ready() -> void:
 	else:
 		gear_fraction = 1.0
 		gear_requested = true
+		quit_button = _button("Quit", _ask_exit)
+		quit_button.name = "quit_button"
+		quit_button.tooltip_text = "Exit NullSpace"
+		quit_button.add_theme_font_size_override("font_size", 18)
+		root.add_child(quit_button)
 	_build_menu()
 	root.resized.connect(_layout)
 	Settingscontrol.changed.connect(_settings_changed)
@@ -170,10 +182,11 @@ func _build_menu() -> void:
 	panel.add_child(content)
 	var header: HBoxContainer = HBoxContainer.new()
 	content.add_child(header)
-	var heading: Label = _label("SETTINGS", 34)
+	heading = _label("SETTINGS", 34)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
-	header.add_child(_button("Resume game" if in_game else "Back", close_menu))
+	back_button = _button("Resume game" if in_game else "Back", close_menu)
+	header.add_child(back_button)
 	tabs = HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 6)
 	content.add_child(tabs)
@@ -211,17 +224,23 @@ func _build_menu() -> void:
 	_populate()
 
 
+## Return the compact home-exit confirmation size or the full settings panel size.
+func _modal_size() -> Vector2:
+	return QUIT_PANEL_SIZE if confirm_exit else PANEL_SIZE
+
+
 ## Position the button clear of HUD and sandbox controls and fit the menu to small windows.
 ## Border thickness follows the final display scale; content remains fixed during reveal.
 func _layout() -> void:
 	var size: Vector2 = root.size
-	var fit: float = clampf(minf((size.x - 24.0) / PANEL_SIZE.x,
-		(size.y - 24.0) / PANEL_SIZE.y), 0.01, 1.0)
+	var dimensions: Vector2 = _modal_size()
+	var fit: float = clampf(minf((size.x - 24.0) / dimensions.x,
+		(size.y - 24.0) / dimensions.y), 0.01, 1.0)
 	var display_transform: Transform2D = get_viewport().get_final_transform()
-	frame.position = PixelAlignment.snap_point((size - PANEL_SIZE * fit) * 0.5, display_transform)
-	frame.size = PANEL_SIZE
+	frame.position = PixelAlignment.snap_point((size - dimensions * fit) * 0.5, display_transform)
+	frame.size = dimensions
 	frame.scale = Vector2.ONE * fit
-	panel.size = PANEL_SIZE
+	panel.size = dimensions
 	var next_border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
 	if next_border != border_width:
 		border_width = next_border
@@ -238,8 +257,8 @@ func _draw_gear() -> void:
 		(launch_button.size - Vector2.ONE * side) * 0.5, side, TEXT)
 
 
-## Position the gear in its own fixed-size HUD slot, retaining smooth vertical motion.
-## Only an entirely revealed button captures clicks; the hidden tab cannot intercept fire.
+## Position the gear and home-only Quit in stacked responsive HUD slots.
+## Only fully revealed, unlocked buttons accept input; neither competes with an open modal.
 func _layout_gear() -> void:
 	var fit: float = PixelAlignment.hud_fit(root.size)
 	var side: float = PixelAlignment.GEAR_SIZE
@@ -254,22 +273,35 @@ func _layout_gear() -> void:
 	var next_border: int = PixelAlignment.border_width(display_transform.scaled(Vector2.ONE * fit))
 	if next_border != gear_border:
 		gear_border = next_border
-		for state: String in ["normal", "hover", "pressed", "disabled"]:
-			var style: StyleBoxFlat = launch_button.get_theme_stylebox(state).duplicate()
-			style.set_border_width_all(maxi(3, gear_border))
-			if state == "disabled":
-				style.bg_color = PANEL
-				style.border_color = FRAME
-			launch_button.add_theme_stylebox_override(state, style)
+		var buttons: Array[Button] = [launch_button]
+		if is_instance_valid(quit_button):
+			buttons.append(quit_button)
+		for button: Button in buttons:
+			for state: String in ["normal", "hover", "pressed", "disabled"]:
+				var style: StyleBoxFlat = button.get_theme_stylebox(state).duplicate()
+				style.set_border_width_all(maxi(3, gear_border))
+				if state == "disabled":
+					style.bg_color = PANEL
+					style.border_color = FRAME
+				button.add_theme_stylebox_override(state, style)
 	var available: bool = not blocked and not open and not closing and not Shopcontrol.shop_open
 	launch_button.visible = (available or entry_revealing) and gear_fraction > 0.0
 	var clickable: bool = available and gear_requested and is_equal_approx(gear_fraction, 1.0)
 	launch_button.disabled = not clickable
 	launch_button.mouse_filter = Control.MOUSE_FILTER_STOP if clickable else Control.MOUSE_FILTER_IGNORE
+	if is_instance_valid(quit_button):
+		quit_button.size = Vector2.ONE * side
+		quit_button.scale = Vector2.ONE * fit
+		quit_button.position = Vector2(x, y + (side + QUIT_BUTTON_GAP) * fit)
+		quit_button.modulate.a = gear_fraction
+		quit_button.visible = launch_button.visible
+		quit_button.disabled = not clickable
+		quit_button.mouse_filter = launch_button.mouse_filter
 
 
 ## Advance the reversible proximity reveal in logical viewport space.
 ## A larger retention region prevents flutter at the reveal threshold and allows clicking.
+## Training may keep the same real launcher exposed while explaining its function.
 func _update_gear(cursor: Vector2, delta: float) -> void:
 	if blocked or open or closing or Shopcontrol.shop_open or get_tree().paused:
 		_reset_gear()
@@ -277,7 +309,7 @@ func _update_gear(cursor: Vector2, delta: float) -> void:
 	var fit: float = PixelAlignment.hud_fit(root.size)
 	var reach: Vector2 = (GEAR_RETAIN if gear_requested else GEAR_TRIGGER) * fit
 	var zone: Rect2 = Rect2(Vector2(root.size.x - reach.x, 0), reach)
-	var requested: bool = zone.has_point(cursor)
+	var requested: bool = training_reveal or zone.has_point(cursor)
 	var next_fraction: float = move_toward(gear_fraction, 1.0 if requested else 0.0,
 		maxf(0.0, delta) / GEAR_SECONDS)
 	if requested != gear_requested or not is_equal_approx(next_fraction, gear_fraction):
@@ -296,7 +328,7 @@ func _reset_gear() -> void:
 ## Animate a full-width line downward; content remains clipped and never stretched.
 func _set_reveal(progress: float) -> void:
 	fraction = clampf(progress, 0.0, 1.0)
-	Hologram.apply_clip(reveal, panel, line, PANEL_SIZE, fraction, border_width)
+	Hologram.apply_clip(reveal, panel, line, _modal_size(), fraction, border_width)
 
 
 ## Pause only active gameplay, and prevent settings opening on top of the shop or result.
@@ -320,7 +352,7 @@ func show_menu() -> void:
 func close_menu() -> void:
 	if not open or closing:
 		return
-	if confirming:
+	if confirming and not confirm_exit:
 		_cancel_home()
 		return
 	capture_action = ""
@@ -333,6 +365,11 @@ func close_menu() -> void:
 	open = false
 	closing = false
 	modal.hide()
+	if confirm_exit:
+		confirm_exit = false
+		confirming = false
+		_populate()
+		_layout()
 	if in_game:
 		if not blocked:
 			get_tree().paused = previous_pause
@@ -476,9 +513,24 @@ func _populate() -> void:
 	slider_amounts.clear()
 	toggle_targets.clear()
 	notice.text = ""
+	heading.text = "Exit NullSpace?" if confirm_exit else "SETTINGS"
+	tabs.visible = not confirm_exit
+	back_button.visible = not confirm_exit
+	notice.visible = not confirm_exit
 	for tab: String in TABS:
 		tab_buttons[tab].set_pressed_no_signal(tab == active_tab)
 		tab_buttons[tab].disabled = confirming
+	if confirm_exit:
+		var cancel: Button = _button("Cancel", close_menu)
+		cancel.focus_mode = Control.FOCUS_ALL
+		cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		footer.add_child(cancel)
+		cancel.grab_focus()
+		var quit: Button = _button("Quit", _confirm_exit)
+		quit.add_theme_color_override("font_color", Color("#f09494"))
+		quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		footer.add_child(quit)
+		return
 	if confirming:
 		var warning: Label = _label("Reset settings?" if confirm_reset else (
 			"Return to the main menu?"), 28)
@@ -639,6 +691,35 @@ func _begin_capture(action: String) -> void:
 		return
 	capture_action = action
 	notice.text = "Press a key or mouse button for " + Settingscontrol.ACTIONS[action]
+
+
+## Open a compact exit confirmation from the home launcher only; never quit on the first click.
+## Reuse the full-screen modal's input barrier and the standard hologram reveal.
+func _ask_exit() -> void:
+	if in_game or blocked or open or closing or gear_fraction < 1.0:
+		return
+	confirm_exit = true
+	confirming = true
+	open = true
+	modal.show()
+	_populate()
+	_layout()
+	_settle_content()
+	_set_reveal(0.0)
+	transition = Hologram.animate(self, _set_reveal, 0.0, 1.0)
+
+
+## Retract the confirmation and close the application only after an explicit home-page Quit.
+## Ignore repeated, premature or in-game requests; cancel never reaches this method.
+func _confirm_exit() -> void:
+	if in_game or not open or not confirm_exit or closing or fraction < 1.0:
+		return
+	closing = true
+	if transition != null and transition.is_valid():
+		transition.kill()
+	transition = Hologram.animate(self, _set_reveal, fraction, 0.0)
+	await transition.finished
+	get_tree().quit()
 
 
 ## Present a destructive-action confirmation within the same paused modal.

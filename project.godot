@@ -27,12 +27,11 @@ Wavecontrol="*res://scripts/autoload/wavecontrol.gd"
 Shopcontrol="*res://scripts/autoload/shopcontrol.gd"
 Savecontrol="*res://scripts/autoload/savecontrol.gd"
 Settingscontrol="*res://scripts/autoload/settingscontrol.gd"
-Sfxcontrol="*res://scripts/autoload/sfxcontrol.gd"
 
 [display]
 
-window/size/viewport_width=1700
-window/size/viewport_height=900
+window/size/viewport_width=1920
+window/size/viewport_height=1080
 window/stretch/mode="canvas_items"
 
 [editor]

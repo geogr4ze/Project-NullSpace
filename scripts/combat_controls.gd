@@ -15,16 +15,20 @@ const BUTTON_ICON_SIZE: float = 34.0
 const BUTTON_GAP: float = 10.0
 const HOVER_DISTANCE: float = 10.0
 const HOVER_DURATION: float = 0.1
+const WAVE_SLIDE_DURATION: float = 0.5
+const WAVE_TEXT_RATE: float = 22.0
 var tab_bases: Dictionary = {}
 var tab_shown: Dictionary = {}
 var tab_hovered: Dictionary = {}
 var tab_tweens: Dictionary = {}
+var tab_sliding: Dictionary = {}
 var click_tweens: Dictionary = {}
 var click_bases: Dictionary = {}
 var button_glyphs: Dictionary = {}
 var minimum_border: int = 0
 const UITheme = preload("res://scripts/visuals/ui_theme.gd")
 var finished_wave_label: Label
+var finished_wave_tween: Tween
 var completed_wave_number: int = 0
 
 ## Connect wave lifecycle signals and initialize themed, independently moving tabs.
@@ -188,10 +192,15 @@ func _reposition_wave_tabs() -> void:
 		var base: Vector2 = tab_bases[tab]
 		tab.position.x = PixelAlignment.snap_point(base, display_transform).x
 		_move_tab(tab, 0.0)
-	finished_wave_label.position = tab_bases[auto_tab] + Vector2(auto_tab.size.x + 18.0,
-		(auto_tab.size.y - finished_wave_label.get_combined_minimum_size().y) * 0.5)
+	_layout_wave_completion()
 	var shop_tab: Control = $shop_tab
 	_move_tab(shop_tab, 0.0)
+
+## Position wave completion text next to the docked controls without disturbing their tweens.
+func _layout_wave_completion() -> void:
+	var auto_tab: Control = $autoplay_tab
+	finished_wave_label.position = tab_bases[auto_tab] + Vector2(auto_tab.size.x + 18.0,
+		(auto_tab.size.y - finished_wave_label.get_combined_minimum_size().y) * 0.5)
 
 ## Keep authored HUD button borders visible through fractional display scaling.
 ## Override private style copies so other scenes and shared resources are unaffected.
@@ -216,24 +225,25 @@ func _set_shown(tab: Control, shown: bool) -> void:
 	tab_shown[tab] = shown
 	if not shown:
 		tab_hovered[tab] = false
-	_move_tab(tab, 0.5 if tab == $play_tab else 1.0)
+	_move_tab(tab, 1.0 if tab == $shop_tab else WAVE_SLIDE_DURATION, true)
 
 ## Update hover state for a shown tab and animate its position without revealing hidden tabs.
 func _set_hovered(tab: Control, hovered: bool) -> void:
 	if not bool(tab_shown.get(tab, false)):
 		return
 	tab_hovered[tab] = hovered
-	_move_tab(tab, HOVER_DURATION)
+	if not tab_sliding.has(tab):
+		_move_tab(tab, HOVER_DURATION)
 
 ## Animate only the retreat axis: horizontal for shop, vertical for the wave controls.
 ## The shop's orthogonal row is controlled by the live heat/counter layout.
-func _move_tab(tab: Control, duration: float) -> void:
+func _move_tab(tab: Control, duration: float, visibility_motion: bool = false) -> void:
 	var horizontal: bool = tab == $shop_tab
 	var base: Vector2 = tab_bases[tab]
 	var target: float = base.x if horizontal else base.y
 	if not bool(tab_shown[tab]):
 		target = -tab.size.x - 4.0 if horizontal else _hud_height() + 4.0
-	elif bool(tab_hovered[tab]):
+	elif bool(tab_hovered[tab]) and not visibility_motion:
 		target += HOVER_DISTANCE if horizontal else -HOVER_DISTANCE
 	if bool(tab_shown[tab]):
 		var display_transform: Transform2D = (get_viewport().get_final_transform()
@@ -245,6 +255,7 @@ func _move_tab(tab: Control, duration: float) -> void:
 		var previous: Tween = tab_tweens[tab]
 		if previous.is_valid():
 			previous.kill()
+	tab_sliding.erase(tab)
 	var property: String = "position:x" if horizontal else "position:y"
 	if duration <= 0.0:
 		tab.set_indexed(property, target)
@@ -252,14 +263,27 @@ func _move_tab(tab: Control, duration: float) -> void:
 	var tween: Tween = create_tween()
 	if not shutdown_tabs.is_empty():
 		tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	if visibility_motion:
+		tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		tab_sliding[tab] = tween
 	tween.tween_property(tab, property, target, duration)
 	tab_tweens[tab] = tween
+	if visibility_motion:
+		tween.finished.connect(_finish_visibility_slide.bind(tab, tween))
+
+## After entrance, apply only this tab's pending hover offset; never interrupt a visibility slide.
+func _finish_visibility_slide(tab: Control, tween: Tween) -> void:
+	if tab_sliding.get(tab) != tween:
+		return
+	tab_sliding.erase(tab)
+	if bool(tab_shown[tab]) and bool(tab_hovered[tab]):
+		_move_tab(tab, HOVER_DURATION)
 
 ## Apply control visibility once on any actual wave start, including external starts.
 ## Autoplay keeps only the pause control; normal waves retract all three controls.
 func _on_wave_started(_wave: int) -> void:
 	completed_wave_number = 0
-	finished_wave_label.hide()
+	_fade_wave_completion()
 	if not ended:
 		_set_controls(auto_start, false, false)
 
@@ -314,9 +338,7 @@ func on_wave_complete(completed_wave: int) -> void:
 	if completed_wave == Wavecontrol.max_wave:
 		return
 	completed_wave_number = completed_wave
-	finished_wave_label.text = "Wave %d complete" % completed_wave
-	finished_wave_label.show()
-	_reposition_wave_tabs()
+	_show_wave_completion(completed_wave)
 	if auto_start:
 		var generation: int = autoplay_generation
 		await get_tree().create_timer(2.0, false).timeout
@@ -324,6 +346,31 @@ func on_wave_complete(completed_wave: int) -> void:
 			Wavecontrol.spawn_enemy()
 	else:
 		_set_controls(true, true, true)
+
+## Type the completion message once, without a cursor or an automatic dismissal.
+func _show_wave_completion(number: int) -> void:
+	if finished_wave_tween != null and finished_wave_tween.is_valid():
+		finished_wave_tween.kill()
+	finished_wave_label.text = "Wave %d complete" % number
+	finished_wave_label.visible_ratio = 0.0
+	finished_wave_label.modulate.a = 1.0
+	finished_wave_label.show()
+	_layout_wave_completion()
+	finished_wave_tween = create_tween()
+	finished_wave_tween.tween_property(finished_wave_label, "visible_ratio", 1.0,
+		finished_wave_label.text.length() / WAVE_TEXT_RATE)
+
+## Fade a previous completion message on the next actual wave start.
+## Cancel any incomplete typing before starting the fade.
+func _fade_wave_completion() -> void:
+	if not finished_wave_label.visible:
+		return
+	if finished_wave_tween != null and finished_wave_tween.is_valid():
+		finished_wave_tween.kill()
+	finished_wave_tween = create_tween()
+	finished_wave_tween.tween_property(finished_wave_label, "modulate:a", 0.0,
+		WAVE_SLIDE_DURATION)
+	finished_wave_tween.tween_callback(finished_wave_label.hide)
 
 ## Mark controls ended, cancel autoplay and hide controls.
 func _on_game_over(_won: bool) -> void:
@@ -350,7 +397,7 @@ func retract_for_shutdown() -> void:
 	for tab: Control in tab_shown:
 		tab_shown[tab] = false
 		tab_hovered[tab] = false
-		_move_tab(tab, 0.36)
+		_move_tab(tab, 0.36, true)
 	_on_shop_open_changed(true)
 
 ## Restore the exact prior availability after a failed scene switch.
@@ -376,7 +423,7 @@ func prepare_power_up() -> void:
 func reveal_for_power_up() -> void:
 	tab_shown = shutdown_tabs.duplicate()
 	for tab: Control in tab_shown:
-		_move_tab(tab, 0.36)
+		_move_tab(tab, 0.36, true)
 	var wait: Tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	wait.tween_interval(0.36)
 	await wait.finished

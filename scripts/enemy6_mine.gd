@@ -67,7 +67,6 @@ func explosion() -> void:
 	if not primed:
 		return
 	primed = false
-	Sfxcontrol.play_cue("enemy6_explode")
 	remove_from_group("armed_mines")
 	mine_glow.hide()
 	$Node2D.visible = false

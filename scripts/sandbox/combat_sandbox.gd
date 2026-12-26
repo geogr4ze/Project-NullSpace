@@ -29,7 +29,7 @@ func _ready() -> void:
 	hud.update_energy(ship.energy)
 	sandbox_panel = SandboxPanel.new()
 	add_child(sandbox_panel)
-	sandbox_panel.configure(STARTING_ENERGY, int(Shopcontrol.shopmoney))
+	sandbox_panel.configure(STARTING_ENERGY, Shopcontrol.shopmoney)
 	sandbox_panel.dock_below(hud.get_node("combat_controls/shop_tab"))
 	hud.status_hud.shop_row_changed.connect(sandbox_panel.follow_shop_row)
 	# Include the sandbox panel in the exact same proximity fade loop as HUD buttons.
@@ -98,9 +98,9 @@ func _set_energy(amount: int) -> void:
 
 ## Set the actual shop balance, notify listeners and immediately synchronize the real HUD.
 func _set_money(amount: int) -> void:
-	Shopcontrol.shopmoney = float(clampi(amount, 0, SandboxPanel.MAX_BALANCE))
+	Shopcontrol.shopmoney = clampi(amount, 0, SandboxPanel.MAX_BALANCE)
 	Signalbus.shop_money_changed.emit()
-	sandbox_panel.set_notice("Credits set to $%d." % int(Shopcontrol.shopmoney))
+	sandbox_panel.set_notice("Credits set to $%d." % Shopcontrol.shopmoney)
 
 
 ## Return the viewport's bounds in world coordinates so spawns follow the current arena size.

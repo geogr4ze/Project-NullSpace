@@ -479,7 +479,7 @@ func _remove_pending(id: String) -> void:
 func _update_purchase_footer() -> void:
 	var total: int = _pending_cost()
 	pending_label.text = "Total $%d   |   Remaining $%d" % [
-		total, int(Shopcontrol.shopmoney - total)]
+		total, Shopcontrol.shopmoney - total]
 	purchase_button.disabled = pending.is_empty() or total > Shopcontrol.shopmoney or closing
 
 ## Apply the validated selection once, then clear the preview; signal saves after all tiers apply.
@@ -546,7 +546,7 @@ func _update_pending_rows(changed: String) -> void:
 ## Update only the visual balance; purchases always use the authoritative shop balance.
 func _set_displayed_balance(value: float) -> void:
 	displayed_balance = value
-	balance_label.text = "$%d" % int(roundf(value))
+	balance_label.text = "$%d" % roundi(value)
 
 ## Count smoothly from the current visible value even if a second purchase arrives mid-animation.
 func _animate_balance(target: float) -> void:
@@ -559,7 +559,7 @@ func _animate_balance(target: float) -> void:
 func _show_spending(amount: float) -> void:
 	if spending_tween != null and spending_tween.is_valid():
 		spending_tween.kill()
-	spent_label.text = "−$%d" % int(roundf(amount))
+	spent_label.text = "−$%d" % roundi(amount)
 	spent_label.modulate.a = 1.0
 	spending_tween = create_tween()
 	spending_tween.tween_interval(0.45)

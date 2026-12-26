@@ -13,7 +13,7 @@ func _run() -> void:
 	await _test_empty_home()
 	_check(Savecontrol.select_slot(1), "select empty slot")
 	var first: Dictionary = {"wave": 1, "health": 50, "shield": 0, "energy": 150,
-		"score": 0, "mode": 0, "money": 0.0, "levels": {}, "stats": Savecontrol.new_stats()}
+		"score": 0, "mode": 0, "money": 0, "levels": {}, "stats": Savecontrol.new_stats()}
 	_check(Savecontrol.save_snapshot(first, true), "initial save")
 	_check(Savecontrol.last_opened_slot() == 1, "first successful save establishes quick resume")
 	var legacy: Dictionary = Savecontrol.read_slot(1)
@@ -49,12 +49,12 @@ func _run() -> void:
 	Wavecontrol.wave_active = false
 	var anchor: Dictionary = first.duplicate(true)
 	anchor.wave = 11
-	anchor.money = 200.0
+	anchor.money = 200
 	anchor.health = 35
 	_check(Savecontrol.save_snapshot(anchor, true), "wave 10 checkpoint")
 	var current: Dictionary = anchor.duplicate(true)
 	current.wave = 15
-	current.money = 90.0
+	current.money = 90
 	current.levels = {"hull": 2}
 	_check(Savecontrol.save_snapshot(current), "ordinary autosave")
 	_check(Savecontrol.read_slot(1).auto == current, "autosave restored exactly")
@@ -189,13 +189,15 @@ func _test_empty_home() -> void:
 	var home: Node2D = load("res://scenes/start_page.tscn").instantiate()
 	add_child(home)
 	await get_tree().process_frame
-	var home_art: TextureRect = home.get_node("SpaceBackground/Artwork")
+	var home_art: Node2D = home.get_node("SpaceBackground/Artwork")
 	for scene_path: String in ["res://scenes/main.tscn", "res://scenes/combat_sandbox.tscn"]:
 		var arena: Node2D = load(scene_path).instantiate()
-		var art: TextureRect = arena.get_node("SpaceBackground/Artwork")
-		_check(art.texture == home_art.texture and art.stretch_mode == home_art.stretch_mode
+		var art: Node2D = arena.get_node("SpaceBackground/Artwork")
+		_check(art.ART == home_art.ART and art.ART_SCALE == home_art.ART_SCALE
+			and art.get_script() == home_art.get_script()
+			and not art.alternate_field and not home_art.alternate_field
 			and art.get_parent().layer == home_art.get_parent().layer,
-			"Each scene uses the same shared background art and scaling")
+			"Each gameplay scene uses the same original starfield at its fixed scale")
 		arena.free()
 	_check(not home.has_node("autoplay_button"), "Obsolete hidden Settings button is removed")
 	home.get_node("start_button").pressed.emit()
