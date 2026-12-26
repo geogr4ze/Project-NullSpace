@@ -1,6 +1,10 @@
 extends Node
 
 const Prologue = preload("res://scripts/story/campaign_prologue.gd")
+const Tutorial = preload("res://scripts/tutorial/tutorial.gd")
+const Progress = preload("res://scripts/tutorial/tutorial_progress.gd")
+const Arena = preload("res://scripts/main.gd")
+const HUD = preload("res://scripts/game_hud.gd")
 
 var failures: int = 0
 
@@ -19,8 +23,8 @@ func _run() -> void:
 	var cinematic: Prologue = load("res://scenes/campaign_prologue.tscn").instantiate()
 	add_child(cinematic)
 	cinematic.set_process(false)
-	_check(Prologue.next_scene(false) == Prologue.TUTORIAL_SCENE
-		and Prologue.next_scene(true) == Prologue.MAIN_SCENE, "correct campaign routing")
+	_check(Prologue.next_scene(false).resource_path == Prologue.TUTORIAL_SCENE
+		and Prologue.next_scene(true).resource_path == Prologue.MAIN_SCENE, "correct campaign routing")
 	var original_slot: int = Savecontrol.active_slot
 	var original_money: float = Shopcontrol.shopmoney
 	_check(Prologue.FRONTLINE_COUNT == 32 and cinematic.enemy_paths.size() == 32,
@@ -160,5 +164,112 @@ func _run() -> void:
 	_check(Prologue.blackout(Prologue.DURATION) == 0.0, "direct final cut to gameplay")
 	_check(Savecontrol.active_slot == original_slot and Shopcontrol.shopmoney == original_money
 		and not cinematic.finished, "cinematic is isolated from campaign state")
-	cinematic.free()
-	get_tree().quit(0 if failures == 0 else 1)
+	# Preserve the test across the real scene changes, rather than simulating the destination.
+	var tree: SceneTree = get_tree()
+	var runner: Node = tree.current_scene
+	reparent(tree.root)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	cinematic.reparent(tree.root)
+	tree.current_scene = cinematic
+	runner.queue_free()
+	Progress.completed_this_session = false
+	cinematic._finish()
+	await tree.scene_changed
+	await _verify_handoff(true)
+
+	# A fresh completed-tutorial run must take the campaign route with synchronized wave tabs.
+	Progress.completed_this_session = true
+	Wavecontrol.reset_run()
+	Modecontrol.reset_run()
+	Shopcontrol.reset_run()
+	tree.change_scene_to_file("res://scenes/campaign_prologue.tscn")
+	await tree.scene_changed
+	var second: Prologue = tree.current_scene as Prologue
+	second.set_process(false)
+	second._finish()
+	await tree.scene_changed
+	await _verify_handoff(false)
+	Progress.completed_this_session = false
+	tree.quit(0 if failures == 0 else 1)
+
+## Verify the live destination starts at its normal spawn with no HUD, accepts no combat input,
+## then reveals actual counters and controls without changing underlying resources.
+func _verify_handoff(training: bool) -> void:
+	var tree: SceneTree = get_tree()
+	var arena: Arena = tree.current_scene as Arena
+	_check(arena != null and (arena is Tutorial) == training, "correct real destination scene")
+	if arena == null:
+		return
+	var hud: HUD = arena.hud
+	var controls: Node2D = hud.get_node("combat_controls")
+	var ship_position: Vector2 = arena.ship.position
+	var expected: Vector2 = arena.get_viewport_rect().size * 0.5 if training \
+		else arena.get_node("PlayerStartPos").position
+	_check(ship_position.is_equal_approx(expected) and
+		is_equal_approx(arena.ship.rotation, PI * 0.5), "real ship at normal right-facing spawn")
+	var background: Node2D = arena.get_node("SpaceBackground/Artwork")
+	_check(not background.alternate_field and background.scroll_offset == Vector2.ZERO,
+		"actual unshifted gameplay starfield at the cut")
+	_check(hud.powering_up and Wavecontrol.startup_active and tree.paused
+		and not arena.ship.can_process(), "gameplay locked before the HUD appears")
+	_check(not Settingscontrol.prologue_entry and not Settingscontrol.gameplay_entry,
+		"one-shot entry flags consumed")
+	_check(hud.status_hud.shutdown_fraction == 0.0
+		and hud.get_node("energy_count").text == "0"
+		and hud.get_node("energy_count").modulate.a == 0.0,
+		"initial cut contains no status HUD or visible resource counters")
+	_check(not hud.settings_menu.launch_button.visible, "settings gear initially hidden")
+	for tab: Control in controls.tab_shown:
+		_check(not controls.tab_shown[tab] and tab.get_child(0).disabled,
+			"all action tabs retracted and disabled at the cut")
+	if training:
+		var tutorial: Tutorial = arena as Tutorial
+		_check(tutorial.panel.modulate.a == 0.0 and tutorial.typed_characters == 0.0,
+			"training instruction hologram starts invisible")
+	var health: int = arena.ship.health
+	var energy: int = arena.ship.energy
+	var credits: float = Shopcontrol.shopmoney
+	Input.action_press("strafe_right")
+	controls.play_pause_control()
+	await tree.create_timer(0.22).timeout
+	Input.action_release("strafe_right")
+	_check(hud.status_hud.shutdown_fraction == 0.0 and tree.paused,
+		"initial player-only hold lasts before the gauges reveal")
+	_check(arena.ship.position == ship_position and not Wavecontrol.wave_active,
+		"movement and wave commands cannot advance the locked starting shot")
+	var saw_partial_gauge: bool = false
+	var saw_sliding_pair: bool = false
+	var previous_play: float = controls.get_node("play_tab").position.y
+	var seen_overlay_fade: bool = false
+	var deadline: int = Time.get_ticks_msec() + 8000
+	while hud.powering_up and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		var fraction: float = hud.status_hud.shutdown_fraction
+		saw_partial_gauge = saw_partial_gauge or (fraction > 0.0 and fraction < 1.0)
+		if not training:
+			var play_y: float = controls.get_node("play_tab").position.y
+			var auto_y: float = controls.get_node("autoplay_tab").position.y
+			_check(is_equal_approx(play_y, auto_y), "Play and Autoplay enter together")
+			saw_sliding_pair = saw_sliding_pair or not is_equal_approx(play_y, previous_play)
+			previous_play = play_y
+		else:
+			var panel_alpha: float = (arena as Tutorial).panel.modulate.a
+			seen_overlay_fade = seen_overlay_fade or (panel_alpha > 0.0 and panel_alpha < 1.0)
+	_check(saw_partial_gauge and not hud.powering_up and not tree.paused
+		and not Wavecontrol.startup_active, "smooth gauge reveal completes and releases control")
+	_check(arena.ship.health == health and arena.ship.energy == energy
+		and Shopcontrol.shopmoney == credits and hud.get_node("energy_count").text == str(energy),
+		"power-up is visual only and displays the actual final resource values")
+	_check(arena.ship.position == ship_position and
+		is_equal_approx(arena.ship.rotation, PI * 0.5), "ship never jumps during the reveal")
+	if training:
+		var tutorial: Tutorial = arena as Tutorial
+		_check(seen_overlay_fade and tutorial.panel.modulate.a == 1.0
+			and tutorial.step == Tutorial.Step.AIM, "first instruction fades in before training")
+		_check(not controls.tab_shown[controls.get_node("play_tab")]
+			and not controls.tab_shown[controls.get_node("autoplay_tab")],
+			"tutorial keeps later lesson controls hidden")
+	else:
+		_check(saw_sliding_pair and controls.tab_shown[controls.get_node("play_tab")]
+			and controls.tab_shown[controls.get_node("autoplay_tab")],
+			"campaign pair visibly slides in and becomes available together")

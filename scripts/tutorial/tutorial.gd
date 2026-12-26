@@ -54,8 +54,9 @@ func _enter_tree() -> void:
 	Modecontrol.reset_run()
 	Shopcontrol.reset_run()
 
-## Reuse the live player, portal and combat systems, then install the instructional overlay.
+## Reuse the live arena and instructions; only a prologue entry uses the ship-only power-up.
 func _ready() -> void:
+	var from_prologue: bool = Settingscontrol.prologue_entry
 	super._ready()
 	Settingscontrol.gameplay_entry = false
 	ship.start(get_viewport_rect().size * 0.5)
@@ -67,6 +68,19 @@ func _ready() -> void:
 	Signalbus.shop_open_changed.connect(_shop_changed)
 	_get_controls()._set_controls(false, false, false)
 	_show_step(Step.AIM)
+	if from_prologue:
+		panel.modulate.a = 0.0
+		await hud.power_up(score, _reveal_entry_panel)
+		# Start the first objective only after input is unlocked; ignore cursor travel during entry.
+		_show_step(Step.AIM)
+
+## Fade the instruction hologram in after the HUD, even while the live arena is paused.
+## Return the tween so the shared HUD startup cannot unlock input before the panel is visible.
+func _reveal_entry_panel() -> Tween:
+	var reveal: Tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	reveal.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	reveal.tween_property(panel, "modulate:a", 1.0, 0.35)
+	return reveal
 
 ## Create four click-through shading strips, a spotlight outline and the persistent bordered panel.
 ## The overlay sits above all gameplay UI, but is hidden while the settings modal owns input.

@@ -47,6 +47,8 @@ var persist: bool = true
 var home_reentry: bool = false
 # One-shot gameplay entry flag; never persisted.
 var gameplay_entry: bool = false
+# One-shot ship-only opening after the prologue; consumed by the destination HUD.
+var prologue_entry: bool = false
 # Runtime-only quote deck shared by successive loading screens.
 var loading_quotes = preload("res://scripts/visuals/loading_quotes.gd").new()
 

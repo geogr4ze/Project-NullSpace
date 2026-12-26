@@ -43,6 +43,9 @@ const MINE_POSITION := Vector2(1390, 540)
 const STATION_POSITION := Vector2(2160, 540)
 const MAIN_SCENE: String = "res://scenes/main.tscn"
 const TUTORIAL_SCENE: String = "res://scenes/tutorial.tscn"
+# Load both possible destinations during the initial loading screen, not at the final cut.
+const MAIN_ENTRY: PackedScene = preload("res://scenes/main.tscn")
+const TUTORIAL_ENTRY: PackedScene = preload("res://scenes/tutorial.tscn")
 
 const FORMATION: Array[Vector2] = [
 	Vector2.ZERO, Vector2(-155, -124), Vector2(-155, 124), Vector2(-315, 0)]
@@ -108,6 +111,7 @@ var lens_material: ShaderMaterial
 ## Prepare the isolated cinematic and its cosmetic screen lens without spawning combat actors.
 func _ready() -> void:
 	Settingscontrol.gameplay_entry = false
+	Settingscontrol.prologue_entry = false
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_make_halo()
 	_make_lens()
@@ -143,17 +147,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_finish()
 
-## Route the selected slot to training only if the global first-flight tutorial is incomplete.
-static func next_scene(training_complete: bool) -> String:
-	return MAIN_SCENE if training_complete else TUTORIAL_SCENE
+## Return the already loaded destination for the global first-flight tutorial completion state.
+static func next_scene(training_complete: bool) -> PackedScene:
+	return MAIN_ENTRY if training_complete else TUTORIAL_ENTRY
 
-## Transition exactly once; the cinematic itself cannot modify campaign resources or statistics.
+## Cut exactly once to the preloaded real arena, with a ship-only hold before HUD activation.
+## Both routes preserve normal spawn positions and never alter cinematic campaign resources.
 func _finish() -> void:
 	if finished:
 		return
 	finished = true
 	Settingscontrol.gameplay_entry = true
-	get_tree().change_scene_to_file.call_deferred(next_scene(TutorialProgress.completed()))
+	Settingscontrol.prologue_entry = true
+	var destination: PackedScene = next_scene(TutorialProgress.completed())
+	get_tree().change_scene_to_packed.call_deferred(destination)
 
 ## Construct the subtle radial glow used behind moving hulls; never draw a rectangular halo.
 func _make_halo() -> void:

@@ -4,6 +4,7 @@ The introduction is a deterministic, silent 40-second visual-only sequence for a
 campaign. Escape or Enter skips it. The cinematic creates no combat actors and never
 writes progression, difficulty, currency, statistics or save data. Completion preserves
 the existing routing to first-flight training or directly into the selected campaign.
+Both possible destinations are preloaded before the cinematic plays.
 
 | Time | Shot |
 | --- | --- |
@@ -13,7 +14,7 @@ the existing routing to first-flight training or directly into the selected camp
 | 14.2–19.4s | The shockwave separates the player; their ship spins, sheds sparks, loses engine power and fades to black. |
 | 19.4–27s | The original gameplay starfield appears beneath the blackout. A dark, powerless hull slowly drifts. |
 | 27–32.4s | Engine and hull illumination return, followed by unanswered blue radio pulses. |
-| 32.4–40s | A hard cut reveals an independent hostile station shot with no player ship visible. The incoming signal powers up the reactor and hangars, and reinforcements deploy. The cinematic cuts directly to the normal campaign entry. |
+| 32.4–40s | A hard cut reveals an independent hostile station shot with no player ship visible. The incoming signal powers up the reactor and hangars, and reinforcements deploy. The cinematic hard-cuts to the actual player at the destination arena’s usual spawn, facing right. |
 
 Ships use the existing gameplay textures at their native 0.098 artwork scale, with the
 correct up-facing sprite rotation for both factions and a wide camera that never enlarges
@@ -27,6 +28,15 @@ Camera motion and flight trajectories use continuous cubic paths, velocity-based
 with capped yaw, historical nozzle particle emission, and integrated shockwave impulses.
 All firing, impacts and hull breakups are visual only. The supermine uses the gameplay
 void-lens shader with a separate cosmetic pixel shockwave. The station is original layered pixel artwork assembled in code.
+At the final cut the live arena is already present with its original gameplay starfield,
+but combat is locked and all HUD elements are hidden for 0.65 seconds. The existing
+power-up reveals the actual hull/shield and counts up resources, slides the allowed
+action tabs together, then reveals the settings gear. First-time training preserves
+its center spawn and lesson-specific hidden controls; its instruction hologram fades
+in before control is released. The one-shot prologue entry flag is not persisted, and
+other gameplay entries retain their existing timing. No additional loading screen
+or final blackout is introduced.
+
 The starfield swap happens entirely during blackout. There are no captions, HUD or sound
 effects. The passage of years is implied through the dark hull and drifting shot, not text.
 
