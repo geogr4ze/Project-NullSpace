@@ -376,7 +376,7 @@ func _physics_process(_delta: float) -> void:
 		excluded.append(hit_area.get_rid())
 	previous_position = current_position
 
-## Emit one detached blue shield impact for a registered shot at a world-space point.
+## Emit detached shield impact art and positional audio at a registered contact point.
 ## Supply the outward shield normal and break state when known; older one-argument calls
 ## use the opposite travel direction. The effect cannot alter projectile pierce or damage.
 func spawn_shield_impact(impact: Vector2, outward: Vector2 = Vector2.ZERO,
@@ -389,9 +389,10 @@ func spawn_shield_impact(impact: Vector2, outward: Vector2 = Vector2.ZERO,
 	if direction.is_zero_approx():
 		direction = Vector2.DOWN.rotated(global_rotation)
 	Impact.spawn(get_parent(), impact, direction, Impact.PIXEL_BLUE, damage, true, breaking)
+	Signalbus.combat_sound.emit(&"impact", impact, null)
 
 
-## Emit directional blue debris on a registered standard shot's hull contact.
+## Emit directional blue debris and positional audio on a registered standard hull contact.
 ## The cosmetic node survives a spent shot without changing its remaining pierce.
 func spawn_hull_impact(impact: Vector2) -> void:
 	if weapon_mode != Modecontrol.PRIMARY1 or not is_inside_tree():
@@ -400,6 +401,7 @@ func spawn_hull_impact(impact: Vector2) -> void:
 	if heading.is_zero_approx():
 		heading = Vector2.UP.rotated(global_rotation)
 	Impact.spawn(get_parent(), impact, heading, Impact.PIXEL_BLUE, damage, false)
+	Signalbus.combat_sound.emit(&"impact", impact, null)
 
 
 ## Stop the expired shot's movement, damage and threat tracking immediately.

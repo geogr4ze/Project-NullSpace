@@ -1,6 +1,7 @@
 extends CharacterBody2D
 
 # Use a local script type instead of a global class registration.
+const CombatAudioScript = preload("res://scripts/audio/combat_audio.gd")
 const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -81,7 +82,7 @@ var harvester_mobility: float = 1.0
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var laser_beam: Node2D = $LaserBeam
 @onready var muzzle: Marker2D = $Muzzle
-@onready var primary1_shot_audio: AudioStreamPlayer = $primary1_shot_audio
+@onready var primary1_shot_audio: CombatAudioScript = $primary1_shot_audio
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var healing_timer: Timer = $HealingTimer
@@ -792,12 +793,16 @@ func _on_mine() -> void:
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
 ## A Harvester laser consumes the entire active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
-## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
+## source and travel vectors position contact audio and shield/penetration effects without
+## affecting damage. Beam and mine cues are handled by their own effects.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
+	if type in [BASIC, RAILGUN]:
+		var audio_point: Vector2 = _surface_point(_impact_normal(source, travel), 5.0)
+		Signalbus.combat_sound.emit(&"impact", audio_point, self)
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
@@ -1259,7 +1264,7 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
 ## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
-## Successful primary1 shots start a local, overlapping firing sound and add a backward
+## Successful primary1 shots start an independent directional firing voice and add a backward
 ## velocity impulse, except during committed dashes or stationary secondary charges.
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
@@ -1280,7 +1285,7 @@ func fire() -> bool:
 		cooldown *= 0.05
 	shot_timer.start(cooldown)
 	if Modecontrol.mode == Modecontrol.PRIMARY1:
-		primary1_shot_audio.play()
+		primary1_shot_audio.play(Vector2.UP.rotated(global_rotation))
 		if not dashing and not secondary_charging:
 			velocity += Vector2.DOWN.rotated(global_rotation) * PRIMARY1_RECOIL_SPEED
 	Signalbus.shot.emit()

@@ -78,7 +78,7 @@ func _test_player_shield(main: Main) -> void:
 	_check(heavy.is_queued_for_deletion(), "Impact expires and releases its particles")
 
 
-## Verify a standard hit emits blue debris independently of its existing damage and pierce.
+## Verify a standard hit emits blue debris and positional audio without changing damage or pierce.
 func _test_blue_hull_hit(main: Main) -> void:
 	main.spawn_enemy(Wavecontrol.ENEMY1)
 	var enemy: EnemyShip = get_tree().get_nodes_in_group("enemy_ai")[-1]
@@ -89,16 +89,23 @@ func _test_blue_hull_hit(main: Main) -> void:
 	shot.set_physics_process(false)
 	var hull: int = enemy.health
 	shot.linear_velocity = Vector2.RIGHT * 1000.0
+	enemy.global_position = main.ship.global_position + Vector2.RIGHT * 400.0
+	main.ship.primary1_shot_audio.stop()
 	enemy.intercept_projectile(shot, enemy.global_position)
 	enemy.intercept_projectile(shot, enemy.global_position)
 	var impact: CombatImpact = _latest_impact()
+	var impact_audio: AudioStreamPlayer2D = main.ship.primary1_shot_audio.world_voices[0].node
+	_check(impact_audio.playing
+		and impact_audio.stream.resource_path == "res://assets/audio/projectile_impact.wav"
+		and impact_audio.global_position.distance_to(enemy.global_position) < 0.01,
+		"Actual projectile contact starts spatial impact audio once")
 	_check(enemy.health == hull - 1 and shot.is_queued_for_deletion()
 		and not impact.shield_hit and impact.pixel_tint == CombatImpact.PIXEL_BLUE,
 		"Standard hull impact is blue and deals only one normal shot")
 	enemy.free()
 
 
-## Kill each registered enemy using its real lethal path; verify detached actual-art fragments,
+## Kill each enemy using its real lethal path; verify spatial blasts and detached art fragments,
 ## immediate reward, no repeated kill, inherited momentum and independent cleanup.
 func _test_enemy_destruction(main: Main) -> void:
 	for type: int in Wavecontrol.enemies:
@@ -110,9 +117,16 @@ func _test_enemy_destruction(main: Main) -> void:
 			ship.skin.animation, ship.skin.frame)
 		var cash: float = Shopcontrol.shopmoney
 		var reward: int = ship.reward_amount
+		ship.global_position = main.ship.global_position + Vector2.LEFT * 400.0
+		main.ship.primary1_shot_audio.stop()
 		ship._take_damage(ship.health)
 		ship._take_damage(1000)
 		var wreck: ShipDestruction = get_tree().get_nodes_in_group("ship_destruction")[-1]
+		var explosion_audio: AudioStreamPlayer2D = main.ship.primary1_shot_audio.world_voices[0].node
+		_check(explosion_audio.playing
+			and explosion_audio.stream.resource_path == "res://assets/audio/combat_explosion.wav"
+			and explosion_audio.global_position.distance_to(ship.global_position) < 0.01,
+			"Actual lethal hit emits one spatial blast")
 		_check(not ship.alive and ship.is_queued_for_deletion()
 			and Shopcontrol.shopmoney == cash + reward,
 			"Enemy remains immediately dead and rewards only once: %d" % type)

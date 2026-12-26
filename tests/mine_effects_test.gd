@@ -108,7 +108,7 @@ func _test_gravity(main: Node2D) -> void:
 
 
 ## Trigger a blast by projectile, verify the existing collision against the actual player,
-## then step the original timing and synchronized void effect through collapse and cleanup.
+## then verify positional blast audio and the original timing, collapse and cleanup.
 func _test_blast(main: Node2D, player: Player) -> void:
 	var center: Vector2 = Vector2(850.0, 450.0)
 	var mine: Mine = _spawn_mine(main, center)
@@ -120,7 +120,14 @@ func _test_blast(main: Node2D, player: Player) -> void:
 	var hits: Array[int] = []
 	var on_hit: Callable = func() -> void: hits.append(1)
 	Signalbus.mine_hit.connect(on_hit)
+	var audio = player.primary1_shot_audio
+	audio.stop()
 	mine.intercept_projectile(shot)
+	var explosion_audio: AudioStreamPlayer2D = audio.world_voices[1].node
+	_check(explosion_audio.playing
+		and explosion_audio.stream.resource_path == "res://assets/audio/combat_explosion.wav"
+		and explosion_audio.global_position.distance_to(center) < 0.01,
+		"Actual mine detonation emits a positional explosion at its center")
 	mine.blast_tween.pause()
 	await _physics_frames(2)
 	var full_radius: float = 1561.86 * 0.195

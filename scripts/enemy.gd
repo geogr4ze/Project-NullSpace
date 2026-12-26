@@ -963,10 +963,11 @@ func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false) 
 		hit_flash = create_tween()
 		hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
 
-## Capture the currently authored enemy hull before its immediate gameplay removal.
+## Capture the enemy hull and emit its positional explosion before gameplay removal.
 ## Procedural Harvester artwork is rasterized from the same native hull draw commands.
 ## A lethal laser hit boosts only the cosmetic blast, leaving rewards and death timing unchanged.
 func _spawn_destruction(laser_hit: bool = false) -> void:
+	Signalbus.combat_sound.emit(&"explosion", global_position, null)
 	var drift: Vector2 = motion_velocity + gravity_velocity + repulsion_velocity
 	if is_instance_valid(harvester):
 		var visual: HarvesterVisual = harvester.visual

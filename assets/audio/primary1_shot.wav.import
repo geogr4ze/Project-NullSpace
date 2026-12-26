@@ -13,7 +13,7 @@ dest_files=["res://.godot/imported/primary1_shot.wav-c22e26f9a2d197898051deabc51
 [params]
 
 force/8_bit=false
-force/mono=false
+force/mono=true
 force/max_rate=false
 force/max_rate_hz=44100
 edit/trim=false

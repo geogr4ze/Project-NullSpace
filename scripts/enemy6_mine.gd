@@ -62,11 +62,12 @@ func apply_gravity_pull(center: Vector2, pull_speed: float) -> void:
 
 
 ## Trigger a primed mine once, hide its armed art, enable the original explosion collision,
-## and start a single hold/collapse sequence. Existing body momentum and damage are retained.
+## emit positional audio, and start a hold/collapse sequence; momentum and damage are retained.
 func explosion() -> void:
 	if not primed:
 		return
 	primed = false
+	Signalbus.combat_sound.emit(&"explosion", global_position, self)
 	remove_from_group("armed_mines")
 	mine_glow.hide()
 	$Node2D.visible = false

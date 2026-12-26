@@ -131,9 +131,10 @@ func _on_score(score_type: int) -> void:
 	score += score_type
 	hud.update_score(score)
 
-## Add a prepared railgun projectile to the main scene.
+## Add a prepared railgun projectile and emit a spatial shot tail following its travel.
 func _on_RGshot(bulletRG: RigidBody2D) -> void:
 	add_child(bulletRG)
+	Signalbus.combat_sound.emit(&"enemy5_shot", bulletRG.global_position, bulletRG)
 
 ## Add a prepared enemy mine to the main scene.
 func _on_mine_dispense(mine: RigidBody2D) -> void:
