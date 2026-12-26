@@ -55,6 +55,7 @@
 [ext_resource type="Texture2D" uid="uid://c5l48nmn0pfad" path="res://assets/player/primary3/primary3_shield_07.png" id="53_56fq7"]
 [ext_resource type="AudioStream" uid="uid://bgqwivljkfqqt" path="res://assets/audio/primary1_shot.wav" id="54_primary1_shot"]
 [ext_resource type="Script" path="res://scripts/audio/combat_audio.gd" id="55_combat_audio"]
+[ext_resource type="Script" path="res://scripts/visuals/primary1_muzzle_flash.gd" id="56_primary1_muzzle_flash"]
 
 [sub_resource type="Gradient" id="Gradient_ship_halo"]
 offsets = PackedFloat32Array(0, 0.42, 1)
@@ -358,6 +359,10 @@ sprite_frames = SubResource("SpriteFrames_imlnl")
 
 [node name="Muzzle" type="Marker2D" parent="." unique_id=924380720]
 position = Vector2(0, -31)
+
+[node name="primary1_muzzle_flash" type="Node2D" parent="Muzzle"]
+visible = false
+script = ExtResource("56_primary1_muzzle_flash")
 
 [node name="primary1_shot_audio" type="Node2D" parent="."]
 script = ExtResource("55_combat_audio")

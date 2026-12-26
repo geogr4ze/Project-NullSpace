@@ -193,11 +193,12 @@ func _spawn_portals(count: int, viewport_location: Vector2) -> void:
 
 
 ## Cancel queued wave and portal spawns, remove enemies and active combat effects without rewards.
-## Already spawned energy pickups remain for resource-related testing.
+## Stop the player muzzle flash too; spawned energy pickups remain for resource testing.
 func clear_combatants() -> void:
 	Wavecontrol.stop_run()
 	energy_generation += 1
 	ship.clear_active_secondary_effects()
+	ship.primary1_muzzle_flash.stop()
 	for child: Node in get_children():
 		if child is EnemyShipScript:
 			child.alive = false

@@ -10,6 +10,11 @@ determines the left/right balance.
 - Ion Blaster shots each have their own aim-offset source, pitch (±3.5%) and
   gain (±1 dB). A shot's direction is held during its tail while the source
   follows player translation. Existing recoil is independent of audio.
+- Each successful Ion Blaster shot also triggers a reusable, blue-white
+  muzzle flash (`scripts/visuals/primary1_muzzle_flash.gd`) lasting 105 ms.
+  The barrel glow follows the moving muzzle, while forward sparks retain
+  their original world direction. Glow/particle preferences are respected;
+  the flash is independent of damage, recoil and projectile creation.
 - Railgun discharges follow their projectile, impact effects play at the
   actual contact point, ship blasts stay at the destroyed hull's location,
   and mine blasts follow the mine. Freed emitters leave a tail at the last

@@ -2,6 +2,7 @@ extends CharacterBody2D
 
 # Use a local script type instead of a global class registration.
 const CombatAudioScript = preload("res://scripts/audio/combat_audio.gd")
+const Primary1Flash = preload("res://scripts/visuals/primary1_muzzle_flash.gd")
 const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -83,6 +84,7 @@ var harvester_mobility: float = 1.0
 @onready var laser_beam: Node2D = $LaserBeam
 @onready var muzzle: Marker2D = $Muzzle
 @onready var primary1_shot_audio: CombatAudioScript = $primary1_shot_audio
+@onready var primary1_muzzle_flash: Primary1Flash = $Muzzle/primary1_muzzle_flash
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var healing_timer: Timer = $HealingTimer
@@ -210,8 +212,10 @@ func start(pos: Vector2) -> void:
 	position = pos
 	show()
 
-## Apply mode-specific energy cost, delay and visuals; clear charge state for weapons being unequipped.
+## Apply mode-specific energy cost, delay and visuals; clear unequipped charge and flash state.
 func _change_mode(mode: int) -> void:
+	if mode != Modecontrol.PRIMARY1:
+		primary1_muzzle_flash.stop()
 	if mode != Modecontrol.PRIMARY1 and is_instance_valid(dash_ship_form):
 		dash_ship_form.set_tucked(false)
 	if secondary_charging and secondary_mode != mode:
@@ -887,6 +891,7 @@ func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
 		primary1_shot_audio.stop()
+		primary1_muzzle_flash.stop()
 		if dash_ship_form.visible and dash_ship_form.texture != null:
 			var texture: Texture2D = dash_ship_form.texture
 			var origin: Vector2 = dash_ship_form.offset - texture.get_size() * 0.5
@@ -937,9 +942,10 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
 ## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state
-## and stops any remaining shot audio.
+## and stops any remaining shot audio and muzzle flash.
 func reset_for_sandbox(energy_amount: int) -> void:
 	primary1_shot_audio.stop()
+	primary1_muzzle_flash.stop()
 	if is_instance_valid(destruction):
 		destruction.queue_free()
 		destruction = null
@@ -1264,8 +1270,8 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
 ## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
-## Successful primary1 shots start an independent directional firing voice and add a backward
-## velocity impulse, except during committed dashes or stationary secondary charges.
+## Successful primary1 shots start directional audio and a muzzle flash, then add a backward
+## velocity impulse except during committed dashes or stationary secondary charges.
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
@@ -1286,6 +1292,7 @@ func fire() -> bool:
 	shot_timer.start(cooldown)
 	if Modecontrol.mode == Modecontrol.PRIMARY1:
 		primary1_shot_audio.play(Vector2.UP.rotated(global_rotation))
+		primary1_muzzle_flash.start()
 		if not dashing and not secondary_charging:
 			velocity += Vector2.DOWN.rotated(global_rotation) * PRIMARY1_RECOIL_SPEED
 	Signalbus.shot.emit()
