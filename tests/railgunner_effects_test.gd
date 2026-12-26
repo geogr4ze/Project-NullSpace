@@ -96,7 +96,7 @@ func _test_predictive_aim(rail: EnemyShip, player: Player) -> void:
 		"Stationary target uses its direct heading")
 
 
-## Exercise emitted projectiles, denied shots, aligned recoil while steering and stunned,
+## Exercise emitted spatial shots, denied shots, aligned recoil while steering and stunned,
 ## smooth steering recovery, arena bounds, and the original fading projectile visuals.
 func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var shots: Array[RailgunBullet] = []
@@ -137,6 +137,10 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var bullet: RailgunBullet = shots[0]
 	bullet.set_physics_process(false)
 	var flash: MuzzleFlash = flashes[0]
+	var shot_audio: AudioStreamPlayer2D = player.primary1_shot_audio.world_voices[0].node
+	_check(shot_audio.playing and shot_audio.stream.resource_path == "res://assets/audio/enemy5_shot.wav"
+		and shot_audio.global_position.distance_to(muzzle) < 0.01,
+		"Actual railgun launch starts spatial audio at the muzzle")
 	_check(is_equal_approx(bullet.linear_velocity.length(), absf(rail.RGbullet_speed))
 		and is_equal_approx(rail.RGbullet_speed, -1000.0), "Projectile speed remains unchanged")
 	var kick_direction: Vector2 = -bullet.linear_velocity.normalized()

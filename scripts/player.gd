@@ -1,6 +1,8 @@
 extends CharacterBody2D
 
 # Use a local script type instead of a global class registration.
+const CombatAudioScript = preload("res://scripts/audio/combat_audio.gd")
+const Primary1Flash = preload("res://scripts/visuals/primary1_muzzle_flash.gd")
 const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -43,6 +45,7 @@ const HARVESTER_LASER_RECOVERY: float = 0.25
 const LASER_RECOIL_SPEED: float = 270.0
 const ANCHOR_RECOIL_SPEED: float = 135.0
 const WAVE_RECOIL_SPEED: float = 54.0
+const PRIMARY1_RECOIL_SPEED: float = 27.0
 const OVERHEAT_SHIELD_RECOVERY: float = 1.5
 const MODE1_CHARGE_TIME: float = 1.3
 
@@ -80,6 +83,8 @@ var harvester_mobility: float = 1.0
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var laser_beam: Node2D = $LaserBeam
 @onready var muzzle: Marker2D = $Muzzle
+@onready var primary1_shot_audio: CombatAudioScript = $primary1_shot_audio
+@onready var primary1_muzzle_flash: Primary1Flash = $Muzzle/primary1_muzzle_flash
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var healing_timer: Timer = $HealingTimer
@@ -207,8 +212,10 @@ func start(pos: Vector2) -> void:
 	position = pos
 	show()
 
-## Apply mode-specific energy cost, delay and visuals; clear charge state for weapons being unequipped.
+## Apply mode-specific energy cost, delay and visuals; clear unequipped charge and flash state.
 func _change_mode(mode: int) -> void:
+	if mode != Modecontrol.PRIMARY1:
+		primary1_muzzle_flash.stop()
 	if mode != Modecontrol.PRIMARY1 and is_instance_valid(dash_ship_form):
 		dash_ship_form.set_tucked(false)
 	if secondary_charging and secondary_mode != mode:
@@ -361,22 +368,25 @@ func _secondary_max_hold_seconds() -> float:
 
 
 ## Advance charge while held; after full charge dash holds for three seconds, anchor for five.
-## Release or timeout attempts the selected ability exactly once.
+## End the dash charge cue when full, and attempt the selected ability once on release/timeout.
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
 		_begin_secondary()
 	secondary_requested = false
 	if secondary_charging:
-		var limit: float = _secondary_charge_seconds() + _secondary_max_hold_seconds()
+		var charge_seconds: float = _secondary_charge_seconds()
+		var limit: float = charge_seconds + _secondary_max_hold_seconds()
 		if secondary_held and not secondary_released:
 			secondary_elapsed = minf(secondary_elapsed + delta, limit)
+		if secondary_mode == Modecontrol.PRIMARY1 and secondary_elapsed >= charge_seconds:
+			primary1_shot_audio.stop_dash_charge()
 		var timed_out: bool = secondary_elapsed >= limit or is_equal_approx(secondary_elapsed, limit)
 		if secondary_released or timed_out:
 			_finish_secondary()
 	secondary_released = false
 
 
-## Attempt the charged ability, restoring the shield when eligible and clearing held input.
+## End the charge cue and attempt the ability, restoring the shield/input when eligible.
 ## Successful abilities return to primary; unsuccessful attempts retain the alternate selection.
 func _finish_secondary() -> void:
 	var fraction: float = clampf(secondary_elapsed / _secondary_charge_seconds(), 0.0, 1.0)
@@ -387,6 +397,7 @@ func _finish_secondary() -> void:
 	secondary_mode = -1
 	var activated: bool = false
 	if selected_mode == Modecontrol.PRIMARY1:
+		primary1_shot_audio.stop_dash_charge()
 		activated = _try_start_dash(cursor, fraction)
 		if not activated:
 			_shield_act()
@@ -404,7 +415,7 @@ func _finish_secondary() -> void:
 
 
 ## Begin an eligible mode-specific secondary; ignore requests during primary fire or cooldown.
-## Dash and anchor suppress the shield; the dash also shows its compact visual configuration.
+## Dash and anchor suppress the shield; Dash also starts its visual configuration and charge cue.
 func _begin_secondary() -> void:
 	if death or secondary_charging or dashing or fire_held or fire_requested:
 		return
@@ -418,6 +429,7 @@ func _begin_secondary() -> void:
 			charge_animation_elapsed = 0.0
 			_shield_deact()
 			dash_ship_form.set_tucked(true)
+			primary1_shot_audio.start_dash_charge()
 			if Shopcontrol.bought_blades:
 				dash_blades.show_charge(0.0)
 		Modecontrol.PRIMARY3:
@@ -466,8 +478,10 @@ func _try_repulsion_pulse() -> bool:
 	return true
 
 ## Cancel unfinished or queued secondary input without spending energy or starting cooldown.
-## Restore a suppressed shield and normal ship form, hide visuals and require a fresh left-click.
+## Stop charge audio, restore shield/ship form, hide visuals and require a new left-click.
 func _cancel_secondary_charge() -> void:
+	if is_instance_valid(primary1_shot_audio):
+		primary1_shot_audio.stop_dash_charge()
 	var dropped_shield: bool = secondary_charging
 	secondary_requested = false
 	secondary_held = false
@@ -579,7 +593,7 @@ func _reset_charge_shake() -> void:
 	charge_ball.charge_shake = Vector2.ZERO
 
 
-## Start a cursor-directed dash with the tucked ship form, charged range and optional blade damage.
+## Start a cursor-directed dash with the launch sound, tucked form, range and optional blade damage.
 ## Returns false without consuming energy if unavailable; blades do not gate mobility.
 func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 	if (death or Modecontrol.mode != Modecontrol.PRIMARY1 or dashing or dash_cooldown
@@ -600,6 +614,7 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 		dash_blades.begin_dash(fraction)
 	else:
 		dash_blades.end_dash()
+	primary1_shot_audio.play_dash_launch(dash_direction, fraction)
 	Signalbus.dash.emit()
 	return true
 
@@ -790,12 +805,16 @@ func _on_mine() -> void:
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
 ## A Harvester laser consumes the entire active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
-## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
+## source and travel vectors position contact audio and shield/penetration effects without
+## affecting damage. Beam and mine cues are handled by their own effects.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
 	var damage: int = rdtype[type]["damage"]
+	if type in [BASIC, RAILGUN]:
+		var audio_point: Vector2 = _surface_point(_impact_normal(source, travel), 5.0)
+		Signalbus.combat_sound.emit(&"impact", audio_point, self)
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
@@ -874,11 +893,13 @@ func _penetration_exit(source: Vector2, travel: Vector2) -> Vector2:
 	return _surface_point(travel, 1.0)
 
 
-## If hull health is depleted, snapshot the visible hull, stop active effects and hide its
+## If hull health is depleted, snapshot the visible hull, stop active effects and audio, hide its
 ## live artwork, then emit player death exactly once. The detached wreck is cosmetic.
 func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
+		primary1_shot_audio.stop()
+		primary1_muzzle_flash.stop()
 		if dash_ship_form.visible and dash_ship_form.texture != null:
 			var texture: Texture2D = dash_ship_form.texture
 			var origin: Vector2 = dash_ship_form.offset - texture.get_size() * 0.5
@@ -928,8 +949,11 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 	reset_for_sandbox(energy_amount)
 
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
-## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
+## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state
+## and stops any remaining shot audio and muzzle flash.
 func reset_for_sandbox(energy_amount: int) -> void:
+	primary1_shot_audio.stop()
+	primary1_muzzle_flash.stop()
 	if is_instance_valid(destruction):
 		destruction.queue_free()
 		destruction = null
@@ -1254,6 +1278,8 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
 ## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
+## Successful primary1 shots start directional audio and a muzzle flash, then add a backward
+## velocity impulse except during committed dashes or stationary secondary charges.
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
@@ -1272,6 +1298,11 @@ func fire() -> bool:
 	elif Modecontrol.mode == Modecontrol.PRIMARY2:
 		cooldown *= 0.05
 	shot_timer.start(cooldown)
+	if Modecontrol.mode == Modecontrol.PRIMARY1:
+		primary1_shot_audio.play(Vector2.UP.rotated(global_rotation))
+		primary1_muzzle_flash.start()
+		if not dashing and not secondary_charging:
+			velocity += Vector2.DOWN.rotated(global_rotation) * PRIMARY1_RECOIL_SPEED
 	Signalbus.shot.emit()
 	return true
 

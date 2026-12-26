@@ -1,5 +1,9 @@
 extends Node
 
+# Cosmetic, world-space combat audio; a null source leaves the effect at its origin.
+@warning_ignore("unused_signal")
+signal combat_sound(id: StringName, origin: Vector2, source: Node2D)
+
 #player signals
 @warning_ignore("unused_signal")
 signal shot
