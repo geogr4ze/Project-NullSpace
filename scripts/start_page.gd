@@ -60,6 +60,8 @@ func _on_button_pressed() -> void:
 func _open_campaign_menu() -> void:
 	if startup_running or loading or settings_menu.open or is_instance_valid(campaign_menu):
 		return
+	settings_menu.blocked = true
+	settings_menu._layout_gear()
 	campaign_menu = CampaignMenu.new()
 	add_child(campaign_menu)
 	campaign_menu.slot_selected.connect(_load_campaign)
@@ -184,6 +186,8 @@ func _set_navigation_visible(shown: bool) -> void:
 
 ## Restore the home navigation after dismissing the save page or a failed load.
 func _show_home_navigation() -> void:
+	settings_menu.blocked = false
+	settings_menu._layout_gear()
 	_set_navigation_visible(true)
 
 

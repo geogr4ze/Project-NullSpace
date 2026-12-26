@@ -3,6 +3,7 @@ extends Node
 const Main = preload("res://scripts/main.gd")
 const Sandbox = preload("res://scripts/sandbox/combat_sandbox.gd")
 const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
+const GameOver = preload("res://scripts/game_over_overlay.gd")
 const DamageNumber = preload("res://scripts/visuals/damage_number.gd")
 const Player = preload("res://scripts/player.gd")
 const Glyphs = preload("res://scripts/visuals/hud_glyphs.gd")
@@ -31,6 +32,7 @@ func _run() -> void:
 	arena.ship.set_physics_process(false)
 	await get_tree().process_frame
 	var menu: SettingsMenu = arena.hud.settings_menu
+	_check(menu.quit_button == null, "application Quit is not created in gameplay")
 	_check(arena.ship.energy == 150 and arena.hud.get_node("energy_count").text == "150",
 		"Campaign starts at exactly 150 energy in both state and HUD")
 	menu.set_process(false)
@@ -160,14 +162,148 @@ func _run() -> void:
 	var home_menu: SettingsMenu = home.settings_menu
 	_check(home_menu.launch_button.visible and not home_menu.launch_button.disabled,
 		"Home keeps its top-right settings button visible")
+	await _test_home_quit(home)
 	home_menu.launch_button.pressed.emit()
 	_check(home_menu.open and not tree.paused, "Home Settings works without pausing the menu")
 	home_menu._ask_reset()
 	home_menu._confirm_reset()
 	_check(Settingscontrol.value("master_volume") != 37, "Confirming reset restores defaults")
+	home_menu.close_menu()
+	await home_menu.transition.finished
+	await tree.process_frame
+	await _test_result_quit()
 	Settingscontrol.persist = false
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FILE))
-	tree.quit(1 if failures > 0 else 0)
+
+	# The only remaining way to close the actual app is the explicitly confirmed home action.
+	# Fail loudly if that button never terminates the process; do not let a false success pass.
+	if failures > 0:
+		tree.quit(1)
+		return
+	home_menu = tree.current_scene.settings_menu
+	home_menu.quit_button.pressed.emit()
+	await home_menu.transition.finished
+	print("PASS: home/result navigation and cancellation; testing confirmed application exit")
+	var confirm: Button = home_menu.footer.get_child(1)
+	confirm.pressed.emit()
+	await tree.create_timer(1.0, true).timeout
+	printerr("FAIL: confirmed home Quit did not close the application")
+	tree.quit(1)
+
+
+## Verify the home-only launcher, responsive compact hologram, both cancellation paths,
+## and input exclusion while another home modal owns the screen.
+func _test_home_quit(home: Node2D) -> void:
+	var tree: SceneTree = get_tree()
+	var menu: SettingsMenu = home.settings_menu
+	var quit: Button = menu.quit_button
+	var gear: Button = menu.launch_button
+	_check(quit.visible and not quit.disabled and quit.text == "Quit"
+		and quit.size == gear.size and quit.scale == gear.scale,
+		"Home Quit matches the gear's square size and scale")
+	_check(is_equal_approx(quit.position.x, gear.position.x)
+		and quit.position.y >= gear.position.y + gear.size.y * gear.scale.y,
+		"Quit is aligned directly below Settings without overlap")
+	home.get_node("saves_button").pressed.emit()
+	var chooser: CanvasLayer = home.campaign_menu
+	_check(menu.blocked and not quit.visible and quit.disabled,
+		"Quit cannot compete with the save selector")
+	quit.pressed.emit()
+	_check(not menu.open and not menu.confirm_exit, "blocked Quit cannot open another modal")
+	chooser._close()
+	await chooser.transition.finished
+	await tree.process_frame
+	_check(quit.visible and not quit.disabled, "closing the save selector restores Quit")
+
+	quit.pressed.emit()
+	_check(menu.open and menu.confirm_exit and menu.confirming and not tree.paused,
+		"first Quit click opens a confirmation, not application exit")
+	_check(menu.fraction == 0.0 and menu.reveal.clip_contents,
+		"exit confirmation materializes with the shared hologram scan")
+	menu._confirm_exit()
+	_check(not menu.closing, "confirmation cannot terminate before its reveal completes")
+	home.get_node("start_button").pressed.emit()
+	_check(not home.loading and not is_instance_valid(home.campaign_menu),
+		"confirmation owns home input")
+	await menu.transition.finished
+	await tree.process_frame
+	_check(menu.heading.text == "Exit NullSpace?" and not menu.tabs.visible
+		and menu.frame.size.is_equal_approx(menu.QUIT_PANEL_SIZE)
+		and menu.panel.size.is_equal_approx(menu.QUIT_PANEL_SIZE)
+		and menu.reveal.size.is_equal_approx(menu.panel.size), "compact confirmation shows only exit actions")
+	_check(menu.footer.get_child(0).text == "Cancel" and menu.footer.get_child(1).text == "Quit",
+		"confirmation offers Cancel and explicit Quit")
+	var window: Window = get_window()
+	var previous_size: Vector2i = window.size
+	var previous_mode: Window.ContentScaleMode = window.content_scale_mode
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	window.size = Vector2i(640, 360)
+	await tree.process_frame
+	menu._layout()
+	_check(menu.root.get_rect().grow(1.0).encloses(Rect2(menu.frame.position,
+		menu.frame.size * menu.frame.scale)), "confirmation fits compact windows")
+	window.content_scale_mode = previous_mode
+	window.size = previous_size
+	await tree.process_frame
+	menu.footer.get_child(0).pressed.emit()
+	await menu.transition.finished
+	await tree.process_frame
+	_check(not menu.open and not menu.confirm_exit and quit.visible and not quit.disabled
+		and gear.visible and menu.heading.text == "SETTINGS", "Cancel restores the home page")
+	quit.pressed.emit()
+	await menu.transition.finished
+	var escape: InputEventKey = InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	menu._input(escape)
+	await menu.transition.finished
+	await tree.process_frame
+	_check(not menu.open and not menu.confirm_exit and quit.visible,
+		"Escape closes Quit confirmation rather than terminating")
+
+
+## Invoke the live game-over button, not a substitute callback, and observe the home scene.
+## This exercises the old termination path and verifies the existing power-down instead.
+func _test_result_quit() -> void:
+	var tree: SceneTree = get_tree()
+	tree.change_scene_to_file("res://scenes/main.tscn")
+	await tree.scene_changed
+	var arena: Main = tree.current_scene
+	Signalbus.player_death.emit()
+	var result: GameOver
+	for child: Node in arena.get_children():
+		if child is GameOver:
+			result = child
+			break
+	_check(result != null and tree.paused, "game-over result owns the paused arena")
+	if result == null:
+		return
+	await result.result_transition.finished
+	var quit: Button
+	var quit_count: int = 0
+	for node: Node in result.result_panel.find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button.text.contains("Quit") or button.text == "Return to main menu":
+			quit_count += 1
+			quit = button
+	_check(quit_count == 1 and quit != null and quit.text == "Quit to menu",
+		"result offers exactly one clear return-home action")
+	if quit == null:
+		return
+	quit.pressed.emit()
+	await tree.process_frame
+	await result.result_transition.finished
+	await tree.process_frame
+	_check(arena.hud.power_down, "result Quit uses the animated HUD shutdown")
+	await tree.scene_changed
+	await tree.process_frame
+	_check(tree.current_scene.scene_file_path == Settingscontrol.HOME and not tree.paused,
+		"result Quit returns to home without closing the application")
+	var home: Node2D = tree.current_scene
+	await tree.create_timer(1.1, true).timeout
+	_check(home.settings_menu.quit_button.visible and not home.settings_menu.quit_button.disabled,
+		"return to home restores the dedicated application Quit")
 
 
 ## Check top-right placement, partial animation, hysteresis, click-through and retraction.

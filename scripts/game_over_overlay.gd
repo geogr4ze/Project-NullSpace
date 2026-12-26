@@ -102,15 +102,11 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	restart.visible = not Savecontrol.enabled() or can_resume
 	restart.pressed.connect(_restart)
 	footer.add_child(restart)
-	var home_button: Button = Button.new()
-	home_button.text = "Return to main menu"
-	home_button.pressed.connect(_home)
-	footer.add_child(home_button)
 	var quit_button: Button = Button.new()
-	quit_button.text = "Quit"
-	quit_button.pressed.connect(_quit)
+	quit_button.text = "Quit to menu"
+	quit_button.pressed.connect(_home)
 	footer.add_child(quit_button)
-	for button: Button in [restart, home_button, quit_button]:
+	for button: Button in [restart, quit_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	result_shade.resized.connect(_layout_result)
 	_layout_result()
@@ -119,7 +115,7 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	if restart.visible:
 		restart.grab_focus()
 	else:
-		home_button.grab_focus()
+		quit_button.grab_focus()
 
 ## Create a readable label using the same font and accents as the other HUD panels.
 func _label(value: String, size: int, tint: Color = Color("#e9edf3")) -> Label:
@@ -250,8 +246,3 @@ func _leave_for_home() -> void:
 		restarting = false
 		result_transition = Hologram.animate(self, _set_result_reveal, 0.0, 1.0)
 		push_error("Could not return to main menu: " + str(error))
-
-
-## Request termination of the game through the scene tree.
-func _quit() -> void:
-	get_tree().quit()
