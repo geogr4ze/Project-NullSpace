@@ -13,7 +13,7 @@ const PRIMARY_PAN_STRENGTH: float = 1.7
 const WORLD_PAN_STRENGTH: float = 1.25
 const PITCH_VARIATION: float = 0.035
 const GAIN_VARIATION_DB: float = 1.0
-const DASH_CHARGE_GAIN_DB: float = -10.0
+const DASH_CHARGE_GAIN_DB: float = -3.0
 const DASH_LAUNCH_MIN_GAIN_DB: float = -4.0
 const DASH_LAUNCH_MAX_GAIN_DB: float = -1.0
 const DASH_CHARGE_SAMPLE: AudioStream = preload("res://assets/audio/alternate1_charge.wav")
@@ -129,7 +129,7 @@ func stop_dash_charge() -> void:
 		dash_charge_voice.source = null
 
 
-## Play the approved spring release once on successful dash activation.
+## Play the immediate-attack spring release once on successful dash activation.
 ## The committed world direction sets the spatial offset, and charge fraction scales gain by 3 dB.
 ## Keep the tail moving with the ship independently of its later aim and normal movement.
 func play_dash_launch(direction: Vector2, fraction: float) -> void:

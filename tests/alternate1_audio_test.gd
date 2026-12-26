@@ -34,8 +34,9 @@ func _run() -> void:
 		and absf(charge_sample.get_length() - 0.8) < 0.001 and not charge_sample.stereo,
 		"V1 charge is the approved mono 0.8-second recording")
 	_check(launch_sample.resource_path == "res://assets/audio/alternate1_launch.wav"
-		and absf(launch_sample.get_length() - 0.68) < 0.001 and not launch_sample.stereo,
-		"V4 launch is the approved mono 0.68-second recording")
+		and absf(launch_sample.get_length() - 0.636) < 0.001 and not launch_sample.stereo,
+		"V5 launch is the mono 0.636-second immediate-attack edit")
+	_test_launch_envelope(launch_sample)
 
 	_check(player.fire(), "A primary shot starts before the Dash charge")
 	var primary: AudioStreamPlayer2D = audio.primary_voices[0].node
@@ -46,8 +47,9 @@ func _run() -> void:
 		and charge.stream == charge_sample and charge.bus == &"SFX"
 		and charge.global_position.is_equal_approx(player.global_position)
 		and is_equal_approx(charge.pitch_scale, 1.0)
+		and is_equal_approx(charge.volume_db, -3.0)
 		and player.energy == energy_before and primary.playing,
-		"Charge starts centered, at original pitch, without spending energy or cutting shots")
+		"Charge starts centered and louder, without spending energy or cutting shots")
 	player.secondary_control(0.2)
 	player.secondary_released = true
 	player.secondary_control(0.0)
@@ -91,6 +93,40 @@ func _run() -> void:
 	player.queue_free()
 	await get_tree().process_frame
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+## Check the imported PCM file, not the source WAV, for the intended release envelope.
+## The first 20 ms must contain the strongest RMS window and the tail must decay.
+func _test_launch_envelope(sample: AudioStreamWAV) -> void:
+	_check(sample.format == AudioStreamWAV.FORMAT_16_BITS,
+		"Launch is uncompressed 16-bit PCM")
+	if sample.format != AudioStreamWAV.FORMAT_16_BITS:
+		return
+	var pcm: PackedByteArray = sample.data
+	var window_frames: int = roundi(sample.mix_rate * 0.020)
+	var window_bytes: int = window_frames * 2
+	var first_rms: float = _pcm_rms(pcm, 0, window_bytes)
+	var peak_start: int = 0
+	var peak_rms: float = first_rms
+	for start: int in range(window_bytes, pcm.size() - window_bytes + 1, window_bytes):
+		var rms: float = _pcm_rms(pcm, start, window_bytes)
+		if rms > peak_rms:
+			peak_rms = rms
+			peak_start = start
+	_check(peak_start == 0 and first_rms > 0.5,
+		"Launch hits hardest in the first 20 ms")
+	_check(_pcm_rms(pcm, 5 * window_bytes, window_bytes) < first_rms * 0.5,
+		"Launch is below half its initial RMS by 100 ms")
+
+
+## Return normalized RMS for an in-bounds, even-length slice of 16-bit mono PCM.
+## Does not change the sample data or playback state.
+func _pcm_rms(pcm: PackedByteArray, start: int, byte_count: int) -> float:
+	var energy: float = 0.0
+	for offset: int in range(start, start + byte_count, 2):
+		var amplitude: float = pcm.decode_s16(offset) / 32768.0
+		energy += amplitude * amplitude
+	return sqrt(energy / (byte_count / 2.0))
 
 
 ## Check interrupted and ineligible charges without changing normal ability mechanics.

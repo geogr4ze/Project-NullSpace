@@ -15,13 +15,14 @@ determines the left/right balance.
   The barrel glow follows the moving muzzle, while forward sparks retain
   their original world direction. Glow/particle preferences are respected;
   the flash is independent of damage, recoil and projectile creation.
-- Dash uses the approved V1 charge and V4 spring-release recordings
+- Dash uses the approved V1 charge and a V5 immediate-attack edit of the V4 spring release
   (`assets/audio/alternate1_charge.wav` and `alternate1_launch.wav`).
-  The charge is centered, quieter than the launch, plays once at its original
-  pitch, and stops on full charge (including charge upgrades), early release
-  or cancellation. Full-charge holds do not repeat the buildup.
-  The release starts only on a successful dash, pans along the committed
-  movement direction, follows the ship, and gets slightly louder with charge.
+  The charge is centered, boosted by 7 dB compared with its initial mix, plays
+  once at its original pitch, and stops on full charge (including upgrades),
+  early release or cancellation. Full-charge holds do not repeat the buildup.
+  The release starts only on a successful dash: its trimmed attack peaks within
+  the first 20 ms and its resonance falls away during travel. It pans along the
+  committed movement direction, follows the ship, and gets louder with charge.
   Separate reserved voices allow primary/world audio to continue independently.
 - Railgun discharges follow their projectile, impact effects play at the
   actual contact point, ship blasts stay at the destroyed hull's location,
