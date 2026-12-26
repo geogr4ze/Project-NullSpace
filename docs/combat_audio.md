@@ -15,6 +15,14 @@ determines the left/right balance.
   The barrel glow follows the moving muzzle, while forward sparks retain
   their original world direction. Glow/particle preferences are respected;
   the flash is independent of damage, recoil and projectile creation.
+- Dash uses the approved V1 charge and V4 spring-release recordings
+  (`assets/audio/alternate1_charge.wav` and `alternate1_launch.wav`).
+  The charge is centered, quieter than the launch, plays once at its original
+  pitch, and stops on full charge (including charge upgrades), early release
+  or cancellation. Full-charge holds do not repeat the buildup.
+  The release starts only on a successful dash, pans along the committed
+  movement direction, follows the ship, and gets slightly louder with charge.
+  Separate reserved voices allow primary/world audio to continue independently.
 - Railgun discharges follow their projectile, impact effects play at the
   actual contact point, ship blasts stay at the destroyed hull's location,
   and mine blasts follow the mine. Freed emitters leave a tail at the last
@@ -22,13 +30,13 @@ determines the left/right balance.
 - World effects fade over 1,700 arena pixels. Mid-distance and far-distance
   low-pass buses route through SFX, as do the clear and primary sounds;
   the existing master and sound-effects sliders still control them.
-- Four primary voices and sixteen shared world voices are reserved. World
+- Four primary, two Dash and sixteen shared world voices are reserved. World
   effects are rate-limited and prioritized to avoid a wall of noise in
   crowded waves. No audio RNG is shared with gameplay. The pools stop on
   sandbox reset and player death, and are destroyed with the arena.
 
 The railgun, hull/shield impact and explosion clips are new original effects.
-Other primary/alternate firing sounds and looping ambience are not authored yet.
+Remaining primary/alternate firing sounds and looping ambience are not authored yet.
 Tune the named constants and event gains in the audio script after listening
 in stereo headphones. Headless integration tests cover positions, independent
 voices, playback guards, distance routing, source lifecycle and game mechanics.

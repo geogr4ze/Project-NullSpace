@@ -368,22 +368,25 @@ func _secondary_max_hold_seconds() -> float:
 
 
 ## Advance charge while held; after full charge dash holds for three seconds, anchor for five.
-## Release or timeout attempts the selected ability exactly once.
+## End the dash charge cue when full, and attempt the selected ability once on release/timeout.
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
 		_begin_secondary()
 	secondary_requested = false
 	if secondary_charging:
-		var limit: float = _secondary_charge_seconds() + _secondary_max_hold_seconds()
+		var charge_seconds: float = _secondary_charge_seconds()
+		var limit: float = charge_seconds + _secondary_max_hold_seconds()
 		if secondary_held and not secondary_released:
 			secondary_elapsed = minf(secondary_elapsed + delta, limit)
+		if secondary_mode == Modecontrol.PRIMARY1 and secondary_elapsed >= charge_seconds:
+			primary1_shot_audio.stop_dash_charge()
 		var timed_out: bool = secondary_elapsed >= limit or is_equal_approx(secondary_elapsed, limit)
 		if secondary_released or timed_out:
 			_finish_secondary()
 	secondary_released = false
 
 
-## Attempt the charged ability, restoring the shield when eligible and clearing held input.
+## End the charge cue and attempt the ability, restoring the shield/input when eligible.
 ## Successful abilities return to primary; unsuccessful attempts retain the alternate selection.
 func _finish_secondary() -> void:
 	var fraction: float = clampf(secondary_elapsed / _secondary_charge_seconds(), 0.0, 1.0)
@@ -394,6 +397,7 @@ func _finish_secondary() -> void:
 	secondary_mode = -1
 	var activated: bool = false
 	if selected_mode == Modecontrol.PRIMARY1:
+		primary1_shot_audio.stop_dash_charge()
 		activated = _try_start_dash(cursor, fraction)
 		if not activated:
 			_shield_act()
@@ -411,7 +415,7 @@ func _finish_secondary() -> void:
 
 
 ## Begin an eligible mode-specific secondary; ignore requests during primary fire or cooldown.
-## Dash and anchor suppress the shield; the dash also shows its compact visual configuration.
+## Dash and anchor suppress the shield; Dash also starts its visual configuration and charge cue.
 func _begin_secondary() -> void:
 	if death or secondary_charging or dashing or fire_held or fire_requested:
 		return
@@ -425,6 +429,7 @@ func _begin_secondary() -> void:
 			charge_animation_elapsed = 0.0
 			_shield_deact()
 			dash_ship_form.set_tucked(true)
+			primary1_shot_audio.start_dash_charge()
 			if Shopcontrol.bought_blades:
 				dash_blades.show_charge(0.0)
 		Modecontrol.PRIMARY3:
@@ -473,8 +478,10 @@ func _try_repulsion_pulse() -> bool:
 	return true
 
 ## Cancel unfinished or queued secondary input without spending energy or starting cooldown.
-## Restore a suppressed shield and normal ship form, hide visuals and require a fresh left-click.
+## Stop charge audio, restore shield/ship form, hide visuals and require a new left-click.
 func _cancel_secondary_charge() -> void:
+	if is_instance_valid(primary1_shot_audio):
+		primary1_shot_audio.stop_dash_charge()
 	var dropped_shield: bool = secondary_charging
 	secondary_requested = false
 	secondary_held = false
@@ -586,7 +593,7 @@ func _reset_charge_shake() -> void:
 	charge_ball.charge_shake = Vector2.ZERO
 
 
-## Start a cursor-directed dash with the tucked ship form, charged range and optional blade damage.
+## Start a cursor-directed dash with the launch sound, tucked form, range and optional blade damage.
 ## Returns false without consuming energy if unavailable; blades do not gate mobility.
 func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 	if (death or Modecontrol.mode != Modecontrol.PRIMARY1 or dashing or dash_cooldown
@@ -607,6 +614,7 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 		dash_blades.begin_dash(fraction)
 	else:
 		dash_blades.end_dash()
+	primary1_shot_audio.play_dash_launch(dash_direction, fraction)
 	Signalbus.dash.emit()
 	return true
 

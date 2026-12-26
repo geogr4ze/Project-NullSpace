@@ -13,6 +13,11 @@ const PRIMARY_PAN_STRENGTH: float = 1.7
 const WORLD_PAN_STRENGTH: float = 1.25
 const PITCH_VARIATION: float = 0.035
 const GAIN_VARIATION_DB: float = 1.0
+const DASH_CHARGE_GAIN_DB: float = -10.0
+const DASH_LAUNCH_MIN_GAIN_DB: float = -4.0
+const DASH_LAUNCH_MAX_GAIN_DB: float = -1.0
+const DASH_CHARGE_SAMPLE: AudioStream = preload("res://assets/audio/alternate1_charge.wav")
+const DASH_LAUNCH_SAMPLE: AudioStream = preload("res://assets/audio/alternate1_launch.wav")
 const WORLD_SOUNDS: Dictionary = {
 	&"enemy5_shot": {
 		"stream": preload("res://assets/audio/enemy5_shot.wav"),
@@ -42,6 +47,9 @@ class Voice:
 
 var listener: AudioListener2D
 var primary_voices: Array[Voice] = []
+# Dedicated ability voices cannot interrupt primary shots or be stolen by world effects.
+var dash_charge_voice: Voice
+var dash_launch_voice: Voice
 var world_voices: Array[Voice] = []
 var cooldowns: Dictionary = {}
 var random: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -54,7 +62,7 @@ var playing: bool:
 		return false
 
 
-## Create a screen-aligned, player-centered listener and bounded independent voice pools.
+## Create a screen-aligned player listener, bounded voice pools and dedicated dash voices.
 ## This node belongs to the live player scene and never outlives its arena.
 func _ready() -> void:
 	random.randomize()
@@ -66,6 +74,8 @@ func _ready() -> void:
 	listener.make_current()
 	for index: int in max_polyphony:
 		primary_voices.append(_make_voice(true))
+	dash_charge_voice = _make_voice(true)
+	dash_launch_voice = _make_voice(true)
 	for index: int in WORLD_POLYPHONY:
 		world_voices.append(_make_voice(false))
 	Signalbus.combat_sound.connect(_on_combat_sound)
@@ -103,6 +113,35 @@ func play(direction: Vector2 = Vector2.ZERO) -> void:
 	_start_voice(voice, stream, global_position + offset, self, volume_db, 1, &"SFX")
 
 
+## Start the approved dash charge cue at the player, retaining pitch with a fixed gain.
+## Plays once on a valid charge; the player ends it at full charge, early release or cancellation.
+func start_dash_charge() -> void:
+	_sync_listener()
+	_start_voice(dash_charge_voice, DASH_CHARGE_SAMPLE, global_position, self,
+		DASH_CHARGE_GAIN_DB, 1, &"SFX", false)
+
+
+## Stop charge playback and release its source reference. Safe to call repeatedly.
+## Never stops the launch tail, primary sound, or world cues.
+func stop_dash_charge() -> void:
+	if dash_charge_voice != null and dash_charge_voice.source != null:
+		dash_charge_voice.node.stop()
+		dash_charge_voice.source = null
+
+
+## Play the approved spring release once on successful dash activation.
+## The committed world direction sets the spatial offset, and charge fraction scales gain by 3 dB.
+## Keep the tail moving with the ship independently of its later aim and normal movement.
+func play_dash_launch(direction: Vector2, fraction: float) -> void:
+	stop_dash_charge()
+	_sync_listener()
+	var offset: Vector2 = direction.normalized() * AIM_OFFSET
+	var gain: float = lerpf(DASH_LAUNCH_MIN_GAIN_DB, DASH_LAUNCH_MAX_GAIN_DB,
+		clampf(fraction, 0.0, 1.0))
+	_start_voice(dash_launch_voice, DASH_LAUNCH_SAMPLE, global_position + offset, self,
+		gain, 1, &"SFX")
+
+
 ## Accept a registered world effect at its world position, optionally following a live source.
 ## Reject unknown/out-of-range or rate-limited effects; never allocate additional voices.
 func _on_combat_sound(id: StringName, origin: Vector2, source: Node2D) -> void:
@@ -134,10 +173,10 @@ func _choose_voice(pool: Array[Voice], priority: int) -> Voice:
 	return candidate if candidate != null and candidate.priority <= priority else null
 
 
-## Start a voice with bounded independent variation using a separate cosmetic RNG.
+## Start a voice with optional bounded variation using a separate cosmetic RNG.
 ## An optional weak source keeps a moving tail attached, without extending the source lifetime.
 func _start_voice(voice: Voice, sample: AudioStream, origin: Vector2, source: Node2D,
-		gain: float, priority: int, bus: StringName) -> void:
+		gain: float, priority: int, bus: StringName, vary: bool = true) -> void:
 	voice.node.stop()
 	voice.source = weakref(source) if is_instance_valid(source) else null
 	voice.offset = origin - source.global_position if is_instance_valid(source) else Vector2.ZERO
@@ -147,8 +186,12 @@ func _start_voice(voice: Voice, sample: AudioStream, origin: Vector2, source: No
 	voice.node.stream = sample
 	voice.node.global_position = origin
 	voice.node.bus = bus
-	voice.node.pitch_scale = random.randf_range(1.0 - PITCH_VARIATION, 1.0 + PITCH_VARIATION)
-	voice.node.volume_db = gain + random.randf_range(-GAIN_VARIATION_DB, GAIN_VARIATION_DB)
+	voice.node.pitch_scale = random.randf_range(
+		1.0 - PITCH_VARIATION, 1.0 + PITCH_VARIATION
+	) if vary else 1.0
+	voice.node.volume_db = gain + (
+		random.randf_range(-GAIN_VARIATION_DB, GAIN_VARIATION_DB) if vary else 0.0
+	)
 	voice.node.play()
 
 
@@ -172,6 +215,8 @@ func _process(delta: float) -> void:
 		cooldowns[id] = maxf(0.0, float(cooldowns[id]) - delta)
 	for voice: Voice in primary_voices:
 		_update_voice(voice, false)
+	_update_voice(dash_charge_voice, false)
+	_update_voice(dash_launch_voice, false)
 	for voice: Voice in world_voices:
 		_update_voice(voice, true)
 
@@ -195,9 +240,13 @@ func _update_voice(voice: Voice, world: bool) -> void:
 			voice.node.bus = bus
 
 
-## Stop all voices and clear cooldown/source state on death or sandbox reset.
+## Stop primary, dash and world voices and clear cooldown/source state on death or sandbox reset.
 ## Reusable players remain available for the next valid shot.
 func stop() -> void:
+	stop_dash_charge()
+	if dash_launch_voice != null:
+		dash_launch_voice.node.stop()
+		dash_launch_voice.source = null
 	for voice: Voice in primary_voices:
 		voice.node.stop()
 		voice.source = null
