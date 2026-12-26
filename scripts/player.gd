@@ -43,6 +43,7 @@ const HARVESTER_LASER_RECOVERY: float = 0.25
 const LASER_RECOIL_SPEED: float = 270.0
 const ANCHOR_RECOIL_SPEED: float = 135.0
 const WAVE_RECOIL_SPEED: float = 54.0
+const PRIMARY1_RECOIL_SPEED: float = 27.0
 const OVERHEAT_SHIELD_RECOVERY: float = 1.5
 const MODE1_CHARGE_TIME: float = 1.3
 
@@ -1258,7 +1259,8 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
 ## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
-## Successful primary1 shots also start a local, overlapping firing sound.
+## Successful primary1 shots start a local, overlapping firing sound and add a backward
+## velocity impulse, except during committed dashes or stationary secondary charges.
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
@@ -1279,6 +1281,8 @@ func fire() -> bool:
 	shot_timer.start(cooldown)
 	if Modecontrol.mode == Modecontrol.PRIMARY1:
 		primary1_shot_audio.play()
+		if not dashing and not secondary_charging:
+			velocity += Vector2.DOWN.rotated(global_rotation) * PRIMARY1_RECOIL_SPEED
 	Signalbus.shot.emit()
 	return true
 
