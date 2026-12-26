@@ -80,6 +80,7 @@ var harvester_mobility: float = 1.0
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var laser_beam: Node2D = $LaserBeam
 @onready var muzzle: Marker2D = $Muzzle
+@onready var primary1_shot_audio: AudioStreamPlayer = $primary1_shot_audio
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var healing_timer: Timer = $HealingTimer
@@ -874,11 +875,12 @@ func _penetration_exit(source: Vector2, travel: Vector2) -> Vector2:
 	return _surface_point(travel, 1.0)
 
 
-## If hull health is depleted, snapshot the visible hull, stop active effects and hide its
+## If hull health is depleted, snapshot the visible hull, stop active effects and audio, hide its
 ## live artwork, then emit player death exactly once. The detached wreck is cosmetic.
 func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
+		primary1_shot_audio.stop()
 		if dash_ship_form.visible and dash_ship_form.texture != null:
 			var texture: Texture2D = dash_ship_form.texture
 			var origin: Vector2 = dash_ship_form.offset - texture.get_size() * 0.5
@@ -928,8 +930,10 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 	reset_for_sandbox(energy_amount)
 
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
-## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
+## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state
+## and stops any remaining shot audio.
 func reset_for_sandbox(energy_amount: int) -> void:
+	primary1_shot_audio.stop()
 	if is_instance_valid(destruction):
 		destruction.queue_free()
 		destruction = null
@@ -1254,6 +1258,7 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
 ## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
+## Successful primary1 shots also start a local, overlapping firing sound.
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
@@ -1272,6 +1277,8 @@ func fire() -> bool:
 	elif Modecontrol.mode == Modecontrol.PRIMARY2:
 		cooldown *= 0.05
 	shot_timer.start(cooldown)
+	if Modecontrol.mode == Modecontrol.PRIMARY1:
+		primary1_shot_audio.play()
 	Signalbus.shot.emit()
 	return true
 
