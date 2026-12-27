@@ -16,7 +16,7 @@ func _ready() -> void:
 	call_deferred("_run")
 
 
-## Exercise the live sandbox scene, manual spawn controls, campaign isolation and menu entry.
+## Exercise the live sandbox scene, manual spawn/clear controls, isolation and menu entry.
 func _run() -> void:
 	Wavecontrol.test_enable = true
 	var sandbox: Sandbox = (load("res://scenes/combat_sandbox.tscn") as PackedScene).instantiate()
@@ -100,12 +100,18 @@ func _run() -> void:
 	_check(panel.body.visible, "panel expands again")
 
 	# Test cleanup with actual projectiles and mines, retaining ordinary pickups.
-	sandbox._on_shot()
+	sandbox.ship.shot_timer.advance(2.0)
+	_check(sandbox.ship.fire() and sandbox.ship.primary1_muzzle_flash.visible,
+		"Actual sandbox primary shot creates a muzzle flash")
 	var railgun_shot: RigidBody2D = (load("res://scenes/enemy5_projectile.tscn") as PackedScene).instantiate()
 	var mine: RigidBody2D = (load("res://scenes/enemy6_mine.tscn") as PackedScene).instantiate()
 	sandbox.add_child(railgun_shot)
 	sandbox.add_child(mine)
 	panel._on_clear_pressed()
+	_check(not sandbox.ship.primary1_muzzle_flash.visible
+		and not sandbox.ship.primary1_muzzle_flash.is_processing()
+		and not sandbox.ship.primary1_shot_audio.playing,
+		"Arena clear immediately stops muzzle flash and primary shot audio")
 	await get_tree().process_frame
 	_check(_enemies(sandbox).is_empty() and _pickups(sandbox) == 2,
 		"clear removes enemies without deleting pickups")
@@ -290,7 +296,7 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 	for child: Node in sandbox.get_children():
 		_check(not child is PlayerBullet, "Old upgraded projectiles are removed")
 	_check(is_equal_approx(sandbox.bullet_speed, Modecontrol.modes[Modecontrol.PRIMARY1]["bullet_speed"])
-		and is_equal_approx(ship.laser_beam.get_node("BlueBand").points[1].y, -1400.0),
+		and is_equal_approx(ship.laser_beam.get_node("BlueBand").points[-1].y, -1400.0),
 		"Live weapon configuration and laser geometry are reset")
 	ship.shot_timer.remaining = 0.0
 	_check(ship.fire(), "Stock gun remains usable after progression reset")

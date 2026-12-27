@@ -3,6 +3,7 @@ extends Node2D
 const PlayerShipScript = preload("res://scripts/player.gd")
 const EnemyShipScript = preload("res://scripts/enemy.gd")
 const PlayerProjectileScript = preload("res://scripts/player_projectile.gd")
+const EnemyProjectileScript = preload("res://scripts/enemy5_projectile.gd")
 const GameHUDScript = preload("res://scripts/game_hud.gd")
 const VoidBattlefieldEffect = preload("res://scripts/visuals/void_battlefield_effect.gd")
 
@@ -187,9 +188,14 @@ func _on_score(score_type: int) -> void:
 	score += score_type
 	hud.update_score(score)
 
-## Add a prepared railgun projectile to the main scene.
+## Add a prepared enemy projectile and emit its spatial shot tail following its travel.
+## Tank Ion Blaster shots use the quieter ordinary shot sound, not the SPEAR discharge.
 func _on_RGshot(bulletRG: RigidBody2D) -> void:
 	add_child(bulletRG)
+	var sound_id: StringName = &"enemy5_shot"
+	if bulletRG is EnemyProjectileScript and bulletRG.tank_shot:
+		sound_id = &"enemy4_shot"
+	Signalbus.combat_sound.emit(sound_id, bulletRG.global_position, bulletRG)
 
 ## Add a prepared enemy mine to the main scene.
 func _on_mine_dispense(mine: RigidBody2D) -> void:

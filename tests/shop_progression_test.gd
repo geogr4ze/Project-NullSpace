@@ -208,7 +208,7 @@ func _run() -> void:
 		and player._anchor_energy_cost() == Ability.ANCHOR_ENERGY_COST - 1,
 		"Dash and secondary efficiency tracks affect activation values")
 	var beam: Line2D = player.laser_beam.get_node("BlueBand")
-	_check(is_equal_approx(beam.points[1].y, -Shopcontrol.projectile_range(Modecontrol.PRIMARY3))
+	_check(is_equal_approx(beam.points[-1].y, -Shopcontrol.projectile_range(Modecontrol.PRIMARY3))
 		and is_equal_approx(beam.width, 24.0), "Laser range changes but beam width remains fixed")
 	_check(is_equal_approx(Shopcontrol.money_multi, 1.1)
 		and is_equal_approx(Shopcontrol.energy_multi, 1.25), "Resource multipliers update")

@@ -98,6 +98,7 @@ func _test_laser(player: Player) -> void:
 func _test_tanks(arena: Node2D, player: Player, center: Vector2) -> void:
 	var tank: EnemyShip = _spawn(arena, Wavecontrol.ENEMY4, center - Vector2(300, 0))
 	tank.rotation = 0.0
+	player.primary1_shot_audio.stop()
 	var shots: Array[EnemyBullet] = []
 	var observe: Callable = func(body: RigidBody2D) -> void:
 		shots.append(body as EnemyBullet)
@@ -115,6 +116,10 @@ func _test_tanks(arena: Node2D, player: Player, center: Vector2) -> void:
 			and bullet.linear_velocity.normalized().is_equal_approx(Vector2.RIGHT)
 			and bullet.get_node("Sprite2D").texture == EnemyBullet.TANK_SHOT_TEXTURE
 			and not bullet.trail.emitting, "Tank uses purple Ion Blaster art from the antenna")
+		var shot_audio: AudioStreamPlayer2D = player.primary1_shot_audio.world_voices[0].node
+		_check(shot_audio.playing and shot_audio.stream.resource_path
+			== "res://assets/audio/primary1_shot.wav" and shot_audio.global_position.distance_to(tank.tank_muzzle.global_position) < 0.01,
+			"Tank launches use the ordinary Ion Blaster sound at the antenna")
 		player.shield_act = false
 		var before: int = player.health
 		bullet._on_area_2d_body_entered(player)
