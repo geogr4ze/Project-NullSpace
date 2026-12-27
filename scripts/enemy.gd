@@ -3,6 +3,7 @@ extends Area2D
 
 const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerProjectileScript = preload("res://scripts/player_projectile.gd")
+const HullBounds = preload("res://scripts/combat/enemy_hull_bounds.gd")
 const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
@@ -68,7 +69,6 @@ var mine_patrol_goal: Vector2 = Vector2.INF
 # The largest visible warning frame is centered in a 480 x 480 px art region.
 const RAILGUN_GLYPH_HALF_EXTENT := Vector2(240.0, 240.0)
 const EDGE_BRAKE_DISTANCE: float = 90.0
-var hull_margin: float = 20.0
 var warning_clearance: float = 0.0
 var railgun_warning_line: Node2D
 @onready var warning_sign: AnimatedSprite2D = $%Warning_Sign
@@ -208,7 +208,6 @@ func _ready():
 		skin.animation = Wavecontrol.enemies[type]["enemy_skin"]
 		ship_glow.match_sprite(skin)
 		$CollisionShape2D.shape = shapes[type]
-		hull_margin = _sprite_radius(skin) + skin.position.length() + 4.0
 	# Large hulls need a wider but equally faint halo. No sprite scaling.
 	if type == Wavecontrol.ENEMY4 or type == Wavecontrol.ENEMY5 or type == Wavecontrol.ENEMY6:
 		ship_glow.scale = Vector2(1.65, 1.05)
@@ -400,19 +399,20 @@ func _apply_external_motion(delta: float) -> void:
 ## When retreat is blocked by a boundary, find a lateral route that adds separation.
 func _bounded_goal(goal: Vector2, arena: Rect2) -> Vector2:
 	var current: Vector2 = global_position
-	if current != current.clamp(arena.position, arena.end):
+	if not current.is_equal_approx(_clamp_hull_goal(current, arena)):
 		# Let reinforcements glide inward rather than snapping them onto the screen.
 		var entry_margin: float = minf(20.0, minf(arena.size.x, arena.size.y) * 0.25)
 		var entry: Rect2 = arena.grow(-entry_margin)
-		return goal.clamp(entry.position, entry.end)
-	var bounded: Vector2 = goal.clamp(arena.position, arena.end)
+		return _clamp_hull_goal(goal.clamp(entry.position, entry.end), arena)
+	var bounded: Vector2 = _clamp_hull_goal(goal, arena)
 	if bounded.is_equal_approx(goal):
 		return bounded
 	var player_position: Vector2 = player.global_position
 	var current_distance: float = current.distance_to(player_position)
 	if goal.distance_to(player_position) > current_distance and (
 			bounded.distance_to(player_position) < current_distance + 25.0):
-		return TacticsScript.railgun_target(current, player_position, arena, INF, strafe_direction)
+		return _clamp_hull_goal(
+			TacticsScript.railgun_target(current, player_position, arena, INF, strafe_direction), arena)
 	return bounded
 
 ## Attenuate outward thrust within the edge braking band; leave tangential/inward thrust intact.
@@ -425,10 +425,10 @@ func _brake_at_edge(desired: Vector2, arena: Rect2) -> Vector2:
 	desired.y *= clampf(distance_y / EDGE_BRAKE_DISTANCE, 0.0, 1.0)
 	return desired
 
-## Prevent motion past the safe hull bounds, including knockback and accumulated inertia.
-## Offscreen spawns and ships displaced by resize may enter continuously but never drift farther out.
-## Clear only blocked outward components so tangential glide is preserved.
-func _constrain_motion(previous: Vector2, arena: Rect2) -> void:
+## Prevent motion beyond the side and corner hull limits, including external forces.
+## Offscreen spawns/resize may enter continuously but never drift farther out.
+## For the SPEAR steering box, disable the hull bevel; its separate kick uses the full limit.
+func _constrain_motion(previous: Vector2, arena: Rect2, hull_corners: bool = true) -> void:
 	var current: Vector2 = global_position
 	var bounded: Vector2 = current.clamp(arena.position.min(previous), arena.end.max(previous))
 	for axis: int in 2:
@@ -437,6 +437,15 @@ func _constrain_motion(previous: Vector2, arena: Rect2) -> void:
 				motion_velocity[axis] = 0.0
 			if repulsion_velocity[axis] * (current[axis] - bounded[axis]) > 0.0:
 				repulsion_velocity[axis] = 0.0
+	if hull_corners:
+		var corner_safe: Vector2 = HullBounds.constrain_corners(
+			bounded, previous, arena, HullBounds.bevel(type, arena))
+		var correction: Vector2 = corner_safe - bounded
+		if not correction.is_zero_approx():
+			var inward: Vector2 = correction.normalized()
+			motion_velocity -= inward * minf(0.0, motion_velocity.dot(inward))
+			repulsion_velocity -= inward * minf(0.0, repulsion_velocity.dot(inward))
+		bounded = corner_safe
 	global_position = bounded
 
 ## Return whether a living ship is currently unable to move under its own power or attack.
@@ -1317,9 +1326,15 @@ func _inset_arena(radius: float) -> Rect2:
 	var margin: float = minf(radius, minf(world.size.x, world.size.y) * 0.45)
 	return world.grow(-margin)
 
-## Return the visible arena inset by the current enemy's largest hull frame.
+## Return the side limits allowing partial hull visibility for the registered enemy type.
+## The corner bevel is applied separately to prevent two-edge clipping below 50 percent.
 func _hull_arena() -> Rect2:
-	return _inset_arena(hull_margin)
+	return _inset_arena(float(HullBounds.LIMITS[type].x))
+
+
+## Return a movement target clamped to the shared side and corner hull limits.
+func _clamp_hull_goal(point: Vector2, arena: Rect2) -> Vector2:
+	return HullBounds.clamp_goal(point, arena, HullBounds.bevel(type, arena))
 
 ## Return the warning-aware steering box expanded by up to 20 pixels per side.
 ## Small viewports reserve at least half of the available margin for recoil.
@@ -1348,7 +1363,7 @@ func _update_railgun_bounds(previous_position: Vector2, recoil_displacement: Vec
 			$RGShootTimer.start()
 		return
 	# Only recoil may increase the distance outside the normal movement box.
-	_constrain_motion(previous_position, arena)
+	_constrain_motion(previous_position, arena, false)
 	_apply_railgun_recoil(recoil_displacement)
 
 
@@ -1360,18 +1375,11 @@ func _apply_railgun_recoil(displacement: Vector2) -> void:
 		return
 	var arena: Rect2 = _hull_arena()
 	var start: Vector2 = global_position
-	var target: Vector2 = start + displacement
-	var bounded: Vector2 = target.clamp(arena.position.min(start), arena.end.max(start))
-	if bounded.is_equal_approx(target):
-		global_position = target
-		return
-	# Advance only to the first physical edge, preserving the shot's world-space direction.
-	var fraction: float = 1.0
-	for axis: int in 2:
-		if not is_zero_approx(displacement[axis]):
-			fraction = minf(fraction, (bounded[axis] - start[axis]) / displacement[axis])
-	global_position = start + displacement * clampf(fraction, 0.0, 1.0)
-	railgun_recoil_velocity = Vector2.ZERO
+	var fraction: float = HullBounds.recoil_fraction(
+		start, displacement, arena, HullBounds.bevel(type, arena))
+	global_position = start + displacement * fraction
+	if fraction < 1.0:
+		railgun_recoil_velocity = Vector2.ZERO
 
 
 ## Configure a narrow central hull and separate swept-wing colliders. Use the

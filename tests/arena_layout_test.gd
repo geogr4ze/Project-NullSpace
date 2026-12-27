@@ -46,6 +46,7 @@ func _run() -> void:
 		await get_tree().process_frame
 		_check_arena(main)
 		_check_spear_bounds(main)
+		_check_half_visible_enemies(main)
 		for offset: Vector2 in [Vector2.ZERO, Vector2(-470, 138), Vector2(1950, -1250)]:
 			var view: Rect2 = main.get_viewport_rect()
 			var area: float = 0.0
@@ -118,3 +119,36 @@ func _check_spear_bounds(main: Node2D) -> void:
 		and hull.grow(0.01).has_point(rail.global_position),
 		"Corner recoil remains functional and hull-safe at resized viewport")
 	rail.free()
+
+
+## Exercise the shared side and diagonal bounds on all seven live hulls after entry.
+## Ordinary motion, repulsion and SPEAR recoil cannot cross a clipped corner.
+func _check_half_visible_enemies(main: Node2D) -> void:
+	var view: Rect2 = main.get_viewport_rect()
+	for type: int in range(Wavecontrol.ENEMY1, Wavecontrol.ENEMY7 + 1):
+		var enemy: EnemyShip = main.spawn_enemy(type, -1, -1, view.get_center())
+		enemy.set_physics_process(false)
+		var arena: Rect2 = enemy._hull_arena()
+		_check(arena.position.x - view.position.x < 20.0,
+			"Type %d can move partially offscreen rather than being fully inset" % type)
+		# Check a true diagonal boundary, not the unsafe rectangle corner.
+		for corner: Vector2 in [arena.position, arena.end,
+				Vector2(arena.end.x, arena.position.y), Vector2(arena.position.x, arena.end.y)]:
+			var safe: Vector2 = enemy._clamp_hull_goal(corner, arena)
+			_check(safe.distance_to(corner) > 1.0,
+				"Type %d has a distinct two-edge hull visibility limit" % type)
+			enemy.global_position = safe
+			var outward: Vector2 = arena.get_center().direction_to(safe)
+			enemy.motion_velocity = outward * 300.0
+			enemy.repulsion_velocity = outward * 200.0
+			if type == Wavecontrol.ENEMY5:
+				enemy.railgun_entered = true
+				enemy.motion_velocity = Vector2.ZERO
+				enemy.repulsion_velocity = Vector2.ZERO
+				enemy.railgun_recoil_velocity = outward * enemy.RAILGUN_RECOIL_SPEED
+				enemy.railgun_recoil_lock_remaining = 0.3
+			enemy._apply_external_motion(1.0 / 60.0)
+			_check(enemy.global_position.distance_to(
+				enemy._clamp_hull_goal(enemy.global_position, arena)) < 0.02,
+				"Type %d remains inside its diagonal hull limit" % type)
+		enemy.free()

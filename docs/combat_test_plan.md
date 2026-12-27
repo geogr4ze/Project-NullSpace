@@ -73,7 +73,12 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
   active counts to avoid unbounded work.
 - Check the violet muzzle flash and single backward recoil on each enemy railgun shot.
   At any corner of the expanded movement box, SPEAR recoil may leave the box but must
-  keep the hull visible; normal movement must glide back without snapping.
+  retain at least half of its opaque hull area; normal movement must glide back without
+  snapping. The same physical hull limit applies to all seven enemies, including Tank
+  recoil, gravity, repulsion, stun drift and Harvester movement. Beveled corners prevent
+  combined clipping at perpendicular edges; offscreen reinforcements enter continuously.
+  Run `python tests/check_enemy_hull_visibility.py` (NumPy and Pillow) to certify the
+  margins against every authored frame and rotation, including cosmetic hull shake.
 - Mines can be destroyed with projectiles; an explosion damages the player at most once; explosions finish and despawn.
 - Check that health bars appear on hits, hold for about five seconds, then fade smoothly.
 - Support-area healing must not hang the game when the target is already at full health.

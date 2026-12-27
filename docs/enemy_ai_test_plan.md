@@ -40,6 +40,20 @@ immediately cancels self-propelled movement; external forces remain separate.
 - Small repulsion keeps enemies from occupying exactly the same position. Enemy spacing is sampled only when their AI decision updates.
 - If no valid tank is in front, each enemy immediately uses its own role's movement logic.
 
+## Shared hull visibility
+
+- All seven enemy types may move partly beyond the screen after entry. Side limits
+  use conservative opaque-pixel area margins for all hull frames and headings.
+  Beveled corners ensure clipping on two edges cannot remove over half of the hull.
+- Keep the usual movement targets, acceleration, gravity/repulsion and stun coast.
+  Only blocked outward velocity is removed. Offscreen reinforcement entry and
+  recovery after resize remain continuous. Extremely small viewports may not have
+  enough space for the minimum area; the safety bevel is capped to fit.
+- `tests/check_enemy_hull_visibility.py` verifies the side and corner limits from the
+  sprite pixel geometry and Harvester artwork, including angular and shake padding.
+  Run it after changing hull art, scale, or vibration. The runtime only uses the
+  verified constants and simple geometric clamps.
+
 ## Railgunner firing polish
 
 - Entry/ordinary movement cap: 88 px/s (previously 110); retreat and dodge cap: 152 px/s
@@ -54,8 +68,8 @@ immediately cancels self-propelled movement; external forces remain separate.
   0.18 s. The kick decays using the player's glide response, including during stun. Enhanced
   shots reset the kick to their own firing direction rather than stacking residual recoil.
   Normal movement stays within a steering box expanded up to 20 px per side.
-  Only recoil can push farther out, within the hull-safe screen bounds; a physical-edge
-  collision ends the kick without redirecting it. The ship then glides back into its
+  Only recoil can push farther out, within the shared minimum-half-visible hull bounds;
+  a physical-edge collision ends the kick without redirecting it. The ship then glides back into its
   steering box, prioritizing reentry over dodge and separation. Compact viewports reserve
   part of the available margin for recoil. Aim never snaps.
 - A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.

@@ -392,7 +392,7 @@ func _test_recoil_boundary(main: Node2D, rail: EnemyShip, player: Player) -> voi
 		"Normal thrust and external forces cannot escape the steering box")
 
 	# Repeated enhanced shots can reach the physical screen limit; never slide sideways there.
-	rail.global_position = outer.position + Vector2(0.5, 1.0)
+	rail.global_position = Vector2(outer.position.x + 0.5, outer.get_center().y)
 	rail.motion_velocity = Vector2.ZERO
 	rail.railgun_recoil_velocity = Vector2(-1.0, -1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
 	rail.railgun_recoil_lock_remaining = 0.3
@@ -404,6 +404,14 @@ func _test_recoil_boundary(main: Node2D, rail: EnemyShip, player: Player) -> voi
 		"Physical hull limit stops the kick at first contact without redirecting it")
 	rail.separation = Vector2.ZERO
 	rail.incoming_dodge = Vector2.ZERO
+	# The true screen corner is beveled so half the hull remains visible.
+	rail.global_position = rail._clamp_hull_goal(outer.position, outer)
+	start = rail.global_position
+	rail.railgun_recoil_velocity = Vector2(-1.0, -1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
+	rail._apply_external_motion(step)
+	_check(rail.global_position.distance_to(start) < 0.01
+		and rail.railgun_recoil_velocity == Vector2.ZERO,
+		"Recoil respects the half-visible diagonal hull limit")
 	rail.global_position = bounds.get_center()
 
 
