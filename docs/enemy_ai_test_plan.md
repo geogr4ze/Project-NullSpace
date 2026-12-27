@@ -53,8 +53,11 @@ immediately cancels self-propelled movement; external forces remain separate.
   world-space direction. Normal steering is suppressed for 0.12 s, then smoothly restored over
   0.18 s. The kick decays using the player's glide response, including during stun. Enhanced
   shots reset the kick to their own firing direction rather than stacking residual recoil.
-  Gravity, repulsion, and arena bounds still apply; a blocked kick terminates at the boundary.
-  Aim never snaps.
+  Normal movement stays within a steering box expanded up to 20 px per side.
+  Only recoil can push farther out, within the hull-safe screen bounds; a physical-edge
+  collision ends the kick without redirecting it. The ship then glides back into its
+  steering box, prioritizing reentry over dodge and separation. Compact viewports reserve
+  part of the available margin for recoil. Aim never snaps.
 - A stepped violet muzzle flash and ten outward square sparks fade over 0.15 seconds.
   The flash originates at the muzzle and matches the projectile's actual firing direction.
 - The original projectile sprite and collision capsule remain unchanged; a restrained purple glow

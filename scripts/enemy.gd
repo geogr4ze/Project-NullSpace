@@ -117,6 +117,8 @@ const RAILGUN_RECOIL_SPEED: float = 150.0
 const RAILGUN_RECOIL_KICK_SECONDS: float = 0.12
 const RAILGUN_RECOIL_STEERING_RECOVERY: float = 0.18
 const RAILGUN_SCREEN_MARGIN: float = 155.0
+const RAILGUN_MOVEMENT_EXPANSION: float = 20.0
+const RAILGUN_RETURN_INSET: float = 20.0
 var railgun_entered: bool = false
 var railgun_margin: float = RAILGUN_SCREEN_MARGIN
 var railgun_recoil_velocity: Vector2 = Vector2.ZERO
@@ -325,8 +327,10 @@ func _physics_process(delta: float) -> void:
 		preferred_velocity + separation * movement_speed * avoidance_weight
 		+ incoming_dodge * movement_speed * PROJECTILE_DODGE_WEIGHT
 	).limit_length(movement_speed)
-	if type == Wavecontrol.ENEMY5 and not railgun_entered:
-		# No dodge or separation can push the ship away from its entry point.
+	if type == Wavecontrol.ENEMY5 and (not railgun_entered
+			or not _railgun_inside_movement_box(arena)):
+		# Recoil may carry the ship outside its steering box. Neither dodge nor
+		# separation should prevent its gradual return, or its initial entry.
 		desired_velocity = preferred_velocity
 	else:
 		desired_velocity = _brake_at_edge(desired_velocity, arena)
@@ -366,11 +370,12 @@ func _physics_process(delta: float) -> void:
 		_update_tank_attack(delta)
 
 ## Advance self-propelled and external motion for delta seconds and consume one gravity tick.
-## Railgun recoil coasts independently of steering, which resumes gradually after the kick.
-## Preserve railgun constraints and defensive Harvester bounds even when stunned.
+## Railgun recoil coasts beyond the steering box, independently of steering and gravity.
+## The hull-safe outer boundary still applies to recoil, including during stun.
 func _apply_external_motion(delta: float) -> void:
 	var previous_position: Vector2 = global_position
 	var movement: Vector2 = motion_velocity
+	var recoil_displacement: Vector2 = Vector2.ZERO
 	if type == Wavecontrol.ENEMY5:
 		var steering_weight: float = 1.0 - smoothstep(
 			0.0, RAILGUN_RECOIL_STEERING_RECOVERY, railgun_recoil_lock_remaining
@@ -378,13 +383,14 @@ func _apply_external_motion(delta: float) -> void:
 		railgun_recoil_velocity = PlayerControlsScript.glide_velocity(
 			railgun_recoil_velocity, Vector2.ZERO, player.acceleration, delta
 		)
-		movement = movement * steering_weight + railgun_recoil_velocity
+		movement *= steering_weight
+		recoil_displacement = railgun_recoil_velocity * delta
 		railgun_recoil_lock_remaining = maxf(0.0, railgun_recoil_lock_remaining - delta)
 	global_position = previous_position + (movement + gravity_velocity + repulsion_velocity) * delta
 	gravity_velocity = Vector2.ZERO
 	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
 	if type == Wavecontrol.ENEMY5 and (railgun_entered or not is_stunned()):
-		_update_railgun_bounds()
+		_update_railgun_bounds(previous_position, recoil_displacement)
 	elif is_instance_valid(harvester):
 		_constrain_motion(previous_position, harvester.defensive_arena())
 	elif type != Wavecontrol.ENEMY5:
@@ -659,8 +665,14 @@ func _update_ai_decision() -> void:
 func _movement_goal() -> Vector2:
 	# Railgunners do not follow tanks into close-quarters combat.
 	if type == Wavecontrol.ENEMY5:
+		var arena: Rect2 = _railgun_arena()
+		if railgun_entered and not _railgun_inside_movement_box(arena):
+			# Aim slightly inside, not right at the border where the ordinary
+			# stopping distance could leave the ship hovering outside.
+			var inset: float = minf(RAILGUN_RETURN_INSET, minf(arena.size.x, arena.size.y) * 0.25)
+			return TacticsScript.clamp_to_arena(global_position, arena.grow(-inset))
 		return TacticsScript.railgun_target(global_position, player.global_position,
-			_railgun_arena(), RAILGUN_MIN_RANGE, strafe_direction)
+			arena, RAILGUN_MIN_RANGE, strafe_direction)
 	if type == Wavecontrol.ENEMY6:
 		return _mine_patrol_target()
 	if type == Wavecontrol.ENEMY2:
@@ -1309,31 +1321,57 @@ func _inset_arena(radius: float) -> Rect2:
 func _hull_arena() -> Rect2:
 	return _inset_arena(hull_margin)
 
-## Return the railgun's larger inset, covering its warning and hull.
+## Return the warning-aware steering box expanded by up to 20 pixels per side.
+## Small viewports reserve at least half of the available margin for recoil.
 func _railgun_arena() -> Rect2:
-	return _inset_arena(railgun_margin)
+	var original: Rect2 = _inset_arena(railgun_margin)
+	var outer: Rect2 = _hull_arena()
+	var spare: float = minf(outer.size.x - original.size.x, outer.size.y - original.size.y) * 0.25
+	return original.grow(minf(RAILGUN_MOVEMENT_EXPANSION, maxf(0.0, spare)))
 
-## Keep the railgun inside its arena after entry; update entry and motion state.
-## End a recoil kick that runs into the boundary rather than redirecting it along the edge.
-func _update_railgun_bounds() -> void:
+
+## Return whether the SPEAR center lies in the inclusive steering box, allowing float noise.
+func _railgun_inside_movement_box(arena: Rect2) -> bool:
+	return arena.grow(0.01).has_point(global_position)
+
+
+## Keep normal motion in the steering box after entry, then apply separate firing recoil.
+## A ship already outside the box can glide inward without a positional snap.
+## previous_position precedes ordinary motion; recoil_displacement is the world-space kick.
+func _update_railgun_bounds(previous_position: Vector2, recoil_displacement: Vector2) -> void:
 	var arena: Rect2 = _railgun_arena()
-	var bounded: Vector2 = TacticsScript.clamp_to_arena(global_position, arena)
 	if not railgun_entered:
+		var bounded: Vector2 = TacticsScript.clamp_to_arena(global_position, arena)
 		if global_position.distance_to(bounded) <= 1.0:
 			global_position = bounded
 			railgun_entered = true
 			$RGShootTimer.start()
 		return
-	# Prevent inertia, avoidance and incoming projectile dodges from ever
-	# pushing a fully visible Railgun back beyond the safe firing rectangle.
-	var blocked: Vector2 = global_position - bounded
-	if not is_zero_approx(blocked.x):
-		motion_velocity.x = 0.0
-	if not is_zero_approx(blocked.y):
-		motion_velocity.y = 0.0
-	if blocked.x * railgun_recoil_velocity.x > 0.0 or blocked.y * railgun_recoil_velocity.y > 0.0:
-		railgun_recoil_velocity = Vector2.ZERO
-	global_position = bounded
+	# Only recoil may increase the distance outside the normal movement box.
+	_constrain_motion(previous_position, arena)
+	_apply_railgun_recoil(recoil_displacement)
+
+
+## Apply a recoil displacement along its original heading, limited only by the hull-safe box.
+## At the physical limit, stop the kick instead of redirecting it along the edge.
+## A viewport resize may put a ship outside the new bounds; never push it farther out.
+func _apply_railgun_recoil(displacement: Vector2) -> void:
+	if displacement.is_zero_approx():
+		return
+	var arena: Rect2 = _hull_arena()
+	var start: Vector2 = global_position
+	var target: Vector2 = start + displacement
+	var bounded: Vector2 = target.clamp(arena.position.min(start), arena.end.max(start))
+	if bounded.is_equal_approx(target):
+		global_position = target
+		return
+	# Advance only to the first physical edge, preserving the shot's world-space direction.
+	var fraction: float = 1.0
+	for axis: int in 2:
+		if not is_zero_approx(displacement[axis]):
+			fraction = minf(fraction, (bounded[axis] - start[axis]) / displacement[axis])
+	global_position = start + displacement * clampf(fraction, 0.0, 1.0)
+	railgun_recoil_velocity = Vector2.ZERO
 
 
 ## Configure a narrow central hull and separate swept-wing colliders. Use the

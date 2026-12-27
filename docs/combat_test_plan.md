@@ -72,6 +72,8 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
   visually in the sandbox, including crowded battles. Cosmetic impacts and wrecks have bounded
   active counts to avoid unbounded work.
 - Check the violet muzzle flash and single backward recoil on each enemy railgun shot.
+  At any corner of the expanded movement box, SPEAR recoil may leave the box but must
+  keep the hull visible; normal movement must glide back without snapping.
 - Mines can be destroyed with projectiles; an explosion damages the player at most once; explosions finish and despawn.
 - Check that health bars appear on hits, hold for about five seconds, then fade smoothly.
 - Support-area healing must not hang the game when the target is already at full health.

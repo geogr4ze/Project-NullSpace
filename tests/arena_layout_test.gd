@@ -45,6 +45,7 @@ func _run() -> void:
 		window.size = size
 		await get_tree().process_frame
 		_check_arena(main)
+		_check_spear_bounds(main)
 		for offset: Vector2 in [Vector2.ZERO, Vector2(-470, 138), Vector2(1950, -1250)]:
 			var view: Rect2 = main.get_viewport_rect()
 			var area: float = 0.0
@@ -95,3 +96,25 @@ func _check_arena(main: Node2D) -> void:
 	_check(rightmost > size.x - inset - allowed.size.x * 0.15
 		and bottommost > size.y - inset - allowed.size.y * 0.15,
 		"energy spawns cover the full newly available space")
+
+
+## At each resized logical viewport, verify the expanded SPEAR box leaves recoil clearance.
+## Create a real ship, displace it at the corner and remove the fixture immediately.
+func _check_spear_bounds(main: Node2D) -> void:
+	var rail: EnemyShip = main.spawn_enemy(Wavecontrol.ENEMY5)
+	rail.set_physics_process(false)
+	rail.railgun_entered = true
+	var original: Rect2 = rail._inset_arena(rail.railgun_margin)
+	var movement: Rect2 = rail._railgun_arena()
+	var hull: Rect2 = rail._hull_arena()
+	_check(movement.size.x > original.size.x and movement.size.y > original.size.y
+		and hull.encloses(movement) and hull.size.x > movement.size.x,
+		"Resized SPEAR steering box is expanded but reserves hull clearance")
+	rail.global_position = movement.position
+	rail.railgun_recoil_velocity = Vector2(-1.0, -1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
+	rail.railgun_recoil_lock_remaining = 0.3
+	rail._apply_external_motion(1.0 / 60.0)
+	_check(not movement.grow(0.01).has_point(rail.global_position)
+		and hull.grow(0.01).has_point(rail.global_position),
+		"Corner recoil remains functional and hull-safe at resized viewport")
+	rail.free()
