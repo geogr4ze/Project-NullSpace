@@ -399,7 +399,7 @@ sprite_frames = SubResource("SpriteFrames_mxytg")
 frame = 7
 
 [node name="ShieldRegen" type="Timer" parent="." unique_id=786597729]
-wait_time = 15.0
+wait_time = 20.0
 
 [connection signal="timeout" from="HealingTimer" to="." method="_on_healing_timer_timeout"]
 [connection signal="timeout" from="ShieldRegen" to="." method="_on_shield_regen_timeout"]

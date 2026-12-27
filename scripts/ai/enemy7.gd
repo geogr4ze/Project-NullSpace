@@ -47,9 +47,9 @@ func _ready() -> void:
 	beam_shape.size = Vector2(LASER_LENGTH, LASER_WIDTH)
 	z_index = 1
 
-## Return true only below a quarter of maximum hull HP.
+## Return true only below half of maximum hull HP.
 func enhancing() -> bool:
-	return float(ship.health) < ship.hpbar.max_value * 0.25
+	return float(ship.health) < ship.hpbar.max_value * 0.5
 
 ## Advance the state machine with nonnegative physics time. Owns the Harvester's movement,
 ## aim, collection and special attacks, but uses the shared external-motion handling.
@@ -155,7 +155,7 @@ func on_capture_broken(released_pickup: Node2D) -> void:
 	visual.update_art(stored, state, 0.0, ship.skin.self_modulate)
 	queue_redraw()
 
-## Interrupt a committed beam below 25% hull immediately, discarding its remaining damage time.
+## Interrupt a committed beam below 50% hull immediately, discarding its remaining damage time.
 ## The three cells already spent are not refunded. Returns true only when firing was cancelled.
 func cancel_laser_if_critical() -> bool:
 	if state != State.FIRE or not enhancing():

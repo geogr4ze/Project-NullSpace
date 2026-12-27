@@ -19,6 +19,23 @@ These gameplay changes are based on the folder-reorganization branch, **not** th
 - At different render frame rates, shooting/cooldown behavior should remain consistent because combat updates run in physics ticks.
 
 ## Damage and collisions
+- Hull hits reduce normal movement to 60% for 0.3 seconds; repeat hits refresh the
+  duration instead of stacking the slowdown. Shield damage alone does not reduce thrust.
+  An active Harvester beam retains its separate contact penalty; the two 40% penalties
+  do not multiply. The committed Dash retains its normal speed.
+- SPEAR impacts add a 180 px/s world-space knockback component in the projectile's
+  travel direction, decaying at 600 px/s². It adds to existing glide on shield or hull
+  contact, and never replaces movement input, aim or a committed dash.
+- Player shield recharge delay and five-point regeneration intervals are both 20 seconds
+  before upgrades. A broken Tank shield restores after 18 seconds. Existing saved timer
+  remainders and Harvester enhancement/stun mechanics retain their original behavior.
+- Tanks fire two purple Ion Blaster projectiles 0.22 seconds apart every eight seconds
+  of active, visible, unstunned combat. Each deals 3 base damage on contact; Hard's
+  normal damage multiplier applies. Shots follow the forward antenna without a warning.
+- ORB mines deal 2 hull damage to each enemy whose center enters the active blast,
+  including shielded Tanks. Each enemy is damaged only once per explosion. Allied damage
+  does not add to the player's damage-dealt statistic, but defeats still clear wave slots
+  and award the existing rewards.
 - A default projectile affects a given enemy at most once and starts with one hit (additional distinct hits can be purchased); a wave projectile can pierce up to ten.
 - The tank shield must **fully absorb** default shots (with one fading blue impact burst) and remove only wave strips overlapping the shield. Surviving wave strips continue piercing, removed strips cannot deal damage, and neither tank health nor shield HP decreases. Only mode 3 laser shots reduce shield HP; hull damage resumes after the shield breaks. Test hits from left, right, angled positions, multiple projectiles in one tick, and during regen.
 - Wave/laser projectile collision shapes must use their authored offsets/rotation/scale. Check that the visible effects and collision shapes overlap.

@@ -278,7 +278,7 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 		and ship.acceleration == ship.PlayerControlsScript.GLIDE_ACCELERATION
 		and ship.maxoverheat == ship.BASE_HEAT_CAPACITY
 		and ship.healing_timer.wait_time == ship.healdelay
-		and ship.shield_regen_timer.wait_time == 15.0, "All cached stats return to stock")
+		and ship.shield_regen_timer.wait_time == ship.SHIELD_REGEN_SECONDS, "All cached stats return to stock")
 	_check(ship.energy == Sandbox.STARTING_ENERGY and panel.energy_value.value == ship.energy
 		and panel.money_value.value == 0 and sandbox.hud.get_node("money_count").text == "$0"
 		and sandbox.hud.get_node("energy_count").text == str(ship.energy),

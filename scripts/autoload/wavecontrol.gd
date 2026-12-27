@@ -59,7 +59,7 @@ var enemies: Dictionary = {
 	},
 	ENEMY7: {
 		"id": "enemy7", "threat": 10, "enemy_speed": 23.0 / 60.0,
-		"score": 30, "reward": 45, "health": 90, "enemy_skin": "enemy7"
+		"score": 30, "reward": 45, "health": 200, "enemy_skin": "enemy7"
 	}
 }
  

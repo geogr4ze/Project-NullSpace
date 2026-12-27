@@ -10,7 +10,7 @@ See [wave_campaign.md](wave_campaign.md) for exact rosters.
 
 ## Initial tuning
 
-- Hull: 90 HP; fixed speed: 23 px/s.
+- Hull: 200 HP; fixed speed: 23 px/s.
 - Score: 30; credits: 45; threat budget: 10.
 - Screen entry: steer into a 64 px inset of the visible playfield at the normal
   movement speed before beginning a capture, laser charge or enhancement.
@@ -38,12 +38,12 @@ See [wave_campaign.md](wave_campaign.md) for exact rosters.
   close on absorption, and pulse purple during a 3.5-second laser warning. A growing pixel-art energy ball
   and inward purple particles form near the muzzle while turn response gradually
   decreases to zero.
-- With three cells and at least 25% hull, the Harvester charges a straight purple
+- With three cells and at least 50% hull, the Harvester charges a straight purple
   beam, expends all three, recoils initially (120 px/s) and fires for five seconds.
   No continuous recoil thrust is applied. Heading is locked; subtle axial
   vibration occurs only during firing. The centered muzzle is
   shared by the charging orb, bright pixel beam, and 24 px collision rectangle.
-  Dropping below 25% hull immediately cancels the beam without refunding cells.
+  Dropping below 50% hull immediately cancels the beam without refunding cells.
   Contact immediately breaks an active player shield without hull spillover;
   subsequent unshielded hits deal 5 HP every 0.25 s. First unshielded contact
   deals hull damage immediately, but rapid re-entry cannot bypass the tick interval.
@@ -51,7 +51,7 @@ See [wave_campaign.md](wave_campaign.md) for exact rosters.
   beams, and recovers over 0.25 s after leaving all beams. Dash speed is unaffected.
 - All enemies use the player's live glide acceleration for zero-thrust coasting,
   including stunned movement and the Harvester's stationary attack states.
-- Below 25% hull, the Harvester retreats within 350 px, coasts and prioritizes
+- Below 50% hull, the Harvester retreats within 350 px, coasts and prioritizes
   harvesting at 350–500 px, and approaches beyond 500 px. It stays within a
   64 px inset of the visible playfield (smaller for tiny viewports), choosing
   lateral retreat routes near edges. Offscreen phase transitions steer back

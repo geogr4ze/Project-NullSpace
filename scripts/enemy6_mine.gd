@@ -9,6 +9,8 @@ const VoidExplosion = preload("res://scripts/visuals/enemy6_explosion.gd")
 const HealthBarMotion = preload("res://scripts/visuals/health_bar_motion.gd")
 const GRAVITY_RESPONSE: float = 6.0
 const BLAST_HOLD_SECONDS: float = 1.0
+const ENEMY_BLAST_DAMAGE: int = 2
+var damaged_enemies: Dictionary[int, bool] = {}
 const BLAST_COLLAPSE_SECONDS: float = 0.97
 const BLAST_FADE_SECONDS: float = 0.4
 const BLAST_END_SCALE: Vector2 = Vector2(0.001, 0.001)
@@ -93,9 +95,26 @@ func blast_radius() -> float:
 	return circle.radius * absf(blast_collision.scale.x)
 
 
-## Render the full-sized blast for the original one-second damage window.
+## Damage each live enemy inside the current circular blast at most once.
+## This runs during the active collision window only; entering enemies can be hit too.
+func _damage_enemies_in_blast() -> void:
+	var radius: float = blast_radius()
+	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
+		var enemy: EnemyShip = node as EnemyShip
+		if enemy == null or not enemy.alive or enemy.is_queued_for_deletion():
+			continue
+		var enemy_id: int = enemy.get_instance_id()
+		if damaged_enemies.has(enemy_id):
+			continue
+		if blast_collision.global_position.distance_to(enemy.global_position) <= radius:
+			damaged_enemies[enemy_id] = true
+			enemy.receive_mine_damage(ENEMY_BLAST_DAMAGE)
+
+
+## Render the full-sized blast and apply deduplicated enemy damage during its hold.
 func _show_blast_hold(seconds: float) -> void:
 	blast_visual.show_blast(blast_radius(), seconds)
+	_damage_enemies_in_blast()
 
 
 ## Shrink the original collision scale linearly and redraw the matching danger radius.
@@ -104,6 +123,7 @@ func _collapse_blast(fraction: float) -> void:
 	blast_collision.scale = blast_start_scale.lerp(BLAST_END_SCALE, fraction)
 	var seconds: float = BLAST_HOLD_SECONDS + fraction * BLAST_COLLAPSE_SECONDS
 	blast_visual.show_blast(blast_radius(), seconds)
+	_damage_enemies_in_blast()
 
 
 ## Disable the original explosion collision, fade a harmless ember and free the mine.

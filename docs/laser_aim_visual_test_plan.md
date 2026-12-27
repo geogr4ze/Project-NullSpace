@@ -4,7 +4,10 @@ The third weapon now draws **one continuous blue-white laser** anchored at the
 player's original muzzle while it is firing successfully. Three aligned
 straight Line2D layers form a faint wide blue aura, brighter cyan band and
 solid white-blue core. The former repeated moving beam visuals and blue sparks
-are removed from individual projectiles, eliminating visible bullet seams.
+are removed from individual projectiles, eliminating visible bullet seams. The
+last 95 pixels of the purchased beam range taper and fade into blue square
+sparks, while its main body stays rigid. The endpoint still matches the
+existing range and the fizzle is cosmetic only.
 
 The fast invisible laser projectiles still handle the same damage, collision,
 pierce, movement, energy cost, cooldown, heat, enemy shields and enemy dodges.

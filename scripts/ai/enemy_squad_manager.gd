@@ -14,6 +14,8 @@ const SPEED_PINCER_MIN_COUNT: int = 5
 const SPEED_FLANK_READY_RADIUS: float = 135.0
 const SPEED_PINCER_ATTACK_SECONDS: float = 3.75
 const SPEED_PINCER_REFORM_SECONDS: float = 1.5
+const SPEED_PINCER_STAGING_LIMIT: float = 5.0
+var pincer_staging_seconds: float = 0.0
 
 @onready var player: Node2D = $"../Player"
 var pincer_attack_seconds: float = 0.0
@@ -29,13 +31,16 @@ func _physics_process(delta: float) -> void:
 			pincer_reform_seconds = SPEED_PINCER_REFORM_SECONDS
 	elif pincer_reform_seconds > 0.0:
 		pincer_reform_seconds = maxf(0.0, pincer_reform_seconds - delta)
+	elif pincer_staging_seconds > 0.0:
+		pincer_staging_seconds = maxf(0.0, pincer_staging_seconds - delta)
 	time_until_assignment -= delta
 	if time_until_assignment > 0.0:
 		return
 	time_until_assignment = ASSIGN_INTERVAL
 	_assign_protectors()
 
-## Collect live enemies and assign tank protection and speed-flank roles using current positions and visibility. Updates participating enemy AI state.
+## Assign one Tank per support or ORB, then coordinate visible speed ships.
+## Updates participating enemy AI state using current positions and visibility.
 func _assign_protectors() -> void:
 	var tanks: Array[EnemyShip] = []
 	var supports: Array[EnemyShip] = []
@@ -50,7 +55,7 @@ func _assign_protectors() -> void:
 			continue
 		if enemy.type == Wavecontrol.ENEMY4:
 			tanks.append(enemy)
-		elif enemy.type == Wavecontrol.ENEMY3:
+		elif enemy.type in [Wavecontrol.ENEMY3, Wavecontrol.ENEMY6]:
 			supports.append(enemy)
 		elif enemy.type == Wavecontrol.ENEMY2:
 			all_speeds.append(enemy)
@@ -102,6 +107,7 @@ func _assign_protectors() -> void:
 func _reset_speed_pincer(speeds: Array[EnemyShip]) -> void:
 	pincer_attack_seconds = 0.0
 	pincer_reform_seconds = 0.0
+	pincer_staging_seconds = 0.0
 	for speed_ship: EnemyShip in speeds:
 		speed_ship.flank_state = 0
 		speed_ship.flank_side = 0
@@ -175,11 +181,17 @@ func _update_speed_pincer(
 				ready_bottom += 1
 
 	var attacking: bool = pincer_attack_seconds > 0.0
-	if !attacking and (
+	var already_staging: bool = false
+	for speed_ship: EnemyShip in visible_speeds:
+		already_staging = already_staging or speed_ship.flank_state == 1
+	if not attacking and not already_staging:
+		pincer_staging_seconds = SPEED_PINCER_STAGING_LIMIT
+	if not attacking and (pincer_staging_seconds <= 0.0 or (
 		ready_top >= ceili(float(top_count) * 0.5)
 		and ready_bottom >= ceili(float(bottom_count) * 0.5)
-	):
-		# Both wings are positioned. Launch them together toward the player.
+	)):
+		# Launch when ready or when the staging deadline expires; stragglers cannot stall the squad.
+		pincer_staging_seconds = 0.0
 		pincer_attack_seconds = SPEED_PINCER_ATTACK_SECONDS
 		attacking = true
 	for speed_ship: EnemyShip in visible_speeds:

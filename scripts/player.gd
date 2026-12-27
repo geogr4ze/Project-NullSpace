@@ -38,6 +38,14 @@ const LASER_CHARGE_TIME: float = 1.25
 const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
 const LASER_MOVE_MULTIPLIER: float = 0.3
+const HULL_HIT_SLOW_SECONDS: float = 0.3
+const HULL_HIT_SPEED_MULTIPLIER: float = 0.6
+const SPEAR_KNOCKBACK_SPEED: float = 180.0
+const SPEAR_KNOCKBACK_DECAY: float = 600.0
+const SHIELD_REGEN_SECONDS: float = 20.0
+const LASER_FIZZLE_LENGTH: float = 95.0
+var hull_slow_remaining: float = 0.0
+var spear_knockback: Vector2 = Vector2.ZERO
 const HARVESTER_LASER_MOVE_MULTIPLIER: float = 0.6
 const HARVESTER_LASER_RECOVERY: float = 0.25
 const LASER_RECOIL_SPEED: float = 270.0
@@ -60,12 +68,13 @@ var max_health: int = health
 var max_shield: int = shield
 var healing_amount: int = 1
 var hit_timer: float = 0.0
-enum{BASIC = 0, RAILGUN, EXPLOSIVE, HARVESTER_LASER}
+enum{BASIC = 0, RAILGUN, EXPLOSIVE, HARVESTER_LASER, TANK_SHOT}
 var rdtype: Dictionary = {
 	BASIC: {"damage": 1, "recov": 10},
 	RAILGUN: {"damage": 25, "recov": 25},
 	EXPLOSIVE: {"damage": 40, "recov": 40},
-	HARVESTER_LASER: {"damage": 5, "recov": 10}
+	HARVESTER_LASER: {"damage": 5, "recov": 10},
+	TANK_SHOT: {"damage": 3, "recov": 10}
 }
 
 # Shield Variables
@@ -836,7 +845,8 @@ func _on_mine() -> void:
 ## Hard campaigns double incoming damage. A Harvester laser still consumes the entire
 ## active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
-## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
+## source and travel vectors place effects and impart additive SPEAR knockback.
+## Hull damage alone refreshes a short slowdown; shield impacts never change thrust.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
@@ -849,21 +859,27 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		damage_readout = DamageNumber.record(self, damage_readout, actual_damage, true)
 		var outward: Vector2 = _impact_normal(source, travel)
 		var color: Color = Impact.SHIELD_BLUE
-		if type in [RAILGUN, EXPLOSIVE, HARVESTER_LASER]:
+		if type in [RAILGUN, EXPLOSIVE, HARVESTER_LASER, TANK_SHOT]:
 			color = Impact.RAILGUN_VIOLET
 		Impact.spawn(get_parent(), _surface_point(outward, 5.0), outward, color,
 			maxi(damage, actual_damage), true, shield == 0, true)
-		shield_regen_timer.start(15.0 * Shopcontrol.reduction("shield_delay", 0.1))
+		shield_regen_timer.start(SHIELD_REGEN_SECONDS * Shopcontrol.reduction("shield_delay", 0.1))
 		if shield == 0:
 			shield_act = false
 			shield_skin.play()
 	else:
 		var previous_health: int = health
 		health = maxi(0, health - damage)
+		if health < previous_health:
+			if (hull_slow_remaining <= 0.0 and not dashing
+					and harvester_mobility > HULL_HIT_SPEED_MULTIPLIER):
+				velocity *= HULL_HIT_SPEED_MULTIPLIER / harvester_mobility
+			hull_slow_remaining = HULL_HIT_SLOW_SECONDS
 		Savecontrol.add_stat("damage_taken", previous_health - health)
 		if health == 0:
 			fatal_enemy = attacker.duplicate()
-			fatal_attack = ["Contact Kill", "Railgun projectile", "Void bomb", "Energy laser"][type]
+			fatal_attack = ["Contact Kill", "Railgun projectile", "Void bomb",
+				"Energy laser", "Tank projectile"][type]
 		damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 		if type == RAILGUN:
 			var heading: Vector2 = travel.normalized()
@@ -874,6 +890,11 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		hit_timer = maxf(hit_timer, float(rdtype[type]["recov"]))
 		healing_timer.start()
 		_check_hull_death()
+	if type == RAILGUN and not death:
+		var heading: Vector2 = travel.normalized()
+		if heading.is_zero_approx():
+			heading = -_impact_normal(source, travel)
+		spear_knockback += heading * SPEAR_KNOCKBACK_SPEED
 
 ## Determine the outward direction from a world damage source, falling back to the
 ## incoming trajectory or ship's forward direction when no contact location is available.
@@ -968,7 +989,7 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 	acceleration = PlayerControlsScript.GLIDE_ACCELERATION
 	maxoverheat = BASE_HEAT_CAPACITY
 	healing_timer.wait_time = healdelay
-	shield_regen_timer.wait_time = 15.0
+	shield_regen_timer.wait_time = SHIELD_REGEN_SECONDS
 	_refresh_laser_geometry()
 	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	reset_for_sandbox(energy_amount)
@@ -985,6 +1006,8 @@ func reset_for_sandbox(energy_amount: int) -> void:
 	dash_ship_form.set_tucked(false)
 	harvester_laser_contacts.clear()
 	harvester_mobility = 1.0
+	hull_slow_remaining = 0.0
+	spear_knockback = Vector2.ZERO
 	fire_held = false
 	fire_requested = false
 	secondary_alt_active = false
@@ -1061,7 +1084,7 @@ func _on_shield_regen_timeout() -> void:
 		shield = max_shield
 		shield_regen_timer.stop()
 	else:
-		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
+		shield_regen_timer.start(SHIELD_REGEN_SECONDS / Shopcontrol.increase("shield_regen", 0.15))
 	Savecontrol.add_stat("shield_recovered", shield - before)
 	_shield_act()
 
@@ -1123,7 +1146,10 @@ func set_harvester_laser_contact(source: Node, touching: bool) -> void:
 	harvester_laser_contacts[source_id] = true
 	if harvester_mobility > HARVESTER_LASER_MOVE_MULTIPLIER:
 		if not dashing:
-			velocity *= HARVESTER_LASER_MOVE_MULTIPLIER / harvester_mobility
+			var current_mobility: float = harvester_mobility
+			if hull_slow_remaining > 0.0:
+				current_mobility = minf(current_mobility, HULL_HIT_SPEED_MULTIPLIER)
+			velocity *= minf(current_mobility, HARVESTER_LASER_MOVE_MULTIPLIER) / current_mobility
 		harvester_mobility = HARVESTER_LASER_MOVE_MULTIPLIER
 
 
@@ -1140,8 +1166,9 @@ func _advance_harvester_mobility(delta: float) -> void:
 
 
 ## Apply screen-axis WASD motion, committed dash travel or a stationary secondary charge.
-## Laser primary charge/fire and Harvester beam contact reduce normal thrust while glide
-## preserves momentum and recoil. The committed dash remains an emergency escape.
+## Laser charge/fire, hull hits and Harvester contact reduce normal thrust. Glide
+## preserves momentum; a SPEAR impulse adds a decaying world-space displacement
+## independently of the player's steering, even during a dash or stationary charge.
 func handle_movement(delta: float) -> void:
 	_advance_harvester_mobility(delta)
 	if dashing:
@@ -1157,6 +1184,8 @@ func handle_movement(delta: float) -> void:
 			)
 		var movement_direction: Vector2 = PlayerControlsScript.screen_move_direction(input_vector)
 		var movement_speed: float = max_speed * harvester_mobility
+		if hull_slow_remaining > 0.0:
+			movement_speed = max_speed * minf(harvester_mobility, HULL_HIT_SPEED_MULTIPLIER)
 		if Modecontrol.mode == Modecontrol.PRIMARY3 and fire_held and not primary3_overheated:
 			movement_speed *= LASER_MOVE_MULTIPLIER
 		var target_velocity: Vector2 = movement_direction * movement_speed
@@ -1164,6 +1193,11 @@ func handle_movement(delta: float) -> void:
 			velocity, target_velocity, acceleration, delta
 		)
 		move_and_slide()
+	if not spear_knockback.is_zero_approx():
+		# This adds displacement without replacing the existing steering velocity.
+		move_and_collide(spear_knockback * delta)
+		spear_knockback = spear_knockback.move_toward(Vector2.ZERO, SPEAR_KNOCKBACK_DECAY * delta)
+	hull_slow_remaining = maxf(0.0, hull_slow_remaining - delta)
 	position = position.clamp(Vector2.ZERO, screen_size)
 
 # Mode functions -------------------------------------------------------------------
@@ -1360,17 +1394,34 @@ func _pulse_energy_cost() -> int:
 func _anchor_energy_cost() -> int:
 	return maxi(1, Secondary.ANCHOR_ENERGY_COST - Shopcontrol.upgrade_level("alternate3_energy"))
 
-## Match the continuous beam and particles to purchased range; preserve authored widths.
+## Match the continuous beam and particles to purchased range. Retain the authored
+## widths and colors until the final 95 pixels, which taper and fade to the range limit.
 func _refresh_laser_geometry() -> void:
 	var length: float = Shopcontrol.projectile_range(Modecontrol.PRIMARY3)
 	var base_widths: Dictionary = {"OuterGlow": 46.0, "BlueBand": 24.0, "Core": 10.0}
 	for part_name: String in base_widths:
 		var part: Line2D = laser_beam.get_node(part_name)
-		part.set_point_position(1, Vector2(0, -length))
 		part.width = float(base_widths[part_name])
+		var fade_start: float = clampf(1.0 - LASER_FIZZLE_LENGTH / length, 0.0, 1.0)
+		# Line2D samples the width/color at its vertices. Keep a vertex at the
+		# beginning of the fizzle so the long body remains a rigid, solid beam.
+		part.points = PackedVector2Array([
+			Vector2.ZERO, Vector2(0, -length * fade_start), Vector2(0, -length)
+		])
+		var gradient: Gradient = Gradient.new()
+		gradient.offsets = PackedFloat32Array([0.0, fade_start, 1.0])
+		gradient.colors = PackedColorArray([
+			part.default_color, part.default_color, Color(part.default_color, 0.0)])
+		part.gradient = gradient
+		var taper: Curve = Curve.new()
+		taper.add_point(Vector2(0.0, 1.0))
+		taper.add_point(Vector2(fade_start, 1.0))
+		taper.add_point(Vector2(1.0, 0.0))
+		part.width_curve = taper
 	var pixels: Node2D = laser_beam.get_node("BeamPixels")
 	pixels.beam_length = length
 	pixels.beam_width = 24.0
+	pixels.fizzle_length = LASER_FIZZLE_LENGTH
 
 	
 ## Freeze regeneration timers during campaign preparation, retaining remaining delay.
@@ -1402,7 +1453,7 @@ func restore_campaign_resources(snapshot: Dictionary) -> void:
 	if health < max_health:
 		healing_timer.start(maxf(0.001, float(snapshot.get("hull_wait", healdelay))))
 	if shield < max_shield:
-		var delay_seconds: float = 15.0 * Shopcontrol.reduction("shield_delay", 0.1)
+		var delay_seconds: float = SHIELD_REGEN_SECONDS * Shopcontrol.reduction("shield_delay", 0.1)
 		shield_regen_timer.start(maxf(0.001, float(snapshot.get("shield_wait", delay_seconds))))
 	_pause_regeneration(0)
 	_refresh_laser_geometry()

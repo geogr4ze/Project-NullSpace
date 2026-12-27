@@ -7,11 +7,11 @@ This feature branch starts from current `main`; it does not depend on older refa
 | Enemy | Movement/decision behavior |
 |---|---|
 | Basic | Pursues player; avoids stacking with nearby ships |
-| Speed | Steers toward predicted interception normally; when at least five are visible, divides into two balanced flanks, stages at opposite vertical screen edges, then converges toward the player for a synchronized pincer; tank cover and projectile-based dodge rules still apply |
+| Speed | Steers toward predicted interception normally; when at least five are visible, divides into two balanced flanks, stages at opposite vertical screen edges, then converges toward the player for a synchronized pincer; staging ignores tank cover, expires after five seconds, and within 150 px ships pursue directly |
 | Support | Prioritizes damaged allies (including other supports) inside 420 px search radius, follows them from a safer side; otherwise orbits at 290–425 px |
-| Tank | Keeps advancing on the player, while biasing its route to defend an assigned nearby support (one-to-one protection) |
-| Railgun | Enters the arena, maintains a 650 px minimum range, retreats within bounds, leads shots using estimated flight time |
-| Mine ship | Tries to stay 275–435 px away, strafes, and deploys mines toward the player's predicted path with small random spread |
+| Tank | Pursues while screening a support; escorts an assigned ORB on its player-facing side. Fires two purple Ion Blaster shots every eight seconds. |
+| Railgun | Enters the arena, maintains a 650 px minimum range, retreats within bounds, separates from other SPEARs (240 px desired spacing), leads shots |
+| Mine ship | Patrols the arena independently of the player, selecting cells away from other ORBs and active mines; drops mines behind its heading at randomized 12–30 second intervals |
 
 All enemy ships now use the player's velocity interpolation (response 1.5/s):
 they build thrust gradually, retain drift when desired velocity is zero, and
@@ -26,12 +26,12 @@ immediately cancels self-propelled movement; external forces remain separate.
 - Tanks only evade actual **large laser projectiles** (`Modecontrol.MODE2`, mode 3 in the UI). Default and wave projectiles do not trigger tank evasion because their active shields absorb them harmlessly, even if the player is now holding another weapon.
 - Default bullets are completely consumed by active tank shields; wave strips overlapping the shield disappear while the remaining crest continues. All shield-vs-hull projectile handling shares a single entry point, including a supplementary swept-hit ray for high-speed bullets.
 
-- A shared `EnemySquadManager` assigns tank/support pairs every 0.25 seconds. It pairs each support with **at most one tank**, and each tank with **at most one support**, favoring nearby combinations and preserving existing assignments when sensible. Its prior-partner lookup checks object validity before retrieving the ID so dead supports never cause a "Trying to cast a freed object" error.
+- A shared `EnemySquadManager` assigns tank/support pairs every 0.25 seconds. It pairs each support or ORB with **at most one tank**, and each tank with **at most one protected ally**, favoring nearby combinations and preserving existing assignments when sensible. Its prior-partner lookup checks object validity before retrieving the ID so dead supports never cause a "Trying to cast a freed object" error.
 - **Speed pincer trigger:** When **5 or more live Speed ships are visible** in the viewport, the manager assigns them stable, balanced top/bottom roles (typically 3+2 for five ships). Off-screen ships do not count. With fewer than five visible, ships return to ordinary player-interception logic.
-- **Pincer staging:** Each group moves toward its assigned top/bottom screen edge, with horizontal lanes to avoid stacking. They do not teleport. The group positions are computed from current viewport size and player position, respecting the existing avoidance, turning, and tank-cover rules.
-- **Pincer launch:** When at least half of each group is near its staging edge, both groups enter an attack phase together, switching to their existing predicted-intercept movement for 3.75 seconds. After a 1.5-second regrouping break, they may stage another pincer if five or more Speed enemies remain visible. If their count drops below five, the formation cancels.
-- Defending a support alters the tank's chase direction rather than making it stop pursuing or reverse course. Tanks without a partner simply chase the player.
-- Ships use smooth, delta-time-independent angular steering instead of `look_at()` snapping. Turn responsiveness rises as ships approach the player; actual turn amount is proportional to angular error. Speed enemies face their current movement direction so intercept paths look natural.
+- **Pincer staging:** Each group moves toward its assigned top/bottom screen edge, with horizontal lanes to avoid stacking. They do not teleport. The group positions are computed from current viewport size and player position, respecting avoidance and turning, but without letting tank cover override staging.
+- **Pincer launch:** When at least half of each group is near its staging edge, or five seconds have elapsed, both groups enter an attack phase together, switching to their existing predicted-intercept movement for 3.75 seconds. After a 1.5-second regrouping break, they may stage another pincer if five or more Speed enemies remain visible. If their count drops below five, the formation cancels.
+- Defending a support alters the tank's chase direction rather than making it stop pursuing or reverse course. An ORB escort instead follows the point between the ORB and the player. Tanks without a partner chase the player.
+- Ships use smooth, delta-time-independent angular steering instead of `look_at()` snapping. Turn responsiveness rises as ships approach the player; actual turn amount is proportional to angular error. Razor Wings and ORBs face their current movement direction so patrol/intercept paths look natural.
 
 - The `enemy_ai` group contains spawned enemies. Each enemy considers other ships on a staggered ~0.20–0.26 second decision interval rather than checking all others at 60 FPS.
 - **Tank cover is positional, not attraction.** For an eligible tank, its center must be closer to the player than the enemy is, it must lie ahead along the player-to-enemy direction, and the enemy must be within 130 px laterally behind it.
@@ -47,6 +47,8 @@ immediately cancels self-propelled movement; external forces remain separate.
 - The ship smoothly turns toward the existing predicted firing target, including while strafing.
   Shots always leave along the current visible barrel; there is no instantaneous aiming snap.
   Rapid player direction changes may evade the shot before the hull finishes turning.
+- An upright warning glyph is centered in front of the actual barrel. Aligned
+  dashes lead from the muzzle to 200 px, omitting any that would overlap the glyph.
 - Each successful shot starts a separate 150 px/s backward kick along the actual projectile's
   world-space direction. Normal steering is suppressed for 0.12 s, then smoothly restored over
   0.18 s. The kick decays using the player's glide response, including during stun. Enhanced
@@ -73,7 +75,7 @@ Manually check the effect during actual shots and at different display frame rat
 - Armed mines keep their original 10 HP, glow, collision, contact detonation,
   and projectile damage response. Only armed mines are pulled by a deployed
   gravity well; detonated mines do not receive gravity-well force.
-- The existing 304.56 px blast radius is marked by a stepped violet danger rim.
+- Enemy ships whose centers enter the active blast take two hull damage once per mine. The existing 304.56 px blast radius is marked by a stepped violet danger rim.
   A brief 0.22-second flash and outward shock ring precede a dark singularity,
   spinning fractured purple rings, and inward square particles. The shared
   screen-space lens bends the rendered battlefield radially and tangentially,
@@ -90,7 +92,7 @@ Manually check the effect during actual shots and at different display frame rat
 - The collision stays full-sized for 1 second, contracts linearly for 0.97 s,
   then disables. One tween drives the collision and visual radius together.
   The remaining ember fades over 0.4 s before the mine is freed. The original
-  one-hit limit, damage, body momentum, and total lifetime are unchanged.
+  player one-hit limit, damage, body momentum, and total lifetime are unchanged.
 - The integration test checks real rigid-body movement during the field,
   exclusion of outside/detonated mines, actual player hits, and matching
   collision and visual radius through the original timing. The void lens test
@@ -148,7 +150,7 @@ godot --headless --path . --script res://tests/enemy_squad_manager_test.gd
 8. Approach a railgun ship and then retreat. It should back away when close and advance when far.
    Strafe across its view to verify the hull turns toward the predicted target, and observe the
    projectile, muzzle flash and recoil all following its visible barrel without a firing snap.
-9. Approach a mine ship: it should retreat and deploy mines roughly toward your projected path.
+9. Approach an ORB: it should continue its own patrol and disperse mines across the arena; only one assigned Tank may escort it.
 10. Test tank defense: the tank must keep progressing toward the player while biasing toward its assigned support. Test with high enemy counts and at 30/60/120 FPS. Verify no stuttering or new crashes and that damage, waves, projectiles, tank shields, and support auras still work.
 
 11. Observe all six enemy types from rest, during a reversal, and as their AI
