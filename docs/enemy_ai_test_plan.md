@@ -9,7 +9,7 @@ This feature branch starts from current `main`; it does not depend on older refa
 | Basic | Pursues player; avoids stacking with nearby ships |
 | Speed | Steers toward predicted interception normally; when at least five are visible, divides into two balanced flanks, stages at opposite vertical screen edges, then converges toward the player for a synchronized pincer; staging ignores tank cover, expires after five seconds, and within 150 px ships pursue directly |
 | Support | Prioritizes damaged allies (including other supports) inside 420 px search radius, follows them from a safer side; otherwise orbits at 290–425 px |
-| Tank | Pursues while screening a support; escorts an assigned ORB on its player-facing side. Fires two purple Ion Blaster shots every eight seconds. |
+| Tank | Pursues while screening a support; escorts an assigned ORB on its player-facing side. Fires two parallel purple Ion Blaster shots simultaneously from its cockpit antennas every eight seconds. |
 | Railgun | Enters the arena, maintains a 650 px minimum range, retreats within bounds, separates from other SPEARs (240 px desired spacing), leads shots |
 | Mine ship | Patrols the arena independently of the player, selecting cells away from other ORBs and active mines; drops mines behind its heading at randomized 12–30 second intervals |
 

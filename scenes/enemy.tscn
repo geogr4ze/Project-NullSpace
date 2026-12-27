@@ -337,8 +337,13 @@ rotation = 1.5708
 position = Vector2(88, 0)
 scale = Vector2(0.098, 0.098)
 
-[node name="TankMuzzle" type="Marker2D" parent="."]
-position = Vector2(91, 0)
+[node name="TankMuzzleLeft" type="Marker2D" parent="."]
+position = Vector2(55.44, -9.408)
+rotation = 1.5707963
+
+[node name="TankMuzzleRight" type="Marker2D" parent="."]
+position = Vector2(55.44, 9.408)
+rotation = 1.5707963
 
 [node name="MineSpawn" type="Marker2D" parent="." unique_id=1504321199]
 position = Vector2(-34.8, 0)

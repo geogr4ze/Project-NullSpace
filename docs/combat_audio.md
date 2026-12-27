@@ -25,8 +25,10 @@ determines the left/right balance.
   committed movement direction, follows the ship, and gets louder with charge.
   Separate reserved voices allow primary/world audio to continue independently.
 - Railgun discharges follow their projectile. Tanks use the same authored Ion
-  Blaster recording at a quieter world-relative gain; their two-shot burst has
-  no warning sound. Impact effects play at the
+  Blaster recording at a quieter world-relative gain. The simultaneous two-shot
+  volley uses the existing sound dispatch and rate limiter, with no warning
+  sound. Each cockpit antenna reuses the same 105 ms flash with a purple
+  palette; each bullet adds the usual 27 px/s backward recoil to Tank glide. Impact effects play at the
   actual contact point, ship blasts stay at the destroyed hull's location,
   and mine blasts follow the mine. Freed emitters leave a tail at the last
   position rather than cutting it off.

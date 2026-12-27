@@ -1,7 +1,7 @@
 extends Node2D
 
-# Keep the effect compact relative to the 60 px ship and use the existing blue
-# projectile palette. One reusable node replaces the flash on each new shot.
+# Keep the effect compact relative to the 60 px ship. Each muzzle owns one
+# reusable node, with the original blue palette by default.
 const DURATION: float = 0.105
 const PIXEL: float = 3.0
 const SPARK_COUNT: int = 7
@@ -10,6 +10,13 @@ const MAX_LENGTH: float = 27.0
 const BLUE: Color = Color8(0, 115, 255)
 const CYAN: Color = Color8(116, 209, 255)
 const PALE_BLUE: Color = Color8(203, 242, 255)
+const PURPLE: Color = Color8(151, 71, 255)
+const LAVENDER: Color = Color8(191, 143, 255)
+const PALE_PURPLE: Color = Color8(230, 208, 255)
+
+@export var outer_tint: Color = BLUE
+@export var middle_tint: Color = CYAN
+@export var inner_tint: Color = PALE_BLUE
 
 @onready var muzzle: Marker2D = get_parent() as Marker2D
 
@@ -83,7 +90,7 @@ func spark_world_position(index: int) -> Vector2:
 	return shot_origin + spark_velocities[index] * elapsed
 
 
-## Draw a stepped blue-white directional flash, muted barrel glow and a few square sparks.
+## Draw a stepped directional flash in the configured palette, with glow and square sparks.
 ## Glow strength follows the glow slider; particle density is sampled when the shot starts.
 ## The bright flash remains visible at zero glow or particle density.
 func _draw() -> void:
@@ -97,20 +104,20 @@ func _draw() -> void:
 	var core_length: float = maxf(PIXEL, snappedf(length * 0.5, PIXEL))
 	var glow: float = Settingscontrol.factor("glow_intensity") * alpha
 	if glow > 0.0:
-		draw_rect(Rect2(-12.0, -9.0, 24.0, 12.0), Color(BLUE, glow * 0.16))
-		draw_rect(Rect2(-9.0, -12.0, 18.0, 18.0), Color(CYAN, glow * 0.13))
+		draw_rect(Rect2(-12.0, -9.0, 24.0, 12.0), Color(outer_tint, glow * 0.16))
+		draw_rect(Rect2(-9.0, -12.0, 18.0, 18.0), Color(middle_tint, glow * 0.13))
 
 	# Three overlapping pixel-aligned steps taper into a white-hot central core.
-	draw_rect(Rect2(-width, -6.0, width * 2.0, 9.0), Color(BLUE, alpha))
+	draw_rect(Rect2(-width, -6.0, width * 2.0, 9.0), Color(outer_tint, alpha))
 	draw_rect(Rect2(-mid_width, -mid_length, mid_width * 2.0, mid_length),
-		Color(CYAN, alpha))
-	draw_rect(Rect2(-PIXEL, -length, PIXEL * 2.0, length), Color(PALE_BLUE, alpha))
+		Color(middle_tint, alpha))
+	draw_rect(Rect2(-PIXEL, -length, PIXEL * 2.0, length), Color(inner_tint, alpha))
 	draw_rect(Rect2(-PIXEL, -core_length, PIXEL * 2.0, core_length),
 		Color(Color.WHITE, alpha))
 
 	var spark_alpha: float = 1.0 - elapsed / DURATION
 	for index: int in spark_velocities.size():
 		var center: Vector2 = to_local(spark_world_position(index)).snapped(Vector2.ONE * PIXEL)
-		var tint: Color = PALE_BLUE if index % 3 == 0 else CYAN
+		var tint: Color = inner_tint if index % 3 == 0 else middle_tint
 		draw_rect(Rect2(center - Vector2.ONE * PIXEL * 0.5, Vector2.ONE * PIXEL),
 			Color(tint, spark_alpha * 0.85))

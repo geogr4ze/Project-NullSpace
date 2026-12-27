@@ -7,6 +7,7 @@ const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
+const Primary1Flash = preload("res://scripts/visuals/primary1_muzzle_flash.gd")
 const RailgunMuzzleFlash = preload("res://scripts/visuals/enemy5_muzzle_flash.gd")
 const Harvester = preload("res://scripts/ai/enemy7.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enemy4_enhanced_shield.gd")
@@ -62,9 +63,7 @@ const MINE_COOLDOWN_MIN: float = 12.0
 const MINE_COOLDOWN_MAX: float = 30.0
 const MINE_PATROL_ARRIVAL: float = 50.0
 const TANK_SHOT_INTERVAL: float = 8.0
-const TANK_BURST_GAP: float = 0.22
 var tank_attack_remaining: float = TANK_SHOT_INTERVAL
-var tank_burst_remaining: float = -1.0
 var mine_patrol_goal: Vector2 = Vector2.INF
 # The largest visible warning frame is centered in a 480 x 480 px art region.
 const RAILGUN_GLYPH_HALF_EXTENT := Vector2(240.0, 240.0)
@@ -75,7 +74,8 @@ var railgun_warning_line: Node2D
 @onready var warning_sign: AnimatedSprite2D = $%Warning_Sign
 @onready var railgun_muzzle: Marker2D = $RGMuzzle
 @onready var mine_spawn: Marker2D = $MineSpawn
-@onready var tank_muzzle: Marker2D = $TankMuzzle
+@onready var tank_muzzles: Array[Marker2D] = [$TankMuzzleLeft, $TankMuzzleRight]
+var tank_muzzle_flashes: Array[Primary1Flash] = []
 var hpvis_time: float = 0.0
 
 var health: int
@@ -233,6 +233,7 @@ func _ready():
 	add_to_group("enemy_ai")
 	if type == Wavecontrol.ENEMY4:
 		add_to_group("enemy_tanks")
+		_prepare_tank_muzzle_flashes()
 
 # Convert original per-frame speed values into pixels/second (at 60 FPS).
 ## Load registered score, reward, health and movement values for the enemy type and update its health bar.
@@ -1217,34 +1218,47 @@ func _on_shoot_timer_timeout() -> void:
 		get_parent().add_child(flash)
 		flash.start_at(railgun_muzzle.global_position, direction)
 
-## Advance the Tank's eight-second attack clock and two-shot burst in active,
-## unstunned physics time. No shot is emitted before the hull enters the arena.
+## Allocate one reusable Ion Blaster effect per cockpit antenna for Tanks only.
+## Requires the ready scene markers; the Tank owns and frees both effects.
+func _prepare_tank_muzzle_flashes() -> void:
+	for muzzle: Marker2D in tank_muzzles:
+		var flash: Primary1Flash = Primary1Flash.new()
+		flash.outer_tint = Primary1Flash.PURPLE
+		flash.middle_tint = Primary1Flash.LAVENDER
+		flash.inner_tint = Primary1Flash.PALE_PURPLE
+		muzzle.add_child(flash)
+		tank_muzzle_flashes.append(flash)
+
+
+## Advance the Tank's eight-second attack clock in active, unstunned physics time.
+## Fire a simultaneous volley only after the hull enters the arena.
 func _update_tank_attack(delta: float) -> void:
 	if not alive or is_stunned() or not _hull_arena().grow(1.0).has_point(global_position):
 		return
 	tank_attack_remaining -= delta
-	if tank_burst_remaining >= 0.0:
-		tank_burst_remaining -= delta
-		if tank_burst_remaining <= 0.0:
-			_fire_tank_projectile()
-			tank_burst_remaining = -1.0
 	if tank_attack_remaining <= 0.0:
-		_fire_tank_projectile()
+		_fire_tank_volley()
 		tank_attack_remaining = TANK_SHOT_INTERVAL
-		tank_burst_remaining = TANK_BURST_GAP
 
 
-## Emit a purple stock Ion Blaster projectile from the forward antenna, without a warning.
-## The projectile owns its fixed damage and collision; upgrades never apply to enemy shots.
-func _fire_tank_projectile() -> void:
-	var bullet: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
-	bullet.configure_tank_shot()
-	bullet.set("attacker", death_identity())
-	bullet.position = tank_muzzle.global_position
-	bullet.rotation = tank_muzzle.global_rotation + PI * 0.5
+## Emit one stock purple Ion Blaster shot from each cockpit antenna in the same tick.
+## Both barrels share the hull heading, not a convergence point; their flash and
+## recoil occur only on successful launch. Recoil adds to existing glide per shot.
+func _fire_tank_volley() -> void:
 	var shot_speed: float = float(Modecontrol.modes[Modecontrol.PRIMARY1]["bullet_speed"])
-	bullet.linear_velocity = Vector2(0.0, shot_speed).rotated(bullet.rotation)
-	Signalbus.shot_RG.emit(bullet)
+	for index: int in tank_muzzles.size():
+		var muzzle: Marker2D = tank_muzzles[index]
+		var bullet: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
+		bullet.configure_tank_shot()
+		bullet.set("attacker", death_identity())
+		bullet.position = muzzle.global_position
+		bullet.rotation = muzzle.global_rotation
+		var shot_velocity: Vector2 = Vector2(0.0, shot_speed).rotated(bullet.rotation)
+		bullet.linear_velocity = shot_velocity
+		Signalbus.shot_RG.emit(bullet)
+		if bullet.is_inside_tree():
+			tank_muzzle_flashes[index].start()
+			motion_velocity -= shot_velocity.normalized() * PlayerShipScript.PRIMARY1_RECOIL_SPEED
 
 
 ## Absorb a projectile whose actual shield sensor was contacted (including wave strips).

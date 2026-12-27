@@ -93,42 +93,64 @@ func _test_laser(player: Player) -> void:
 		"Laser tapers and fizzles at the purchased maximum range")
 
 
-## Verify timed two-projectile burst, real antenna and velocity, purple player artwork,
-## fixed damage and no warning or SPEAR knockback for the Tank's ordinary shot.
+## Verify a simultaneous antenna volley, parallel stock shots, purple flashes, additive recoil,
+## fixed damage, unchanged sound and no warning; verify cooldown, stun and flash reuse.
 func _test_tanks(arena: Node2D, player: Player, center: Vector2) -> void:
 	var tank: EnemyShip = _spawn(arena, Wavecontrol.ENEMY4, center - Vector2(300, 0))
 	tank.rotation = 0.0
+	tank.motion_velocity = Vector2(18.0, 42.0)
+	var initial_velocity: Vector2 = tank.motion_velocity
 	player.primary1_shot_audio.stop()
 	var shots: Array[EnemyBullet] = []
 	var observe: Callable = func(body: RigidBody2D) -> void:
 		shots.append(body as EnemyBullet)
 	Signalbus.shot_RG.connect(observe)
 	tank._update_tank_attack(7.9)
-	_check(shots.is_empty(), "Tank does not fire early")
+	_check(shots.is_empty() and tank.motion_velocity == initial_velocity,
+		"Tank does not fire or recoil early")
 	tank._update_tank_attack(0.11)
-	_check(shots.size() == 1 and not tank.warning_sign.visible,
-		"Tank fires first shot after eight seconds without warning")
-	tank._update_tank_attack(0.23)
-	_check(shots.size() == 2, "Tank fires exactly two shots in a burst")
+	_check(shots.size() == 2 and not tank.warning_sign.visible,
+		"Tank fires both barrels simultaneously without a warning after eight seconds")
+	_check(tank.motion_velocity.is_equal_approx(
+		initial_velocity + Vector2.LEFT * 2.0 * Player.PRIMARY1_RECOIL_SPEED),
+		"Both shots contribute ordinary backward recoil without cancelling existing glide")
 	if shots.size() == 2:
-		var bullet: EnemyBullet = shots[0]
-		_check(bullet.tank_shot and bullet.position.is_equal_approx(tank.tank_muzzle.global_position)
-			and bullet.linear_velocity.normalized().is_equal_approx(Vector2.RIGHT)
-			and bullet.get_node("Sprite2D").texture == EnemyBullet.TANK_SHOT_TEXTURE
-			and not bullet.trail.emitting, "Tank uses purple Ion Blaster art from the antenna")
+		_check_tank_volley(tank, shots, 0)
+		_check(shots[0].position.distance_to(shots[1].position) > 18.0,
+			"Parallel shots originate from distinct cockpit antennas")
 		var shot_audio: AudioStreamPlayer2D = player.primary1_shot_audio.world_voices[0].node
 		_check(shot_audio.playing and shot_audio.stream.resource_path
-			== "res://assets/audio/primary1_shot.wav" and shot_audio.global_position.distance_to(tank.tank_muzzle.global_position) < 0.01,
-			"Tank launches use the ordinary Ion Blaster sound at the antenna")
+			== "res://assets/audio/primary1_shot.wav"
+			and shot_audio.global_position.distance_to(tank.tank_muzzles[0].global_position)
+				< 0.01, "Tank retains the existing positional Ion Blaster sound")
 		player.shield_act = false
 		var before: int = player.health
-		bullet._on_area_2d_body_entered(player)
-		bullet._on_area_2d_body_entered(player)
-		_check(player.health == before - 3 and bullet.is_queued_for_deletion()
-			and player.spear_knockback == Vector2.ZERO, "Tank projectile deals three damage once")
+		for bullet: EnemyBullet in shots:
+			bullet._on_area_2d_body_entered(player)
+			bullet._on_area_2d_body_entered(player)
+			_check(bullet.is_queued_for_deletion(), "Tank bullet disappears on contact")
+		_check(player.health == before - 6 and player.spear_knockback == Vector2.ZERO,
+			"Each antenna's projectile deals three damage only once")
+	var initial_flashes: Array = tank.tank_muzzle_flashes.duplicate()
+	for flash in tank.tank_muzzle_flashes:
+		flash._process(flash.DURATION)
+		_check(not flash.visible and not flash.is_processing(),
+			"Each muzzle flash expires and stops processing like the player's flash")
+	tank._update_tank_attack(7.9)
+	_check(shots.size() == 2, "No second volley before cooldown finishes")
+	tank.rotation = PI * 0.5
+	initial_velocity = tank.motion_velocity
+	tank._update_tank_attack(0.11)
+	_check(shots.size() == 4 and tank.tank_muzzle_flashes == initial_flashes,
+		"Next volley reuses the two existing flash nodes")
+	_check(tank.motion_velocity.is_equal_approx(
+		initial_velocity + Vector2.UP * 2.0 * Player.PRIMARY1_RECOIL_SPEED),
+		"Recoil follows the actual barrel direction after a turn")
+	if shots.size() == 4:
+		_check_tank_volley(tank, shots, 2)
 	tank.apply_stun(1.0)
 	tank._update_tank_attack(10.0)
-	_check(shots.size() == 2, "Stunned Tank does not fire")
+	_check(shots.size() == 4, "Stunned Tank does not fire")
 	_check(tank.get_node("%ShieldRegen").wait_time == 18.0,
 		"Broken Tank shield cooldown increased to eighteen seconds")
 	Signalbus.shot_RG.disconnect(observe)
@@ -137,6 +159,29 @@ func _test_tanks(arena: Node2D, player: Player, center: Vector2) -> void:
 	tank.free()
 	player.reset_for_sandbox(150)
 	player.global_position = center
+
+
+## Inspect two observed bullets and their reusable flashes in the firing tick.
+## Requires a ready Tank and two shots starting at first_shot; does not advance physics.
+func _check_tank_volley(tank: EnemyShip, shots: Array[EnemyBullet], first_shot: int) -> void:
+	var heading: Vector2 = Vector2.RIGHT.rotated(tank.global_rotation)
+	var stock_speed: float = absf(Modecontrol.modes[Modecontrol.PRIMARY1]["bullet_speed"])
+	for index: int in tank.tank_muzzles.size():
+		var bullet: EnemyBullet = shots[first_shot + index]
+		var muzzle: Marker2D = tank.tank_muzzles[index]
+		var flash = tank.tank_muzzle_flashes[index]
+		_check(bullet.tank_shot and bullet.position.is_equal_approx(muzzle.global_position)
+			and bullet.linear_velocity.distance_to(heading * stock_speed) < 0.01
+			and bullet.get_node("Sprite2D").texture == EnemyBullet.TANK_SHOT_TEXTURE
+			and not bullet.trail.emitting, "Each barrel launches a parallel stock purple shot")
+		_check(flash.visible and flash.is_processing() and flash.flash_alpha() == 1.0
+			and flash.global_position.is_equal_approx(muzzle.global_position)
+			and Vector2.UP.rotated(flash.global_rotation).is_equal_approx(heading)
+			and flash.outer_tint == flash.PURPLE and flash.middle_tint == flash.LAVENDER
+			and flash.inner_tint == flash.PALE_PURPLE, "Purple flash starts at each actual muzzle")
+		for spark_velocity: Vector2 in flash.spark_velocities:
+			_check(spark_velocity.normalized().dot(heading) > 0.8,
+				"Each flash emits forward sparks")
 
 
 ## Verify all Razor Wings launch when staging expires even with a stalled member,
