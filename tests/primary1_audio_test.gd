@@ -27,8 +27,9 @@ func _run() -> void:
 	_check(audio.stream is AudioStreamWAV, "Primary1 uses the authored WAV resource")
 	_check(audio.stream.resource_path == "res://assets/audio/primary1_shot.wav",
 		"Primary1 loads the selected sound asset")
-	_check(audio.stream.get_length() > 0.15 and audio.stream.get_length() < 0.6,
-		"Loads the short dry Ion Blaster shot")
+	_check(absf(audio.stream.get_length() - 0.444) < 0.001
+		and (audio.stream as AudioStreamWAV).mix_rate == 48000,
+		"Loads the approved Ion Blaster recording with only its decay shortened")
 	_check(not (audio.stream as AudioStreamWAV).stereo,
 		"Ion Blaster imports as centered mono for balanced positional panning")
 	_check(audio.max_polyphony >= 3, "Enough voices for fully upgraded automatic fire")
