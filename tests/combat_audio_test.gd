@@ -32,6 +32,18 @@ func _run() -> void:
 		passed = passed and AudioServer.get_bus_index(bus) >= 0
 	for id: StringName in audio.WORLD_SOUNDS:
 		passed = passed and audio.WORLD_SOUNDS[id].stream is AudioStreamWAV
+	# Frequent hull, shield and crystal hits must be brief metallic/electrical ticks.
+	# Penetration and shield collapse can have a slightly longer distinct release.
+	var impact_limits: Dictionary = {
+		&"impact": 0.20, &"contact": 0.20, &"shield_impact": 0.20,
+		&"enemy8_crystal": 0.20, &"penetration": 0.32, &"shield_break": 0.45
+	}
+	var impact_streams: Array[AudioStream] = []
+	for id: StringName in impact_limits:
+		var sample: AudioStream = audio.WORLD_SOUNDS[id].stream
+		passed = passed and sample.get_length() > 0.015 and sample.get_length() <= impact_limits[id]
+		passed = passed and not impact_streams.has(sample)
+		impact_streams.append(sample)
 	audio.set_laser_active(true, Vector2.RIGHT)
 	passed = passed and audio.laser_voice.node.playing and audio.laser_active
 	var loop: AudioStreamWAV = audio.laser_voice.node.stream
