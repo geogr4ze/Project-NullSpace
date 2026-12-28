@@ -13,20 +13,35 @@ while retaining resource UID and import metadata.
 
 A new slot saves wave 1 immediately. Autosaves store the next wave, hull, shield,
 energy, cash, score, mode, purchased levels, recovery timing and run counters.
-Completed waves save after the last enemy's reward is credited. Confirmed shop
+Each multiplied credit reward is rounded once to the nearest whole credit; both
+the HUD and shop read the same integer balance. Completed waves save after the
+last enemy's reward is credited. Confirmed shop
 transactions save after the whole selection is applied. Closing without purchasing
 discards the selection. Mid-wave exit resumes the last autosave.
 
-Death checkpoints are independent snapshots created at the beginning and after
-waves 10, 20, 30 and 40. Death on waves 1–50 replaces the autosave with the latest
-checkpoint before the death screen appears (so closing the game from that screen
-cannot bypass rollback). Cash, upgrades, points and counters roll back together.
-Wave 50 completion saves wave 51 and displays a victory/continue screen.
+## Difficulty
 
-Endless waves use a deterministic wave-number seed, a capped 40-enemy live budget,
-a bounded roster, and rising enemy hull HP. Death after wave 50 marks the slot ended
-and stores the final wave, score, killer, attack and statistics. The slot cannot be
-resumed; deletion makes it available for a new campaign.
+Choose Easy, Normal or Hard when creating a slot. The selection is locked for
+that campaign, displayed beside its wave and score, and persisted in the slot.
+Older slots default to Normal. Tutorial and sandbox damage remain unchanged.
+
+- Easy stores the exact pre-wave resources and run counters when combat begins.
+  Death restores the current wave's start snapshot, including during endless.
+  Purchases before starting the wave are retained; progress during it is lost.
+- Normal preserves the independent checkpoints at the beginning and after
+  waves 10, 20, 30 and 40. Death on waves 1–50 replaces autosave with the latest
+  checkpoint. Death during endless permanently ends the slot.
+- Hard stores the start-of-wave snapshot for normal save/resume, doubles incoming
+  hull and shield damage, and permanently ends the slot on the first death.
+  The Harvester still destroys the entire active shield without spillover.
+  No mode changes enemy hull, rosters or reward multipliers.
+
+All death outcomes are persisted before the death screen, including final wave,
+score, killer, attack and stats. Ended slots show read-only final statistics and
+cannot be resumed. Deleting one makes the slot available for a new campaign.
+Wave 50 completion saves wave 51 and displays a victory/continue screen.
+Endless waves retain the deterministic wave-number seed, capped 40-enemy live
+budget, bounded roster and rising enemy hull HP.
 
 ## Statistics and UI
 
@@ -80,5 +95,6 @@ Tests use isolated temporary user directories and exercise the real campaign sce
 Version-two saves write snake_case statistic IDs and numbered weapon/ability
 upgrade IDs. Version-one saves are migrated in memory before validation, including
 both autosave and rollback checkpoint. Original mode numbers and all purchased
-levels and statistics are preserved. The next successful save writes version two.
+levels and statistics are preserved. Version three persists difficulty and rounds legacy cash balances to whole credits.
+The next successful save writes version three.
 Settings binding and preference names likewise accept the prior keys.

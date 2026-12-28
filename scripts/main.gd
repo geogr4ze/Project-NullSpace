@@ -3,8 +3,14 @@ extends Node2D
 const PlayerShipScript = preload("res://scripts/player.gd")
 const EnemyShipScript = preload("res://scripts/enemy.gd")
 const PlayerProjectileScript = preload("res://scripts/player_projectile.gd")
+const EnemyProjectileScript = preload("res://scripts/enemy5_projectile.gd")
 const GameHUDScript = preload("res://scripts/game_hud.gd")
 const VoidBattlefieldEffect = preload("res://scripts/visuals/void_battlefield_effect.gd")
+
+const EDGE_SPAWN_MARGIN: float = 75.0
+const PORTAL_INSET: float = 100.0
+const WALL_THICKNESS: float = 24.0
+var arena_walls: Array[CollisionShape2D] = []
 
 var enemy_scene: PackedScene = preload("res://scenes/enemy.tscn")
 var bullet_scene: PackedScene = preload("res://scenes/player_projectile.tscn") 
@@ -26,6 +32,7 @@ const GameOverOverlay = preload("res://scripts/game_over_overlay.gd")
 ## Initialize player, HUD and visual-only battlefield effects, then connect gameplay signals.
 func _ready():
 	bullet_speed = Modecontrol.modes[Modecontrol.mode]["bullet_speed"]
+	_setup_arena()
 	ship.start($PlayerStartPos.position)
 	var void_effect: VoidBattlefieldEffect = VoidBattlefieldEffect.new()
 	void_effect.name = "VoidBattlefieldEffect"
@@ -62,6 +69,48 @@ func _ready():
 		# only after Main and the UI have connected to Signalbus.
 		Signalbus.test_mode.emit()
 		Wavecontrol.test_spawn()
+
+## Create four independent physics walls and subscribe to viewport changes.
+## All walls stay outside the playable bounds; spawning does not resize any sprites.
+func _setup_arena() -> void:
+	var body: StaticBody2D = $"Collision barrier/StaticBody2D"
+	for index: int in 4:
+		var wall: CollisionShape2D = CollisionShape2D.new()
+		wall.name = ["Top", "Bottom", "Left", "Right"][index]
+		wall.shape = RectangleShape2D.new()
+		body.add_child(wall)
+		arena_walls.append(wall)
+	get_viewport().size_changed.connect(_layout_arena)
+	_layout_arena()
+
+## Match the right-edge spawn path, start marker and solid outer walls to the live viewport.
+## A resized window changes only bounds; current player and enemy positions are retained.
+func _layout_arena() -> void:
+	var size: Vector2 = get_viewport_rect().size
+	var thickness: float = WALL_THICKNESS
+	var half: float = thickness * 0.5
+	var centers: Array[Vector2] = [
+		Vector2(size.x * 0.5, -half), Vector2(size.x * 0.5, size.y + half),
+		Vector2(-half, size.y * 0.5), Vector2(size.x + half, size.y * 0.5)]
+	var horizontal: Vector2 = Vector2(size.x + thickness * 2.0, thickness)
+	var vertical: Vector2 = Vector2(thickness, size.y)
+	for index: int in arena_walls.size():
+		arena_walls[index].position = centers[index]
+		arena_walls[index].shape.size = horizontal if index < 2 else vertical
+	var path: Path2D = enemy_spawn_location.get_parent() as Path2D
+	var curve: Curve2D = Curve2D.new()
+	curve.add_point(Vector2(size.x + EDGE_SPAWN_MARGIN, 0.0))
+	curve.add_point(Vector2(size.x + EDGE_SPAWN_MARGIN, size.y))
+	path.curve = curve
+	enemy_spawn_location.progress_ratio = 0.0
+	$PlayerStartPos.position = Vector2(minf(150.0, size.x * 0.25), size.y * 0.5)
+
+## Select an energy portal position throughout the visible arena, inset from the edges.
+## The inset contracts in small windows so the random range remains valid.
+func _energy_spawn_position() -> Vector2:
+	var size: Vector2 = get_viewport_rect().size
+	var inset: float = minf(PORTAL_INSET, minf(size.x, size.y) * 0.25)
+	return Vector2(randf_range(inset, size.x - inset), randf_range(inset, size.y - inset))
 
 ## Emit a loss result if the run has not finished.
 func _death() -> void:
@@ -108,10 +157,12 @@ func _change_bp(mode: int) -> void:
 func _on_energy_low() -> void:
 	hud.update_energy_low(ship.energy)
 
-## Apply the reward multiplier, increase shared shop money and refresh HUD.
+## Round each multiplied reward once; record the same whole credits in the balance and stats.
 func _on_money(reward_amount: int) -> void:
-	Shopcontrol.shopmoney += reward_amount * Shopcontrol.money_multi
-	Savecontrol.add_stat("credits_earned", reward_amount * Shopcontrol.money_multi)
+	var credits: int = roundi(reward_amount * Shopcontrol.money_multi)
+	Shopcontrol.shopmoney += credits
+	Savecontrol.add_stat("credits_earned", credits)
+	Signalbus.combat_sound.emit(&"credits", ship.global_position, ship)
 	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
@@ -122,8 +173,11 @@ func _refresh_money() -> void:
 func _on_energy() -> void:
 	hud.update_energy(ship.energy)
 
-## Update wave HUD and initiate energy spawns for the wave.
+## Capture exact pre-combat resources for Easy/Hard before spawning new energy.
+## Normal retains its existing autosave and ten-wave checkpoint behavior.
 func _on_next_wave(wave_number: int) -> void:
+	if Savecontrol.enabled() and Savecontrol.difficulty != Savecontrol.NORMAL:
+		_save_state(wave_number)
 	wave_damage_start = float(Savecontrol.stats.get("damage_taken", 0))
 	wave_defense_capacity = ship.max_health + ship.max_shield
 	Savecontrol.reset_streak()
@@ -135,9 +189,14 @@ func _on_score(score_type: int) -> void:
 	score += score_type
 	hud.update_score(score)
 
-## Add a prepared railgun projectile to the main scene.
+## Add a prepared enemy projectile and emit its spatial shot tail following its travel.
+## Tank Ion Blaster shots use the quieter ordinary shot sound, not the SPEAR discharge.
 func _on_RGshot(bulletRG: RigidBody2D) -> void:
 	add_child(bulletRG)
+	var sound_id: StringName = &"enemy5_shot"
+	if bulletRG is EnemyProjectileScript and bulletRG.tank_shot:
+		sound_id = &"enemy4_shot"
+	Signalbus.combat_sound.emit(sound_id, bulletRG.global_position, bulletRG)
 
 ## Add a prepared enemy mine to the main scene.
 func _on_mine_dispense(mine: RigidBody2D) -> void:
@@ -174,7 +233,7 @@ func spawn_energy() -> void:
 		if generation != energy_generation or run_finished:
 			return
 		var portal: Node2D = portal_scene.instantiate() as Node2D
-		portal.position = Vector2(randf_range(100, 1600), randf_range(100, 800))
+		portal.position = _energy_spawn_position()
 		add_child(portal)
 		await get_tree().create_timer(randf_range(7, 15), false).timeout
 
@@ -255,6 +314,7 @@ func _save_wave(completed: int) -> void:
 
 ## Save a confirmed transaction only between waves, after all changes have reached the ship.
 func _save_purchase() -> void:
+	InterfaceAudio.play_cue(&"confirm")
 	if not Wavecontrol.wave_active and not run_finished:
 		_save_state(Wavecontrol.wave)
 

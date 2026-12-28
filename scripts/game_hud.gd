@@ -5,6 +5,7 @@ const PlayerStatusHUD = preload("res://scripts/visuals/player_status_hud.gd")
 const SettingsMenu = preload("res://scripts/settings/settings_menu.gd")
 var settings_menu: SettingsMenu
 const MIN_HUD_VIEWPORT := Vector2(1400.0, 700.0)
+const PROLOGUE_SHIP_HOLD: float = 0.65
 var status_hud: PlayerStatusHUD
 
 var wave_tween: Tween
@@ -160,10 +161,11 @@ func _clear_gains() -> void:
 
 ## Format the supplied balance as whole-dollar HUD text beside the money icon.
 func update_money(money: float) -> void:
-	_record_gain(1, int(money))
+	var credits: int = roundi(money)
+	_record_gain(1, credits)
 	if power_down or powering_up:
 		return
-	$money_count.text = "$%d" % int(money)
+	$money_count.text = "$%d" % credits
 
 ## Display energy remaining, or an out-of-energy message for nonpositive values.
 func update_energy(energy: int) -> void:
@@ -192,7 +194,7 @@ func shutdown() -> void:
 	_clear_gains()
 	original_counter_text.assign([$energy_count.text, $money_count.text, $score_count.text])
 	original_wave_alpha = wave_label.modulate.a
-	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney),
+	shutdown_values.assign([player.energy, Shopcontrol.shopmoney,
 		int($score_count.text)])
 	if wave_tween != null and wave_tween.is_valid():
 		wave_tween.kill()
@@ -228,15 +230,18 @@ func recover_shutdown() -> void:
 		sandbox_panel.recover_shutdown()
 
 
-## Reverse the visual shutdown after the new arena has restored its actual saved resources.
-## Pause only for this presentation, including sandbox; never mutate resources or save data.
-func power_up(score: int) -> void:
+## Reveal restored HUD values while the arena is paused, without modifying resources or saves.
+## A prologue entry begins with just the live ship; an optional overlay callback returns a
+## pause-processing Tween that must finish before gameplay resumes. Other entries retain timing.
+func power_up(score: int, reveal_overlay: Callable = Callable()) -> void:
+	var from_prologue: bool = Settingscontrol.prologue_entry
 	Settingscontrol.gameplay_entry = false
+	Settingscontrol.prologue_entry = false
 	powering_up = true
 	_clear_gains()
 	Wavecontrol.startup_active = true
 	get_tree().paused = true
-	shutdown_values.assign([player.energy, int(Shopcontrol.shopmoney), score])
+	shutdown_values.assign([player.energy, Shopcontrol.shopmoney, score])
 	status_hud.prepare_power_up()
 	_set_shutdown(0.0)
 	$combat_controls.prepare_power_up()
@@ -251,6 +256,8 @@ func power_up(score: int) -> void:
 		sandbox_panel._set_reveal(0.0)
 	startup_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	startup_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	if from_prologue:
+		startup_tween.tween_interval(PROLOGUE_SHIP_HOLD)
 	startup_tween.tween_method(_set_shutdown, 0.0, 1.0, 0.48)
 	await startup_tween.finished
 	await $combat_controls.reveal_for_power_up()
@@ -260,6 +267,12 @@ func power_up(score: int) -> void:
 	startup_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	startup_tween.tween_method(_set_startup_gear, 0.0, 1.0, 0.20)
 	await startup_tween.finished
+	if reveal_overlay.is_valid():
+		var overlay: Tween = reveal_overlay.call()
+		await overlay.finished
+	# Ignore cursor movement during the locked cinematic handoff, retaining the spawn heading.
+	if from_prologue:
+		player.start(player.position)
 	settings_menu.entry_revealing = false
 	settings_menu.blocked = false
 	settings_menu._layout_gear()

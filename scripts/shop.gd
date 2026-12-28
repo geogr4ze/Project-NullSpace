@@ -122,6 +122,7 @@ func _ready() -> void:
 	footer.add_child(pending_label)
 	purchase_button = Button.new()
 	purchase_button.text = "Purchase"
+	purchase_button.set_meta("ui_sound", &"")
 	purchase_button.pressed.connect(_confirm_purchase)
 	footer.add_child(purchase_button)
 	items = VBoxContainer.new()
@@ -211,6 +212,7 @@ func _select(tab: String) -> void:
 	if tab == active_tab:
 		tab_buttons[tab].set_pressed_no_signal(true)
 		return
+	InterfaceAudio.play_cue(&"tab")
 	_save_navigation()
 	active_tab = tab
 	_refresh()
@@ -303,6 +305,7 @@ func _refresh() -> void:
 			continue
 		var button: Button = Button.new()
 		button.text = Shopcontrol.TAB_NAMES[tab]
+		button.set_meta("ui_sound", &"")
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
 		button.button_pressed = tab == active_tab
@@ -479,7 +482,7 @@ func _remove_pending(id: String) -> void:
 func _update_purchase_footer() -> void:
 	var total: int = _pending_cost()
 	pending_label.text = "Total $%d   |   Remaining $%d" % [
-		total, int(Shopcontrol.shopmoney - total)]
+		total, Shopcontrol.shopmoney - total]
 	purchase_button.disabled = pending.is_empty() or total > Shopcontrol.shopmoney or closing
 
 ## Apply the validated selection once, then clear the preview; signal saves after all tiers apply.
@@ -499,6 +502,7 @@ func _confirm_purchase() -> void:
 	purchase_in_progress = true
 	var bought: bool = Shopcontrol.buy_batch(selection)
 	if not bought:
+		InterfaceAudio.play_cue(&"invalid")
 		pending = selection
 	_rebuild_preserving_scroll()
 	purchase_in_progress = false
@@ -546,7 +550,7 @@ func _update_pending_rows(changed: String) -> void:
 ## Update only the visual balance; purchases always use the authoritative shop balance.
 func _set_displayed_balance(value: float) -> void:
 	displayed_balance = value
-	balance_label.text = "$%d" % int(roundf(value))
+	balance_label.text = "$%d" % roundi(value)
 
 ## Count smoothly from the current visible value even if a second purchase arrives mid-animation.
 func _animate_balance(target: float) -> void:
@@ -559,7 +563,7 @@ func _animate_balance(target: float) -> void:
 func _show_spending(amount: float) -> void:
 	if spending_tween != null and spending_tween.is_valid():
 		spending_tween.kill()
-	spent_label.text = "−$%d" % int(roundf(amount))
+	spent_label.text = "−$%d" % roundi(amount)
 	spent_label.modulate.a = 1.0
 	spending_tween = create_tween()
 	spending_tween.tween_interval(0.45)

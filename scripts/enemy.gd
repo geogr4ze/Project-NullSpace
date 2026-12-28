@@ -3,11 +3,14 @@ extends Area2D
 
 const PlayerShipScript = preload("res://scripts/player.gd")
 const PlayerProjectileScript = preload("res://scripts/player_projectile.gd")
+const HullBounds = preload("res://scripts/combat/enemy_hull_bounds.gd")
 const TacticsScript = preload("res://scripts/ai/enemy_tactics.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
+const Primary1Flash = preload("res://scripts/visuals/primary1_muzzle_flash.gd")
 const RailgunMuzzleFlash = preload("res://scripts/visuals/enemy5_muzzle_flash.gd")
+const Dreadnaught = preload("res://scripts/ai/enemy8.gd")
 const Harvester = preload("res://scripts/ai/enemy7.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enemy4_enhanced_shield.gd")
 const BuffParticles = preload("res://scripts/visuals/enemy7_buff_particles.gd")
@@ -30,6 +33,7 @@ const ENHANCED_RAILGUN_SPEED: float = 1.5
 const ENHANCED_SHIELD_HEALTH: float = 1.5
 
 var harvester: Harvester
+var dreadnaught: Dreadnaught
 var enhancement_active: bool = false
 var enhancement_remaining: float = 0.0
 var enhancement_base_health: int = 0
@@ -51,11 +55,29 @@ var mine_scene: PackedScene = preload("res://scenes/enemy6_mine.tscn")
 @onready var skin_rest_position: Vector2 = skin.position
 var laser_contact: LaserFeedback
 @onready var ship_glow: ShipGlowScript = $GlowHalo
-const RAILGUN_WARNING_LENGTH: float = 176.0
+const RAILGUN_WARNING_LENGTH: float = 200.0
+const RAILGUN_DASH_LENGTH: float = 8.0
+const RAILGUN_DASH_SPACING: float = 16.0
+const RAILGUN_WARNING_GAP: float = 8.0
+const RAILGUN_SPACING: float = 240.0
+const RAILGUN_SEPARATION_WEIGHT: float = 1.65
+const SPEED_DIRECT_RANGE: float = 150.0
+const MINE_COOLDOWN_MIN: float = 12.0
+const MINE_COOLDOWN_MAX: float = 30.0
+const MINE_PATROL_ARRIVAL: float = 50.0
+const TANK_SHOT_INTERVAL: float = 8.0
+var tank_attack_remaining: float = TANK_SHOT_INTERVAL
+var mine_patrol_goal: Vector2 = Vector2.INF
+# The largest visible warning frame is centered in a 480 x 480 px art region.
+const RAILGUN_GLYPH_HALF_EXTENT := Vector2(240.0, 240.0)
+const EDGE_BRAKE_DISTANCE: float = 90.0
+var warning_clearance: float = 0.0
 var railgun_warning_line: Node2D
 @onready var warning_sign: AnimatedSprite2D = $%Warning_Sign
 @onready var railgun_muzzle: Marker2D = $RGMuzzle
 @onready var mine_spawn: Marker2D = $MineSpawn
+@onready var tank_muzzles: Array[Marker2D] = [$TankMuzzleLeft, $TankMuzzleRight]
+var tank_muzzle_flashes: Array[Primary1Flash] = []
 var hpvis_time: float = 0.0
 
 var health: int
@@ -97,6 +119,8 @@ const RAILGUN_RECOIL_SPEED: float = 150.0
 const RAILGUN_RECOIL_KICK_SECONDS: float = 0.12
 const RAILGUN_RECOIL_STEERING_RECOVERY: float = 0.18
 const RAILGUN_SCREEN_MARGIN: float = 155.0
+const RAILGUN_MOVEMENT_EXPANSION: float = 20.0
+const RAILGUN_RETURN_INSET: float = 20.0
 var railgun_entered: bool = false
 var railgun_margin: float = RAILGUN_SCREEN_MARGIN
 var railgun_recoil_velocity: Vector2 = Vector2.ZERO
@@ -161,7 +185,7 @@ func _ready():
 	if type == Wavecontrol.ENEMY5:
 		$RGShootTimer.wait_time = randf_range(15.0, 30.0)
 	if type == Wavecontrol.ENEMY6:
-		$MineTimer.wait_time = randf_range(5.0, 20.0)
+		$MineTimer.wait_time = randf_range(MINE_COOLDOWN_MIN, MINE_COOLDOWN_MAX)
 		$MineTimer.start()
 	if !Wavecontrol.enemies.has(type):
 		push_error("Unknown enemy type: " + str(type))
@@ -176,7 +200,13 @@ func _ready():
 		$RailgunCollision.shape,
 		$MineShipCollision.shape
 	]
-	if type == Wavecontrol.ENEMY7:
+	if type == Wavecontrol.ENEMY8:
+		skin.hide()
+		ship_glow.hide()
+		dreadnaught = Dreadnaught.new()
+		add_child(dreadnaught)
+		add_to_group("enemy_bosses")
+	elif type == Wavecontrol.ENEMY7:
 		skin.hide()
 		ship_glow.hide()
 		harvester = Harvester.new()
@@ -190,8 +220,12 @@ func _ready():
 	if type == Wavecontrol.ENEMY4 or type == Wavecontrol.ENEMY5 or type == Wavecontrol.ENEMY6:
 		ship_glow.scale = Vector2(1.65, 1.05)
 	if type == Wavecontrol.ENEMY5:
-		# Include every authored hull and warning frame plus the glow.
+		# Center the upright glyph ahead of the barrel; the line leaves a gap for it.
 		railgun_margin = _railgun_visual_margin()
+		warning_clearance = (RAILGUN_GLYPH_HALF_EXTENT * warning_sign.scale).length() + RAILGUN_WARNING_GAP
+		warning_sign.position = railgun_muzzle.position + Vector2(
+			warning_clearance + RAILGUN_DASH_LENGTH, 0.0).rotated(railgun_muzzle.rotation)
+		railgun_margin = maxf(railgun_margin, _railgun_visual_margin())
 		railgun_warning_line = Node2D.new()
 		railgun_warning_line.name = "RailgunWarningLine"
 		railgun_warning_line.position = railgun_muzzle.position
@@ -199,7 +233,7 @@ func _ready():
 		railgun_warning_line.draw.connect(_draw_railgun_warning)
 		railgun_warning_line.hide()
 		add_child(railgun_warning_line)
-	if type not in [Wavecontrol.ENEMY6, Wavecontrol.ENEMY7]:
+	if type not in [Wavecontrol.ENEMY6, Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 		skin.play()
 	hpbar.self_modulate.a = 0
 	cover_lane = int(get_instance_id() % 5) - 2
@@ -208,6 +242,7 @@ func _ready():
 	add_to_group("enemy_ai")
 	if type == Wavecontrol.ENEMY4:
 		add_to_group("enemy_tanks")
+		_prepare_tank_muzzle_flashes()
 
 # Convert original per-frame speed values into pixels/second (at 60 FPS).
 ## Load registered score, reward, health and movement values for the enemy type and update its health bar.
@@ -224,7 +259,7 @@ func _apply_enemy_stats(enemy: int) -> void:
 	# Multiplying after the random variation makes each Speed enemy precisely
 	# 1.5x as fast as the same spawn would have been previously.
 	speed *= float(Wavecontrol.enemies[enemy].get("speed_multiplier", 1.0))
-	if enemy == Wavecontrol.ENEMY7:
+	if enemy in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 		# Use the registered fixed speed for consistent Harvester balance.
 		speed = float(Wavecontrol.enemies[enemy]["enemy_speed"]) * 60.0
 
@@ -264,6 +299,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(harvester):
 		harvester.tick(delta)
 		return
+	if is_instance_valid(dreadnaught):
+		dreadnaught.tick(delta)
+		return
 	_update_support_field(delta)
 	ai_elapsed += delta
 	decision_timer -= delta
@@ -274,6 +312,9 @@ func _physics_process(delta: float) -> void:
 	# Even during the 0.5 s formation commitment, an enemy that overtakes its
 	# tank immediately returns to its own attack behavior.
 	var goal: Vector2 = _movement_goal()
+	var arena: Rect2 = _railgun_arena() if type == Wavecontrol.ENEMY5 else _hull_arena()
+	if type != Wavecontrol.ENEMY5:
+		goal = _bounded_goal(goal, arena)
 	var movement_speed: float = speed
 	if type == Wavecontrol.ENEMY5:
 		movement_speed = RAILGUN_ENTRY_SPEED
@@ -289,13 +330,20 @@ func _physics_process(delta: float) -> void:
 	# ProjectileThreatManager supplies an evasive direction only when an
 	# existing bullet is predicted to intersect this enemy soon. Steering
 	# remains combined with normal AI movement and separation.
+	var avoidance_weight: float = (
+		RAILGUN_SEPARATION_WEIGHT if type == Wavecontrol.ENEMY5 else AVOIDANCE_WEIGHT
+	)
 	var desired_velocity: Vector2 = (
-		preferred_velocity + separation * movement_speed * AVOIDANCE_WEIGHT
+		preferred_velocity + separation * movement_speed * avoidance_weight
 		+ incoming_dodge * movement_speed * PROJECTILE_DODGE_WEIGHT
 	).limit_length(movement_speed)
-	if type == Wavecontrol.ENEMY5 and not railgun_entered:
-		# No dodge or separation can push the ship away from its entry point.
+	if type == Wavecontrol.ENEMY5 and (not railgun_entered
+			or not _railgun_inside_movement_box(arena)):
+		# Recoil may carry the ship outside its steering box. Neither dodge nor
+		# separation should prevent its gradual return, or its initial entry.
 		desired_velocity = preferred_velocity
+	else:
+		desired_velocity = _brake_at_edge(desired_velocity, arena)
 	# Use the player's inertial response while preserving each role's desired speed.
 	motion_velocity = PlayerControlsScript.glide_velocity(
 		motion_velocity, desired_velocity, player.acceleration, delta
@@ -303,10 +351,10 @@ func _physics_process(delta: float) -> void:
 	# Non-damaging secondary forces add to self-propelled movement.
 	_apply_external_motion(delta)
 
-	# Speed ships face their movement; railguns face their predicted shot target.
+	# Razor Wings and ORBs face their movement; SPEARs face their predicted shot target.
 	# Other ships preserve player-facing attacks.
 	var desired_heading: float = (player.global_position - global_position).angle()
-	if type == Wavecontrol.ENEMY2 and motion_velocity.length_squared() > 4.0:
+	if type in [Wavecontrol.ENEMY2, Wavecontrol.ENEMY6] and motion_velocity.length_squared() > 4.0:
 		desired_heading = motion_velocity.angle()
 	elif type == Wavecontrol.ENEMY5:
 		desired_heading = _railgun_aim_heading()
@@ -328,13 +376,16 @@ func _physics_process(delta: float) -> void:
 	if type == Wavecontrol.ENEMY5:
 		warning_RG()
 		warning_sign.global_rotation = 0
+	elif type == Wavecontrol.ENEMY4:
+		_update_tank_attack(delta)
 
 ## Advance self-propelled and external motion for delta seconds and consume one gravity tick.
-## Railgun recoil coasts independently of steering, which resumes gradually after the kick.
-## Preserve railgun constraints and defensive Harvester bounds even when stunned.
+## Railgun recoil coasts beyond the steering box, independently of steering and gravity.
+## The hull-safe outer boundary still applies to recoil, including during stun.
 func _apply_external_motion(delta: float) -> void:
 	var previous_position: Vector2 = global_position
 	var movement: Vector2 = motion_velocity
+	var recoil_displacement: Vector2 = Vector2.ZERO
 	if type == Wavecontrol.ENEMY5:
 		var steering_weight: float = 1.0 - smoothstep(
 			0.0, RAILGUN_RECOIL_STEERING_RECOVERY, railgun_recoil_lock_remaining
@@ -342,15 +393,71 @@ func _apply_external_motion(delta: float) -> void:
 		railgun_recoil_velocity = PlayerControlsScript.glide_velocity(
 			railgun_recoil_velocity, Vector2.ZERO, player.acceleration, delta
 		)
-		movement = movement * steering_weight + railgun_recoil_velocity
+		movement *= steering_weight
+		recoil_displacement = railgun_recoil_velocity * delta
 		railgun_recoil_lock_remaining = maxf(0.0, railgun_recoil_lock_remaining - delta)
 	global_position = previous_position + (movement + gravity_velocity + repulsion_velocity) * delta
 	gravity_velocity = Vector2.ZERO
 	repulsion_velocity = repulsion_velocity.move_toward(Vector2.ZERO, 1400.0 * delta)
 	if type == Wavecontrol.ENEMY5 and (railgun_entered or not is_stunned()):
-		_update_railgun_bounds()
-	elif is_instance_valid(harvester) and harvester.enhancing():
-		harvester.constrain_defensive_motion(previous_position)
+		_update_railgun_bounds(previous_position, recoil_displacement)
+	elif is_instance_valid(harvester):
+		_constrain_motion(previous_position, harvester.defensive_arena())
+	elif type != Wavecontrol.ENEMY5:
+		_constrain_motion(previous_position, _hull_arena())
+
+## Keep an ordinary steering target inside the visible hull-safe arena.
+## When retreat is blocked by a boundary, find a lateral route that adds separation.
+func _bounded_goal(goal: Vector2, arena: Rect2) -> Vector2:
+	var current: Vector2 = global_position
+	if not current.is_equal_approx(_clamp_hull_goal(current, arena)):
+		# Let reinforcements glide inward rather than snapping them onto the screen.
+		var entry_margin: float = minf(20.0, minf(arena.size.x, arena.size.y) * 0.25)
+		var entry: Rect2 = arena.grow(-entry_margin)
+		return _clamp_hull_goal(goal.clamp(entry.position, entry.end), arena)
+	var bounded: Vector2 = _clamp_hull_goal(goal, arena)
+	if bounded.is_equal_approx(goal):
+		return bounded
+	var player_position: Vector2 = player.global_position
+	var current_distance: float = current.distance_to(player_position)
+	if goal.distance_to(player_position) > current_distance and (
+			bounded.distance_to(player_position) < current_distance + 25.0):
+		return _clamp_hull_goal(
+			TacticsScript.railgun_target(current, player_position, arena, INF, strafe_direction), arena)
+	return bounded
+
+## Attenuate outward thrust within the edge braking band; leave tangential/inward thrust intact.
+## This changes only the desired velocity, so the normal glide still determines acceleration.
+func _brake_at_edge(desired: Vector2, arena: Rect2) -> Vector2:
+	var current: Vector2 = global_position
+	var distance_x: float = arena.end.x - current.x if desired.x > 0.0 else current.x - arena.position.x
+	var distance_y: float = arena.end.y - current.y if desired.y > 0.0 else current.y - arena.position.y
+	desired.x *= clampf(distance_x / EDGE_BRAKE_DISTANCE, 0.0, 1.0)
+	desired.y *= clampf(distance_y / EDGE_BRAKE_DISTANCE, 0.0, 1.0)
+	return desired
+
+## Prevent motion beyond the side and corner hull limits, including external forces.
+## Offscreen spawns/resize may enter continuously but never drift farther out.
+## For the SPEAR steering box, disable the hull bevel; its separate kick uses the full limit.
+func _constrain_motion(previous: Vector2, arena: Rect2, hull_corners: bool = true) -> void:
+	var current: Vector2 = global_position
+	var bounded: Vector2 = current.clamp(arena.position.min(previous), arena.end.max(previous))
+	for axis: int in 2:
+		if not is_equal_approx(bounded[axis], current[axis]):
+			if motion_velocity[axis] * (current[axis] - bounded[axis]) > 0.0:
+				motion_velocity[axis] = 0.0
+			if repulsion_velocity[axis] * (current[axis] - bounded[axis]) > 0.0:
+				repulsion_velocity[axis] = 0.0
+	if hull_corners:
+		var corner_safe: Vector2 = HullBounds.constrain_corners(
+			bounded, previous, arena, HullBounds.bevel(type, arena))
+		var correction: Vector2 = corner_safe - bounded
+		if not correction.is_zero_approx():
+			var inward: Vector2 = correction.normalized()
+			motion_velocity -= inward * minf(0.0, motion_velocity.dot(inward))
+			repulsion_velocity -= inward * minf(0.0, repulsion_velocity.dot(inward))
+		bounded = corner_safe
+	global_position = bounded
 
 ## Return whether a living ship is currently unable to move under its own power or attack.
 func is_stunned() -> bool:
@@ -364,6 +471,8 @@ func pulse_stun_multiplier() -> float:
 			return 0.75
 		Wavecontrol.ENEMY6, Wavecontrol.ENEMY7:
 			return 1.5
+		Wavecontrol.ENEMY8:
+			return 2.5
 		Wavecontrol.ENEMY4, Wavecontrol.ENEMY5:
 			return 2.0
 	return 1.0
@@ -389,6 +498,8 @@ func apply_stun(duration: float) -> void:
 	_cancel_mine_attack()
 	if is_instance_valid(harvester):
 		harvester.interrupt()
+	if is_instance_valid(dreadnaught):
+		dreadnaught.interrupt_tractor()
 	if type == Wavecontrol.ENEMY3:
 		_retract_support_field()
 	_sync_tank_shield()
@@ -528,10 +639,16 @@ func _update_ai_decision() -> void:
 		var minimum_spacing: float = 75.0
 		if type == Wavecontrol.ENEMY4 or ally_type == Wavecontrol.ENEMY4:
 			minimum_spacing = 115.0
-		if distance > 0.1 and distance < minimum_spacing:
-			avoidance += offset / distance * (1.0 - distance / minimum_spacing)
+		if type == Wavecontrol.ENEMY5 and ally_type == Wavecontrol.ENEMY5:
+			minimum_spacing = RAILGUN_SPACING
+		if distance < minimum_spacing:
+			if distance > 0.1:
+				avoidance += offset / distance * (1.0 - distance / minimum_spacing)
+			elif type == Wavecontrol.ENEMY5 and ally_type == Wavecontrol.ENEMY5:
+				# Opposite deterministic directions even for exactly overlapping spawns.
+				avoidance += Vector2.DOWN if get_instance_id() > ally.get_instance_id() else Vector2.UP
 
-		if type != Wavecontrol.ENEMY4 and ally_type == Wavecontrol.ENEMY4:
+		if type not in [Wavecontrol.ENEMY4, Wavecontrol.ENEMY6] and ally_type == Wavecontrol.ENEMY4:
 			if distance < closest_tank_distance and _tank_in_front(ally):
 				new_tank = ally
 				closest_tank_distance = distance
@@ -567,29 +684,39 @@ func _update_ai_decision() -> void:
 				cover_tank = new_tank
 				cover_commit_until = ai_elapsed + AI_COMMITMENT
 
-## Return the role-specific world-space movement target, prioritizing railgun range or valid tank formation when applicable.
+## Return the role-specific world-space movement target. ORBs patrol independently;
+## close Razor Wings and committed flanks ignore tank formations. SPEARs retain range.
 func _movement_goal() -> Vector2:
 	# Railgunners do not follow tanks into close-quarters combat.
 	if type == Wavecontrol.ENEMY5:
+		var arena: Rect2 = _railgun_arena()
+		if railgun_entered and not _railgun_inside_movement_box(arena):
+			# Aim slightly inside, not right at the border where the ordinary
+			# stopping distance could leave the ship hovering outside.
+			var inset: float = minf(RAILGUN_RETURN_INSET, minf(arena.size.x, arena.size.y) * 0.25)
+			return TacticsScript.clamp_to_arena(global_position, arena.grow(-inset))
 		return TacticsScript.railgun_target(global_position, player.global_position,
-			_railgun_arena(), RAILGUN_MIN_RANGE, strafe_direction)
+			arena, RAILGUN_MIN_RANGE, strafe_direction)
+	if type == Wavecontrol.ENEMY6:
+		return _mine_patrol_target()
+	if type == Wavecontrol.ENEMY2:
+		if global_position.distance_to(player.global_position) <= SPEED_DIRECT_RANGE:
+			return player.global_position
+		if flank_state == 1 and flank_side != 0:
+			return TacticsScript.speed_flank_target(
+				player.global_position, get_viewport().get_visible_rect().size,
+				flank_side, flank_lane, flank_group_size
+			)
+		if flank_state == 2:
+			return TacticsScript.predicted_intercept(
+				global_position, player.global_position, player.velocity, speed
+			)
 	# Formation is prioritized only if the tank is currently *in front* of
 	# this enemy from the player's perspective. Enemies closer than the tank
 	# always pursue their normal role, even inside the commitment window.
 	if type != Wavecontrol.ENEMY4 and is_instance_valid(cover_tank) and _tank_in_front(cover_tank):
 		return TacticsScript.formation_target(
 			player.global_position, cover_tank.global_position, cover_lane
-		)
-
-	# Group staging overrides the ordinary Speed intercept, but the tank
-	# cover rule above still wins when a protected tank is in front.
-	if type == Wavecontrol.ENEMY2 and flank_state == 1 and flank_side != 0:
-		return TacticsScript.speed_flank_target(
-			player.global_position,
-			get_viewport().get_visible_rect().size,
-			flank_side,
-			flank_lane,
-			flank_group_size
 		)
 
 	match type:
@@ -608,8 +735,12 @@ func _movement_goal() -> Vector2:
 				global_position, player.global_position, 290.0, 425.0, strafe_direction
 			)
 		Wavecontrol.ENEMY4:
-			# Protection steers the pursuit path without cancelling player chase.
-			if is_instance_valid(protection_target):
+			# Supports bias pursuit; ORB escorts instead stay between the ally and player.
+			if is_instance_valid(protection_target) and protection_target.alive:
+				if protection_target.type == Wavecontrol.ENEMY6:
+					var to_player: Vector2 = protection_target.global_position.direction_to(
+						player.global_position)
+					return protection_target.global_position + to_player * TANK_SCREENING_DISTANCE
 				return TacticsScript.tank_defense_target(
 					global_position,
 					player.global_position,
@@ -618,12 +749,30 @@ func _movement_goal() -> Vector2:
 					TANK_PURSUIT_WEIGHT
 				)
 			return player.global_position
-		Wavecontrol.ENEMY6:
-			return TacticsScript.ranged_target(
-				global_position, player.global_position, 275.0, 435.0, strafe_direction
-			)
 		_:
 			return player.global_position
+
+## Choose and retain a world-space mine patrol waypoint. Favor unmined cells,
+## penalize other ORBs' destinations and avoid ordering the ORB toward the player.
+## Recalculate on arrival or resize; does not change mine deployment timing.
+func _mine_patrol_target() -> Vector2:
+	var arena: Rect2 = _hull_arena()
+	if mine_patrol_goal != Vector2.INF and arena.has_point(mine_patrol_goal):
+		if global_position.distance_to(mine_patrol_goal) > MINE_PATROL_ARRIVAL:
+			return mine_patrol_goal
+	var occupied: Array[Vector2] = []
+	for node: Node2D in get_tree().get_nodes_in_group("armed_mines"):
+		occupied.append(node.global_position)
+	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
+		var orb: EnemyShip = node as EnemyShip
+		if orb == null or orb == self or not orb.alive or orb.type != Wavecontrol.ENEMY6:
+			continue
+		occupied.append(orb.global_position)
+		if orb.mine_patrol_goal != Vector2.INF:
+			occupied.append(orb.mine_patrol_goal)
+	mine_patrol_goal = TacticsScript.mine_patrol_target(arena, global_position, occupied)
+	return mine_patrol_goal
+
 
 ## Ease the displayed hull fill toward real HP and preserve the original visibility timer.
 ## The bar's maximum remains the immediate gameplay capacity.
@@ -701,6 +850,8 @@ func _update_support_field(delta: float) -> void:
 	var deployment_time: float = (1.0 - support_field_progress) * SUPPORT_FIELD_TRANSITION
 	var deployed_step: float = delta
 	if not injured_allies.is_empty():
+		if not support_field_active:
+			Signalbus.combat_sound.emit(&"enemy3_heal", global_position, self)
 		support_retraction_remaining = SUPPORT_RETRACTION_DELAY
 		support_field_active = true
 	else:
@@ -812,11 +963,22 @@ func detect_player() -> void:
 		await get_tree().create_timer(1.0, false).timeout
 	contact_damage_active = false
 
-## Draw a short pixel-dotted telegraph from the barrel, aligned with the actual shot heading.
-## This visual has no collision, changes no aiming logic, and is approximately one hull long.
+## Return muzzle-local dashes spaced from zero to 200 px, omitting only dashes
+## whose rectangles would overlap the centered upright warning glyph.
+func _railgun_warning_dots() -> Array[Rect2]:
+	var dots: Array[Rect2] = []
+	for distance: int in range(0, int(RAILGUN_WARNING_LENGTH), int(RAILGUN_DASH_SPACING)):
+		var length: float = minf(RAILGUN_DASH_LENGTH, RAILGUN_WARNING_LENGTH - distance)
+		var dot: Rect2 = Rect2(distance, -2.0, length, 4.0)
+		var center: Vector2 = Vector2(warning_clearance + RAILGUN_DASH_LENGTH, 0.0)
+		if center.distance_to(center.clamp(dot.position, dot.end)) >= warning_clearance:
+			dots.append(dot)
+	return dots
+
+## Draw the muzzle-aligned warning, leaving the upright glyph clear of every dash.
 func _draw_railgun_warning() -> void:
-	for distance: int in range(6, int(RAILGUN_WARNING_LENGTH), 11):
-		railgun_warning_line.draw_rect(Rect2(distance, -2, 5, 4), Color("#cb8eff"))
+	for dot: Rect2 in _railgun_warning_dots():
+		railgun_warning_line.draw_rect(dot, Color("#cb8eff"))
 
 
 ## Show the warning and aligned dotted line only when entered, unstunned and nearing fire.
@@ -864,6 +1026,9 @@ func intercept_projectile(
 	if !alive or !is_instance_valid(projectile) or projectile.is_queued_for_deletion():
 		return
 	var point: Vector2 = projectile.global_position if impact == Vector2.INF else impact
+	if is_instance_valid(dreadnaught):
+		dreadnaught.intercept(projectile, point)
+		return
 	if shield_blocks_at(point) or (impact == Vector2.INF and
 			_segment_crosses_enhanced_shield(projectile.previous_position, point)):
 		_absorb_shield_hit(projectile, impact)
@@ -902,8 +1067,11 @@ func _record_laser_hit(projectile: PlayerProjectileScript, impact: Vector2, shie
 ## Apply a previously deduplicated blade strike to live enemy hulls.
 ## Ordinary active shields preserve their legacy protection; an expanded shield only
 ## blocks a dash if its real arc collider was intersected. Only lasers break shield HP.
-func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
+func receive_dash_blade_hit(amount: int, shield_contact: bool = false, boss_zone: int = 0) -> void:
 	if not alive or amount <= 0:
+		return
+	if is_instance_valid(dreadnaught):
+		dreadnaught._damage_zone(boss_zone, amount, global_position, false, true)
 		return
 	if is_tank_shield_active() and (not has_enhanced_shield_geometry() or shield_contact):
 		return
@@ -932,6 +1100,7 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	if bullet.weapon_mode == Modecontrol.PRIMARY3:
 		_record_laser_hit(bullet, impact, true)
 		if not breaking:
+			Signalbus.combat_sound.emit(&"shield_impact", point, null)
 			return
 	bullet.spawn_shield_impact(point, outward, breaking)
 	if shield_flash != null and shield_flash.is_valid():
@@ -947,14 +1116,22 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 		$%Shield.self_modulate = Color(4.0, 4.0, 4.0, 0.3)
 		shield_flash.tween_property($%Shield, "self_modulate", Color(1.0, 1.0, 1.0, 0.3), 0.1)
 
+## Apply one mine explosion's direct hull damage, even to shielded allies.
+## Preserve wave progression and rewards, but do not credit friendly-fire damage to the player.
+func receive_mine_damage(amount: int) -> void:
+	_take_damage(amount, false, false, false)
+
+
 ## Reduce live enemy health immediately, refresh the visual bar and handle death.
-## Laser contacts use continuous local feedback instead of restarting the ordinary hit flash.
-func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false) -> void:
+## Laser contacts use continuous feedback; environmental hits can opt out of damage credit.
+func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false,
+		player_damage: bool = true) -> void:
 	if !alive:
 		return
 	var previous_health: int = health
 	health = maxi(0, health - maxi(0, amount))
-	Savecontrol.add_stat("damage_dealt", previous_health - health)
+	if player_damage:
+		Savecontrol.add_stat("damage_dealt", previous_health - health)
 	damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
 	_show_health_bar()
 	if hit_flash != null and hit_flash.is_valid():
@@ -965,6 +1142,8 @@ func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false) 
 		_spawn_destruction(laser_hit)
 		if is_instance_valid(harvester):
 			harvester.interrupt()
+		if is_instance_valid(dreadnaught):
+			dreadnaught.interrupt_tractor()
 		if type == Wavecontrol.ENEMY3:
 			_retract_support_field()
 		Savecontrol.add_stat("enemies_defeated", 1)
@@ -985,12 +1164,19 @@ func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false) 
 		hit_flash = create_tween()
 		hit_flash.tween_property(skin, "self_modulate", Color.WHITE, 0.1)
 
-## Capture the currently authored enemy hull before its immediate gameplay removal.
+## Capture the enemy hull and emit its positional explosion before gameplay removal.
 ## Procedural Harvester artwork is rasterized from the same native hull draw commands.
 ## A lethal laser hit boosts only the cosmetic blast, leaving rewards and death timing unchanged.
 func _spawn_destruction(laser_hit: bool = false) -> void:
+	Signalbus.combat_sound.emit(&"explosion", global_position, null)
 	var drift: Vector2 = motion_velocity + gravity_velocity + repulsion_velocity
-	if is_instance_valid(harvester):
+	if is_instance_valid(dreadnaught):
+		var visual: Node2D = dreadnaught.visual
+		var pose: Transform2D = visual.global_transform * Transform2D(0.0,
+			Vector2.ONE * visual.PIXEL, 0.0, Vector2.ZERO)
+		Destruction.from_texture(get_parent(), visual.capture_hull(), pose,
+			Vector2(visual.ORIGIN), drift, Impact.RAILGUN_VIOLET, false, laser_hit)
+	elif is_instance_valid(harvester):
 		var visual: HarvesterVisual = harvester.visual
 		var frame: Texture2D = visual.capture_hull()
 		var pose: Transform2D = visual.global_transform * Transform2D(PI * 0.5,
@@ -1019,21 +1205,18 @@ func _on_mine_timer_timeout() -> void:
 	mine_attack_tween.tween_property(self, "speed", mine_attack_base_speed, 0.05)
 	mine_attack_tween.tween_callback(_finish_mine_attack)
 
-## Deploy a mine toward the predicted player approach if the current attack is still valid.
+## Leave a mine behind the ORB along its patrol route, independent of player position.
 func _release_mine() -> void:
 	if not mine_attack_active or not alive or is_stunned() or not is_instance_valid(player):
 		return
 	var mine: RigidBody2D = mine_scene.instantiate() as RigidBody2D
-	var aimed_position: Vector2 = TacticsScript.predicted_intercept(
-		global_position, player.global_position, player.velocity, 180.0
-	)
-	var to_target: Vector2 = aimed_position - mine_spawn.global_position
-	var direction: float = to_target.angle() - PI * 0.5 + randf_range(-0.25, 0.25)
+	var direction: float = global_rotation + PI * 0.5 + randf_range(-0.25, 0.25)
 	mine.set("attacker", death_identity())
 	mine.position = mine_spawn.global_position
 	mine.rotation = direction
 	mine.linear_velocity = Vector2(0, 25).rotated(direction)
 	Signalbus.mine_dispense.emit(mine)
+	Signalbus.combat_sound.emit(&"enemy6_deploy", mine_spawn.global_position, self)
 	skin.play_backwards()
 
 ## Clear completed mine-attack state after its original recovery interval.
@@ -1089,6 +1272,49 @@ func _on_shoot_timer_timeout() -> void:
 		get_parent().add_child(flash)
 		flash.start_at(railgun_muzzle.global_position, direction)
 
+## Allocate one reusable Ion Blaster effect per cockpit antenna for Tanks only.
+## Requires the ready scene markers; the Tank owns and frees both effects.
+func _prepare_tank_muzzle_flashes() -> void:
+	for muzzle: Marker2D in tank_muzzles:
+		var flash: Primary1Flash = Primary1Flash.new()
+		flash.outer_tint = Primary1Flash.PURPLE
+		flash.middle_tint = Primary1Flash.LAVENDER
+		flash.inner_tint = Primary1Flash.PALE_PURPLE
+		muzzle.add_child(flash)
+		tank_muzzle_flashes.append(flash)
+
+
+## Advance the Tank's eight-second attack clock in active, unstunned physics time.
+## Fire a simultaneous volley only after the hull enters the arena.
+func _update_tank_attack(delta: float) -> void:
+	if not alive or is_stunned() or not _hull_arena().grow(1.0).has_point(global_position):
+		return
+	tank_attack_remaining -= delta
+	if tank_attack_remaining <= 0.0:
+		_fire_tank_volley()
+		tank_attack_remaining = TANK_SHOT_INTERVAL
+
+
+## Emit one stock purple Ion Blaster shot from each cockpit antenna in the same tick.
+## Both barrels share the hull heading, not a convergence point; their flash and
+## recoil occur only on successful launch. Recoil adds to existing glide per shot.
+func _fire_tank_volley() -> void:
+	var shot_speed: float = float(Modecontrol.modes[Modecontrol.PRIMARY1]["bullet_speed"])
+	for index: int in tank_muzzles.size():
+		var muzzle: Marker2D = tank_muzzles[index]
+		var bullet: RigidBody2D = bullet_scene.instantiate() as RigidBody2D
+		bullet.configure_tank_shot()
+		bullet.set("attacker", death_identity())
+		bullet.position = muzzle.global_position
+		bullet.rotation = muzzle.global_rotation
+		var shot_velocity: Vector2 = Vector2(0.0, shot_speed).rotated(bullet.rotation)
+		bullet.linear_velocity = shot_velocity
+		Signalbus.shot_RG.emit(bullet)
+		if bullet.is_inside_tree():
+			tank_muzzle_flashes[index].start()
+			motion_velocity -= shot_velocity.normalized() * PlayerShipScript.PRIMARY1_RECOIL_SPEED
+
+
 ## Absorb a projectile whose actual shield sensor was contacted (including wave strips).
 ## The impact is a world point; geometric overlap is established by the caller.
 func intercept_shield_projectile(projectile: PlayerProjectileScript, impact: Vector2) -> void:
@@ -1101,55 +1327,92 @@ func _on_tank_shield_body_entered(body: Node2D) -> void:
 	if body is PlayerProjectileScript:
 		intercept_shield_projectile(body as PlayerProjectileScript, body.global_position)
 
-## Restore tank shield HP after its original cooldown, respecting stun and recovery suppression.
+## Restore tank shield HP after the extended break cooldown, respecting stun suppression.
 func _on_shield_regen_timeout() -> void:
 	tank_shield_hp = max_tank_shield_hp
 	_sync_tank_shield()
 
-## Compute a conservative railgun screen margin from its sprites and frame dimensions.
+## Return a rotation-independent radius covering all current animation frames.
+func _sprite_radius(sprite: AnimatedSprite2D) -> float:
+	var radius: float = 0.0
+	for frame: int in sprite.sprite_frames.get_frame_count(sprite.animation):
+		var texture: Texture2D = sprite.sprite_frames.get_frame_texture(sprite.animation, frame)
+		if texture != null:
+			radius = maxf(radius, (texture.get_size() * sprite.scale).length() * 0.5)
+	return radius
+
+## Compute a conservative railgun screen margin from the ship and warning artwork.
 func _railgun_visual_margin() -> float:
 	var margin: float = RAILGUN_SCREEN_MARGIN
 	for sprite: AnimatedSprite2D in [skin, warning_sign]:
-		for animation: StringName in [sprite.animation]:
-			for frame: int in sprite.sprite_frames.get_frame_count(animation):
-				var texture: Texture2D = sprite.sprite_frames.get_frame_texture(animation, frame)
-				if texture != null:
-					var radius: float = (texture.get_size() * sprite.scale).length() * 0.5
-					margin = maxf(margin, sprite.position.length() + radius + 8.0)
+		margin = maxf(margin, sprite.position.length() + _sprite_radius(sprite) + 8.0)
 	return margin
 
-## Return the viewport converted to world coordinates and inset by a safe visual margin.
-func _railgun_arena() -> Rect2:
-	var canvas: Transform2D = get_canvas_transform()
-	var inverse: Transform2D = canvas.affine_inverse()
+## Return the viewport converted to world coordinates, inset by the requested visual margin.
+## Cap the margin in small windows so the arena remains nonempty.
+func _inset_arena(radius: float) -> Rect2:
+	var inverse: Transform2D = get_canvas_transform().affine_inverse()
 	var view: Rect2 = get_viewport_rect()
 	var first: Vector2 = inverse * view.position
 	var last: Vector2 = inverse * view.end
 	var world: Rect2 = Rect2(first, last - first).abs()
-	var margin: float = minf(railgun_margin, minf(world.size.x, world.size.y) * 0.45)
+	var margin: float = minf(radius, minf(world.size.x, world.size.y) * 0.45)
 	return world.grow(-margin)
 
-## Keep the railgun inside its arena after entry; update entry and motion state.
-## End a recoil kick that runs into the boundary rather than redirecting it along the edge.
-func _update_railgun_bounds() -> void:
+## Return the side limits allowing partial hull visibility for the registered enemy type.
+## The corner bevel is applied separately to prevent two-edge clipping below 50 percent.
+func _hull_arena() -> Rect2:
+	return _inset_arena(float(HullBounds.LIMITS[type].x))
+
+
+## Return a movement target clamped to the shared side and corner hull limits.
+func _clamp_hull_goal(point: Vector2, arena: Rect2) -> Vector2:
+	return HullBounds.clamp_goal(point, arena, HullBounds.bevel(type, arena))
+
+## Return the warning-aware steering box expanded by up to 20 pixels per side.
+## Small viewports reserve at least half of the available margin for recoil.
+func _railgun_arena() -> Rect2:
+	var original: Rect2 = _inset_arena(railgun_margin)
+	var outer: Rect2 = _hull_arena()
+	var spare: float = minf(outer.size.x - original.size.x, outer.size.y - original.size.y) * 0.25
+	return original.grow(minf(RAILGUN_MOVEMENT_EXPANSION, maxf(0.0, spare)))
+
+
+## Return whether the SPEAR center lies in the inclusive steering box, allowing float noise.
+func _railgun_inside_movement_box(arena: Rect2) -> bool:
+	return arena.grow(0.01).has_point(global_position)
+
+
+## Keep normal motion in the steering box after entry, then apply separate firing recoil.
+## A ship already outside the box can glide inward without a positional snap.
+## previous_position precedes ordinary motion; recoil_displacement is the world-space kick.
+func _update_railgun_bounds(previous_position: Vector2, recoil_displacement: Vector2) -> void:
 	var arena: Rect2 = _railgun_arena()
-	var bounded: Vector2 = TacticsScript.clamp_to_arena(global_position, arena)
 	if not railgun_entered:
+		var bounded: Vector2 = TacticsScript.clamp_to_arena(global_position, arena)
 		if global_position.distance_to(bounded) <= 1.0:
 			global_position = bounded
 			railgun_entered = true
 			$RGShootTimer.start()
 		return
-	# Prevent inertia, avoidance and incoming projectile dodges from ever
-	# pushing a fully visible Railgun back beyond the safe firing rectangle.
-	var blocked: Vector2 = global_position - bounded
-	if not is_zero_approx(blocked.x):
-		motion_velocity.x = 0.0
-	if not is_zero_approx(blocked.y):
-		motion_velocity.y = 0.0
-	if blocked.x * railgun_recoil_velocity.x > 0.0 or blocked.y * railgun_recoil_velocity.y > 0.0:
+	# Only recoil may increase the distance outside the normal movement box.
+	_constrain_motion(previous_position, arena, false)
+	_apply_railgun_recoil(recoil_displacement)
+
+
+## Apply a recoil displacement along its original heading, limited only by the hull-safe box.
+## At the physical limit, stop the kick instead of redirecting it along the edge.
+## A viewport resize may put a ship outside the new bounds; never push it farther out.
+func _apply_railgun_recoil(displacement: Vector2) -> void:
+	if displacement.is_zero_approx():
+		return
+	var arena: Rect2 = _hull_arena()
+	var start: Vector2 = global_position
+	var fraction: float = HullBounds.recoil_fraction(
+		start, displacement, arena, HullBounds.bevel(type, arena))
+	global_position = start + displacement * fraction
+	if fraction < 1.0:
 		railgun_recoil_velocity = Vector2.ZERO
-	global_position = bounded
 
 
 ## Configure a narrow central hull and separate swept-wing colliders. Use the
@@ -1219,7 +1482,7 @@ func _segment_crosses_enhanced_shield(start: Vector2, finish: Vector2) -> bool:
 ## Restore full hull HP at the increased maximum; timed roles expire after fifteen seconds,
 ## while railgun and mineship enhancements end only after their respective special bursts.
 func apply_harvester_enhancement() -> bool:
-	if not alive or is_queued_for_deletion() or enhancement_active or type == Wavecontrol.ENEMY7:
+	if not alive or is_queued_for_deletion() or enhancement_active or type in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 		return false
 	enhancement_active = true
 	enhancement_remaining = ENHANCEMENT_SECONDS
@@ -1399,7 +1662,9 @@ func notify_harvest_broken(pickup: Node2D) -> void:
 ## Capture original enemy artwork and enhancement state, independent of the enemy's lifetime.
 func death_identity() -> Dictionary:
 	var texture: Texture2D
-	if is_instance_valid(harvester):
+	if is_instance_valid(dreadnaught):
+		texture = dreadnaught.visual.capture_hull()
+	elif is_instance_valid(harvester):
 		texture = harvester.visual.capture_hull()
 	else:
 		texture = skin.sprite_frames.get_frame_texture(skin.animation, skin.frame)

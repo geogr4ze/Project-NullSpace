@@ -56,7 +56,10 @@ static func _draw_scan(line: ColorRect) -> void:
 
 ## Animate a reveal using the standard timing and easing, including while the tree is paused
 ## when the owning canvas has PROCESS_MODE_ALWAYS.
-static func animate(owner: Node, setter: Callable, start: float, finish: float) -> Tween:
+static func animate(owner: Node, setter: Callable, start: float, finish: float,
+		sound: bool = true) -> Tween:
+	if sound and not is_equal_approx(start, finish):
+		InterfaceAudio.play_cue(&"open" if finish > start else &"close")
 	var easing: Tween.EaseType = Tween.EASE_OUT if finish > start else Tween.EASE_IN
 	var tween: Tween = owner.create_tween().set_trans(Tween.TRANS_QUART).set_ease(easing)
 	tween.tween_method(setter, start, finish, SECONDS)

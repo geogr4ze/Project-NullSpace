@@ -201,7 +201,7 @@ func _on_campaign_spawn(type: int, generation: int, spawn_id: int) -> void:
 	actual_roster[enemy.type] = int(actual_roster.get(enemy.type, 0)) + 1
 	actual_spawn_count += 1
 	if type == Wavecontrol.ENEMY7:
-		_check(is_instance_valid(enemy.harvester) and enemy.health == 90,
+		_check(is_instance_valid(enemy.harvester) and enemy.health == 200,
 			"Campaign Harvester spawns with specialist AI and original hull health")
 	var before_kills: int = Wavecontrol.enemy_kc
 	Signalbus.kc_point.emit(generation - 1, spawn_id)

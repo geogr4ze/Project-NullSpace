@@ -29,7 +29,7 @@ func _ready() -> void:
 	hud.update_energy(ship.energy)
 	sandbox_panel = SandboxPanel.new()
 	add_child(sandbox_panel)
-	sandbox_panel.configure(STARTING_ENERGY, int(Shopcontrol.shopmoney))
+	sandbox_panel.configure(STARTING_ENERGY, Shopcontrol.shopmoney)
 	sandbox_panel.dock_below(hud.get_node("combat_controls/shop_tab"))
 	hud.status_hud.shop_row_changed.connect(sandbox_panel.follow_shop_row)
 	# Include the sandbox panel in the exact same proximity fade loop as HUD buttons.
@@ -98,9 +98,9 @@ func _set_energy(amount: int) -> void:
 
 ## Set the actual shop balance, notify listeners and immediately synchronize the real HUD.
 func _set_money(amount: int) -> void:
-	Shopcontrol.shopmoney = float(clampi(amount, 0, SandboxPanel.MAX_BALANCE))
+	Shopcontrol.shopmoney = clampi(amount, 0, SandboxPanel.MAX_BALANCE)
 	Signalbus.shop_money_changed.emit()
-	sandbox_panel.set_notice("Credits set to $%d." % int(Shopcontrol.shopmoney))
+	sandbox_panel.set_notice("Credits set to $%d." % Shopcontrol.shopmoney)
 
 
 ## Return the viewport's bounds in world coordinates so spawns follow the current arena size.
@@ -193,17 +193,19 @@ func _spawn_portals(count: int, viewport_location: Vector2) -> void:
 
 
 ## Cancel queued wave and portal spawns, remove enemies and active combat effects without rewards.
-## Already spawned energy pickups remain for resource-related testing.
+## Stop audio and the player muzzle flash; spawned pickups remain for resource testing.
 func clear_combatants() -> void:
 	Wavecontrol.stop_run()
 	energy_generation += 1
 	ship.clear_active_secondary_effects()
+	ship.primary1_muzzle_flash.stop()
+	ship.primary1_shot_audio.stop()
 	for child: Node in get_children():
 		if child is EnemyShipScript:
 			child.alive = false
 		elif not (child is PlayerProjectileScript or child is EnemyBullet or child is EnemyMine
 				or child is RailgunFlash or child is PixelTrail or child is Portal
-				or child is ShipDestruction):
+				or child is ShipDestruction or child.is_in_group("enemy8_chaos")):
 			continue
 		child.process_mode = Node.PROCESS_MODE_DISABLED
 		child.queue_free()

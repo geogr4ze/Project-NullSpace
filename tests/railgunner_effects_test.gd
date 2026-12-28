@@ -32,6 +32,24 @@ func _run() -> void:
 	rail.get_node("RGShootTimer").start(2.0)
 	rail.warning_RG()
 	_check(rail.railgun_warning_line.visible, "Short muzzle-aligned warning displays before shot")
+	for angle: float in [0.0, PI / 4.0, PI / 2.0, PI]:
+		rail.rotation = angle
+		rail.warning_sign.global_rotation = 0.0
+		var dots: Array[Rect2] = rail._railgun_warning_dots()
+		var center: Vector2 = rail.railgun_warning_line.to_local(rail.warning_sign.global_position)
+		_check(dots.size() > 1 and is_zero_approx(dots[0].position.x)
+			and is_equal_approx(dots[-1].end.x, 200.0),
+			"Dashes extend from the muzzle to 200 pixels with a gap")
+		_check(center.x > 0.0 and absf(center.y) < 0.01,
+			"Upright warning symbol is centered in front of the barrel")
+		_check(rail.railgun_warning_line.global_position.is_equal_approx(
+			rail.railgun_muzzle.global_position), "Warning starts at the actual muzzle")
+		for index: int in dots.size():
+			var dot: Rect2 = dots[index]
+			_check(is_zero_approx(fposmod(dot.position.x, rail.RAILGUN_DASH_SPACING)),
+				"Dash intervals remain even at every heading")
+			_check(center.distance_to(center.clamp(dot.position, dot.end)) >= rail.warning_clearance,
+				"Warning dot does not overlap the upright symbol")
 	rail.get_node("RGShootTimer").start(10.0)
 	rail.warning_RG()
 	_check(not rail.railgun_warning_line.visible, "Warning disappears outside windup")
@@ -104,7 +122,7 @@ func _test_predictive_aim(rail: EnemyShip, player: Player) -> void:
 		"Stationary target uses its direct heading")
 
 
-## Exercise emitted projectiles, denied shots, aligned recoil while steering and stunned,
+## Exercise emitted spatial shots, denied shots, aligned recoil while steering and stunned,
 ## smooth steering recovery, arena bounds, and the original fading projectile visuals.
 func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var shots: Array[RailgunBullet] = []
@@ -145,6 +163,10 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var bullet: RailgunBullet = shots[0]
 	bullet.set_physics_process(false)
 	var flash: MuzzleFlash = flashes[0]
+	var shot_audio: AudioStreamPlayer2D = player.primary1_shot_audio.world_voices[0].node
+	_check(shot_audio.playing and shot_audio.stream.resource_path == "res://assets/audio/enemy5_shot.wav"
+		and shot_audio.global_position.distance_to(muzzle) < 0.01,
+		"Actual railgun launch starts spatial audio at the muzzle")
 	_check(is_equal_approx(bullet.linear_velocity.length(), absf(rail.RGbullet_speed))
 		and is_equal_approx(rail.RGbullet_speed, -1000.0), "Projectile speed remains unchanged")
 	var kick_direction: Vector2 = -bullet.linear_velocity.normalized()
@@ -211,7 +233,7 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	_check(is_zero_approx(rail.railgun_recoil_lock_remaining)
 		and absf((rail.global_position - origin).dot(lateral) / step - 100.0) < 0.1,
 		"Normal lateral movement is fully restored after the recovery")
-	_test_recoil_boundary(rail)
+	_test_recoil_boundary(main, rail, player)
 
 	var collider: CollisionShape2D = bullet.get_node("Area2D/CollisionShape2D")
 	var shape: CapsuleShape2D = collider.shape as CapsuleShape2D
@@ -302,20 +324,95 @@ func _test_shot(main: Node2D, rail: EnemyShip, player: Player) -> void:
 		_check(trail.is_queued_for_deletion(), "Detached wake cleans up after fading")
 
 
-## At an arena edge, verify a backward kick cannot push the ship off-screen
-## or be redirected into a sideways slide. Uses a fully entered Railgun.
-func _test_recoil_boundary(rail: EnemyShip) -> void:
+## Verify the enlarged steering box, real corner shots, natural glide back and hard hull limit.
+## Keeps the original movement/aim test fixture isolated by freeing extra shots and flashes.
+func _test_recoil_boundary(main: Node2D, rail: EnemyShip, player: Player) -> void:
 	var bounds: Rect2 = rail._railgun_arena()
-	rail.global_position = Vector2(bounds.position.x, bounds.get_center().y)
+	var outer: Rect2 = rail._hull_arena()
+	var old_bounds: Rect2 = rail._inset_arena(rail.railgun_margin)
+	_check(bounds.size.is_equal_approx(old_bounds.size + Vector2.ONE * 40.0),
+		"Normal Full HD steering box expands by twenty pixels on each side")
+	var step: float = 1.0 / 60.0
+	var shots: Array[RailgunBullet] = []
+	var observe: Callable = func(body: RigidBody2D) -> void:
+		shots.append(body as RailgunBullet)
+	Signalbus.shot_RG.connect(observe)
+	player.global_position = bounds.get_center()
+	player.velocity = Vector2.ZERO
+	rail.railgun_entered = true
+	for corner: Vector2 in [bounds.position, bounds.end,
+			Vector2(bounds.end.x, bounds.position.y), Vector2(bounds.position.x, bounds.end.y)]:
+		rail.global_position = corner
+		rail.motion_velocity = Vector2.ZERO
+		rail.repulsion_velocity = Vector2.ZERO
+		rail.gravity_velocity = Vector2.ZERO
+		rail.railgun_recoil_velocity = Vector2.ZERO
+		rail.railgun_recoil_lock_remaining = 0.0
+		rail.global_rotation = corner.direction_to(player.global_position).angle()
+		rail._on_shoot_timer_timeout()
+		var kick: Vector2 = rail.railgun_recoil_velocity.normalized()
+		rail._apply_external_motion(step)
+		var displacement: Vector2 = rail.global_position - corner
+		_check(not bounds.grow(0.01).has_point(rail.global_position)
+			and outer.grow(0.01).has_point(rail.global_position)
+			and displacement.dot(kick) > 0.0 and absf(displacement.cross(kick)) < 0.01
+			and rail.railgun_recoil_velocity.length() > 0.0,
+			"An actual corner shot kicks backward beyond the movement box without clipping")
+		# Even extreme outward dodge/separation cannot keep the SPEAR outside its box.
+		rail.separation = kick
+		rail.incoming_dodge = kick
+		rail.decision_timer = 100.0
+		var reentered: bool = false
+		for tick: int in 360:
+			var previous: Vector2 = rail.global_position
+			rail._physics_process(step)
+			_check(outer.grow(0.01).has_point(rail.global_position),
+				"Recoil and recovery remain hull-safe")
+			_check(rail.global_position.distance_to(previous) <= 6.0,
+				"Recoil recovery glides without a positional snap")
+			if bounds.grow(0.01).has_point(rail.global_position):
+				reentered = true
+				break
+		_check(reentered, "Normal steering returns to the movement box despite outward dodge")
+		if not shots.is_empty():
+			shots[-1].queue_free()
+	_check(shots.size() == 4, "A fully entered SPEAR can fire from every corner")
+	Signalbus.shot_RG.disconnect(observe)
+	for flash: MuzzleFlash in _flashes(main):
+		flash.queue_free()
+
+	# Without a firing kick, ordinary movement and gravity cannot cross the steering box.
+	rail.global_position = bounds.position
+	rail.motion_velocity = Vector2(-100.0, -100.0)
+	rail.gravity_velocity = Vector2(-300.0, -300.0)
+	rail.railgun_recoil_velocity = Vector2.ZERO
+	rail.railgun_recoil_lock_remaining = 0.0
+	rail._apply_external_motion(step)
+	_check(rail.global_position.is_equal_approx(bounds.position),
+		"Normal thrust and external forces cannot escape the steering box")
+
+	# Repeated enhanced shots can reach the physical screen limit; never slide sideways there.
+	rail.global_position = Vector2(outer.position.x + 0.5, outer.get_center().y)
 	rail.motion_velocity = Vector2.ZERO
-	rail.railgun_recoil_velocity = Vector2(-1.0, 1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
-	rail.railgun_recoil_lock_remaining = (
-		rail.RAILGUN_RECOIL_KICK_SECONDS + rail.RAILGUN_RECOIL_STEERING_RECOVERY
-	)
-	rail._apply_external_motion(1.0 / 60.0)
-	_check(bounds.grow(0.01).has_point(rail.global_position)
+	rail.railgun_recoil_velocity = Vector2(-1.0, -1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
+	rail.railgun_recoil_lock_remaining = 0.3
+	var start: Vector2 = rail.global_position
+	rail._apply_external_motion(step)
+	_check(outer.grow(0.01).has_point(rail.global_position)
+		and rail.railgun_recoil_velocity == Vector2.ZERO
+		and rail.global_position.distance_to(start + Vector2(-0.5, -0.5)) < 0.01,
+		"Physical hull limit stops the kick at first contact without redirecting it")
+	rail.separation = Vector2.ZERO
+	rail.incoming_dodge = Vector2.ZERO
+	# The true screen corner is beveled so half the hull remains visible.
+	rail.global_position = rail._clamp_hull_goal(outer.position, outer)
+	start = rail.global_position
+	rail.railgun_recoil_velocity = Vector2(-1.0, -1.0).normalized() * rail.RAILGUN_RECOIL_SPEED
+	rail._apply_external_motion(step)
+	_check(rail.global_position.distance_to(start) < 0.01
 		and rail.railgun_recoil_velocity == Vector2.ZERO,
-		"A blocked recoil stops at the edge rather than sliding along it")
+		"Recoil respects the half-visible diagonal hull limit")
+	rail.global_position = bounds.get_center()
 
 
 ## Return only the temporary railgun flashes currently owned by the gameplay scene.

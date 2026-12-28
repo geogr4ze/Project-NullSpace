@@ -28,12 +28,23 @@
   from the displayed fill. Capacity
   upgrades reset the displayed fractions without false damage feedback.
   These animations never alter healing, shield regeneration or damage mechanics.
+  Below 80% hull HP, the heart glyph silently expands and contracts in two pulses,
+  accelerating from 72 toward 172 beats per minute as health falls. Only the glyph
+  changes size; the health gauge and numbers stay fixed. Recovery to 80% or death
+  stops the pulse.
 - HUD rows fade separately near the ship (120–240 px from their bounds; 36% minimum)
   and regain opacity smoothly. Wave messages retain their own timed fade; existing
   control tabs retain their independent proximity fades. Crosshair visuals are untouched.
 - Shop, play/pause and autoplay have 70 px dark metallic buttons with matching
   fine pixel-art icons, hover accents and their existing press animations.
-  Play and autoplay retain the bottom-left dock. Shop is below the counters and
+  Play and autoplay retain the bottom-left dock and share a 0.50-second eased
+  entrance/retraction; their individual hover responses remain independent.
+  Wave completion text types beside them at 22 characters per second without a
+  cursor, remains until the next wave, then fades over 0.50 seconds. New-enemy
+  tips use the same Space Grotesk family at bottom center and type at 22
+  characters per second, holding for six seconds after typing in combat, then
+  fading the message and cursor over one second.
+  Shop is below the counters and
   synchronizes its vertical position with their animated movement while its
   original horizontal hover/retraction animates independently. Any wave start
   disables and retracts shop; completion of a manual wave restores it to the
@@ -44,6 +55,29 @@
   shield activation and heat mechanics remain independent of HUD nodes. The shop
   row signal emits only when its position changes; the actual wave-start signal
   updates action controls once. Counter styling is configured by the HUD.
+
+## Full HD arena
+
+The base logical viewport and default resolution are 1920 × 1080. Existing saved
+window preferences are preserved. The viewport determines the full-height right-edge
+enemy spawn path, the four physical outer collision walls, the player's start marker
+and the inset energy portal spawn area. Ship and projectile sizes are unchanged.
+The original gameplay star art stays at its previous uniform scale; additional
+space is filled by deterministic rearrangements of the original star pixels rather
+than enlarging the background. Menu, sandbox, campaign and training share this field.
+
+## Flight tutorial
+
+The ship initially faces screen-right until the first cursor movement, movement input or
+attack. Flight instructions use the same Space Grotesk and blue-bordered hologram, centered
+near the bottom. The title and instruction type at 22 characters per second. Completing a
+task waits until all text is readable, holds for two seconds and fades only the text over
+0.65 seconds. The frame stays in place between tasks. The energy lesson spawns the existing
+energy portal ahead of the ship, using a safe inward position near arena borders. When
+explaining the HUD or Upgrade Bay, the spotlight shades the surrounding scene by 65%,
+without covering the selected control or intercepting its input. The instruction panel
+temporarily yields to the open shop and the settings modal. The $500 training balance and
+all training purchases reset before the campaign begins.
 
 ## Verification
 

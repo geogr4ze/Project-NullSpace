@@ -60,10 +60,14 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	if not won:
 		_add_killer(summary, result)
 	if Savecontrol.enabled():
-		var recovery: String = "Endless mode • permanent death" if won else "Run ended permanently"
-		if not won and result.get("wave", Wavecontrol.wave) <= Wavecontrol.max_wave:
-			recovery = "Rollback to Wave %d" % Savecontrol.record.get("checkpoint", {}).get("wave", 1)
-		summary.add_child(_label(recovery, 20, Color("#aeb8c5")))
+		var recovery: String = "Run ended permanently"
+		if won:
+			recovery = "Endless mode" if Savecontrol.difficulty == Savecontrol.EASY else (
+				"Endless mode • permanent death")
+		elif not Savecontrol.record.get("ended", false) and result.get("saved", true):
+			recovery = "Retry Wave %d" % Savecontrol.record.get("auto", {}).get("wave", 1)
+		summary.add_child(_label(Savecontrol.DIFFICULTY_NAMES[Savecontrol.difficulty] + " • " +
+			recovery, 20, Color("#aeb8c5")))
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -83,7 +87,7 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	_add_group(groups, "SCORING", ["enhanced_kills", "kill_bonus_score", "wave_bonus_score",
 		"flawless_waves"], statistics)
 	can_resume = Savecontrol.enabled() and not Savecontrol.record.is_empty() and (
-		not Savecontrol.record.get("ended", false)) and (won or Wavecontrol.wave <= 50) and (
+		not Savecontrol.record.get("ended", false)) and (
 		result.get("saved", true))
 	if Savecontrol.enabled() and not result.get("saved", true):
 		content.add_child(_label("SAVE FAILED — check storage before leaving.", 22,
@@ -93,19 +97,16 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	content.add_child(footer)
 	var restart: Button = Button.new()
 	restart.text = "Restart" if not Savecontrol.enabled() else (
-		"Continue to endless" if won else "Retry from checkpoint")
+		"Continue to endless" if won else ("Retry wave" if Savecontrol.difficulty == Savecontrol.EASY
+			else "Retry from checkpoint"))
 	restart.visible = not Savecontrol.enabled() or can_resume
 	restart.pressed.connect(_restart)
 	footer.add_child(restart)
-	var home_button: Button = Button.new()
-	home_button.text = "Return to main menu"
-	home_button.pressed.connect(_home)
-	footer.add_child(home_button)
 	var quit_button: Button = Button.new()
-	quit_button.text = "Quit"
-	quit_button.pressed.connect(_quit)
+	quit_button.text = "Quit to menu"
+	quit_button.pressed.connect(_home)
 	footer.add_child(quit_button)
-	for button: Button in [restart, home_button, quit_button]:
+	for button: Button in [restart, quit_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	result_shade.resized.connect(_layout_result)
 	_layout_result()
@@ -114,7 +115,7 @@ func show_result(won: bool, result: Dictionary = {}) -> void:
 	if restart.visible:
 		restart.grab_focus()
 	else:
-		home_button.grab_focus()
+		quit_button.grab_focus()
 
 ## Create a readable label using the same font and accents as the other HUD panels.
 func _label(value: String, size: int, tint: Color = Color("#e9edf3")) -> Label:
@@ -245,8 +246,3 @@ func _leave_for_home() -> void:
 		restarting = false
 		result_transition = Hologram.animate(self, _set_result_reveal, 0.0, 1.0)
 		push_error("Could not return to main menu: " + str(error))
-
-
-## Request termination of the game through the scene tree.
-func _quit() -> void:
-	get_tree().quit()

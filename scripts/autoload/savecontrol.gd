@@ -1,9 +1,19 @@
 extends Node
 
 const SLOT_COUNT: int = 3
-const VERSION: int = 2
+const VERSION: int = 3
+const EASY: String = "easy"
+const NORMAL: String = "normal"
+const HARD: String = "hard"
+const DIFFICULTY_NAMES: Dictionary = {EASY: "Easy", NORMAL: "Normal", HARD: "Hard"}
+const DIFFICULTY_DESCRIPTIONS: Dictionary = {
+	EASY: "Unlimited retries from the start of the current wave.",
+	NORMAL: "Restart from the last 10-wave checkpoint. Endless death is permanent.",
+	HARD: "One life. Enemies deal double damage. Death permanently ends this save."
+}
 var directory: String = "user://campaigns"
 var active_slot: int = 0
+var difficulty: String = NORMAL
 var record: Dictionary = {}
 var stats: Dictionary = {}
 var last_error: String = ""
@@ -111,8 +121,8 @@ func slot_path(slot: int) -> String:
 ## Return a fresh set of run counters (actual damage and recovered points).
 func new_stats() -> Dictionary:
 	return {"damage_dealt": 0, "damage_taken": 0, "hull_healed": 0,
-		"shield_recovered": 0, "enemies_defeated": 0, "credits_earned": 0.0,
-		"energy_collected": 0, "combat_seconds": 0.0, "credits_spent": 0.0,
+		"shield_recovered": 0, "enemies_defeated": 0, "credits_earned": 0,
+		"energy_collected": 0, "combat_seconds": 0.0, "credits_spent": 0,
 		"energy_consumed": 0, "primary1_shots": 0, "primary2_shots": 0, "primary3_shots": 0,
 		"alternate1_used": 0, "alternate2_used": 0, "alternate3_used": 0,
 		"alternate1_kills": 0, "alternate2_kills": 0, "alternate3_kills": 0, "enhanced_kills": 0,
@@ -126,11 +136,15 @@ func enabled() -> bool:
 ## Add a positive actual amount to a run statistic; sandbox and unsaved tests are isolated.
 func add_stat(key: String, amount: float) -> void:
 	if enabled() and stats.has(key) and amount > 0.0:
-		stats[key] += amount
+		if key in ["credits_earned", "credits_spent"]:
+			stats[key] = roundi(stats[key]) + roundi(amount)
+		else:
+			stats[key] += amount
 
 ## Clear session references without deleting or changing any slot on disk.
 func clear_session() -> void:
 	active_slot = 0
+	difficulty = NORMAL
 	record = {}
 	stats = new_stats()
 	reset_streak()
@@ -152,6 +166,10 @@ func _canonical_snapshot(snapshot: Variant) -> Dictionary:
 				return {}
 			translated[canonical] = result[section][key]
 		result[section] = translated
+	# Legacy balances use floats; reject invalid values before converting.
+	var money: Variant = result.get("money")
+	if (money is int or money is float) and is_finite(float(money)) and money >= 0:
+		result.money = roundi(money)
 	return result
 
 ## Validate a snapshot's required types, bounds and known purchased upgrade IDs.
@@ -200,10 +218,14 @@ func read_slot(slot: int) -> Dictionary:
 	if file == null:
 		return {}
 	var data: Variant = file.get_var(false)
-	if file.get_error() != OK or not data is Dictionary or data.get("version") not in [1, VERSION]:
+	if file.get_error() != OK or not data is Dictionary or data.get("version") not in [1, 2, VERSION]:
 		return {}
 	if not data.get("ended") is bool:
 		return {}
+	var mode: Variant = data.get("difficulty", NORMAL)
+	if not mode is String or not DIFFICULTY_NAMES.has(mode):
+		return {}
+	data.difficulty = mode
 	for section: String in ["auto", "checkpoint"]:
 		var snapshot: Dictionary = _canonical_snapshot(data.get(section))
 		if not valid_snapshot(snapshot):
@@ -278,14 +300,16 @@ func _remember_opened_slot(slot: int) -> void:
 	if error != OK:
 		DirAccess.remove_absolute(temporary)
 
-## Select a new or existing campaign; refuse corrupt existing files or ended runs.
-func select_slot(slot: int) -> bool:
-	if slot < 1 or slot > SLOT_COUNT:
+## Select a campaign; use the requested difficulty only for a new slot.
+## Existing slots retain their persisted mode. Refuse corrupt or ended saves.
+func select_slot(slot: int, new_difficulty: String = NORMAL) -> bool:
+	if slot < 1 or slot > SLOT_COUNT or not DIFFICULTY_NAMES.has(new_difficulty):
 		return false
 	var data: Dictionary = read_slot(slot)
 	if FileAccess.file_exists(slot_path(slot)) and (data.is_empty() or data.ended):
 		return false
 	active_slot = slot
+	difficulty = new_difficulty if data.is_empty() else data.difficulty
 	record = data
 	stats = new_stats() if data.is_empty() else normalized_stats(data.auto.stats)
 	if not data.is_empty():
@@ -307,6 +331,7 @@ func save_snapshot(snapshot: Dictionary, checkpoint: bool = false) -> bool:
 		return false
 	var next: Dictionary = record.duplicate(true)
 	next["version"] = VERSION
+	next["difficulty"] = difficulty
 	next["ended"] = false
 	next["auto"] = _canonical_snapshot(snapshot)
 	if checkpoint or not next.has("checkpoint"):
@@ -319,15 +344,16 @@ func save_snapshot(snapshot: Dictionary, checkpoint: bool = false) -> bool:
 		_remember_opened_slot(active_slot)
 	return true
 
-## Record death before displaying UI; campaign deaths replace autosave with the last checkpoint.
-## Endless deaths preserve the final result metadata and block all subsequent resume attempts.
+## Persist death before displaying results. Easy retains the exact start-of-wave autosave;
+## Normal restores its ten-wave checkpoint until endless; Hard always ends the slot.
+## All modes preserve final result statistics; ended slots cannot be resumed.
 func record_death(wave: int, result: Dictionary) -> bool:
 	if not enabled() or record.is_empty():
 		return false
 	var next: Dictionary = record.duplicate(true)
-	next["ended"] = wave > Wavecontrol.max_wave
+	next["ended"] = difficulty == HARD or (difficulty == NORMAL and wave > Wavecontrol.max_wave)
 	next["final_result"] = result.duplicate(true)
-	if not next.ended:
+	if not next.ended and difficulty == NORMAL:
 		next["auto"] = next.checkpoint.duplicate(true)
 	if not write_slot(active_slot, next):
 		return false
@@ -335,6 +361,11 @@ func record_death(wave: int, result: Dictionary) -> bool:
 	return true
 
 	
+## Return the incoming damage multiplier only for an active Hard campaign.
+## Tutorial, sandbox and unsaved test runs always retain ordinary damage.
+func damage_multiplier() -> int:
+	return 2 if enabled() and not Wavecontrol.test_enable and difficulty == HARD else 1
+
 ## Return canonical counters, translating prior display keys and initializing missing counters.
 func normalized_stats(previous: Dictionary) -> Dictionary:
 	var result: Dictionary = new_stats()
@@ -344,6 +375,12 @@ func normalized_stats(previous: Dictionary) -> Dictionary:
 			result[key] = previous[key]
 		elif previous.has(legacy):
 			result[key] = previous[legacy]
+	for key: String in ["credits_earned", "credits_spent"]:
+		var amount: Variant = result[key]
+		if (amount is int or amount is float) and is_finite(float(amount)) and amount >= 0:
+			result[key] = roundi(amount)
+		else:
+			result[key] = 0
 	return result
 
 ## Clear the transient kill streak at wave boundaries; best streak is persisted separately.

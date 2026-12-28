@@ -1,7 +1,8 @@
 extends CharacterBody2D
 
 # Use a local script type instead of a global class registration.
-const Heartbeat = preload("res://scripts/audio/heartbeat.gd")
+const CombatAudioScript = preload("res://scripts/audio/combat_audio.gd")
+const Primary1Flash = preload("res://scripts/visuals/primary1_muzzle_flash.gd")
 const WeaponCooldownScript = preload("res://scripts/combat/weapon_cooldown.gd")
 const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const ShipGlowScript = preload("res://scripts/visuals/ship_glow.gd")
@@ -39,11 +40,20 @@ const LASER_CHARGE_TIME: float = 1.25
 const LASER_HEAT_PER_SECOND: float = 1.4
 const LASER_COOL_PER_SECOND: float = 0.45
 const LASER_MOVE_MULTIPLIER: float = 0.3
+const HULL_HIT_SLOW_SECONDS: float = 0.3
+const HULL_HIT_SPEED_MULTIPLIER: float = 0.6
+const SPEAR_KNOCKBACK_SPEED: float = 180.0
+const SPEAR_KNOCKBACK_DECAY: float = 600.0
+const SHIELD_REGEN_SECONDS: float = 20.0
+const LASER_FIZZLE_LENGTH: float = 95.0
+var hull_slow_remaining: float = 0.0
+var spear_knockback: Vector2 = Vector2.ZERO
 const HARVESTER_LASER_MOVE_MULTIPLIER: float = 0.6
 const HARVESTER_LASER_RECOVERY: float = 0.25
 const LASER_RECOIL_SPEED: float = 270.0
 const ANCHOR_RECOIL_SPEED: float = 135.0
 const WAVE_RECOIL_SPEED: float = 54.0
+const PRIMARY1_RECOIL_SPEED: float = 27.0
 const OVERHEAT_SHIELD_RECOVERY: float = 1.5
 const MODE1_CHARGE_TIME: float = 1.3
 
@@ -61,12 +71,14 @@ var max_health: int = health
 var max_shield: int = shield
 var healing_amount: int = 1
 var hit_timer: float = 0.0
-enum{BASIC = 0, RAILGUN, EXPLOSIVE, HARVESTER_LASER}
+enum{BASIC = 0, RAILGUN, EXPLOSIVE, HARVESTER_LASER, TANK_SHOT, CHAOS_SHOT}
 var rdtype: Dictionary = {
 	BASIC: {"damage": 1, "recov": 10},
 	RAILGUN: {"damage": 25, "recov": 25},
 	EXPLOSIVE: {"damage": 40, "recov": 40},
-	HARVESTER_LASER: {"damage": 5, "recov": 10}
+	HARVESTER_LASER: {"damage": 5, "recov": 10},
+	TANK_SHOT: {"damage": 3, "recov": 10},
+	CHAOS_SHOT: {"damage": 1, "recov": 10}
 }
 
 # Shield Variables
@@ -74,6 +86,7 @@ var shield_act: bool = false
 var shield_conf: bool = false
 var shield_recovery_remaining: float = 0.0
 # Track individual beams so overlapping sources never stack mobility penalties.
+var tractor_pulls: Dictionary[int, Vector2] = {}
 var harvester_laser_contacts: Dictionary[int, bool] = {}
 var harvester_mobility: float = 1.0
 
@@ -81,6 +94,8 @@ var harvester_mobility: float = 1.0
 @onready var ship_glow: ShipGlowScript = $GlowHalo
 @onready var laser_beam: Node2D = $LaserBeam
 @onready var muzzle: Marker2D = $Muzzle
+@onready var primary1_shot_audio: CombatAudioScript = $primary1_shot_audio
+@onready var primary1_muzzle_flash: Primary1Flash = $Muzzle/primary1_muzzle_flash
 @onready var dash_trail: CPUParticles2D = $DashTrail
 @onready var shield_skin: AnimatedSprite2D = $ShieldSkin
 @onready var healing_timer: Timer = $HealingTimer
@@ -93,8 +108,11 @@ var laser_recoil_applied: bool = false
 # Keep accelerating after release until the aim almost catches the cursor.
 var laser_aim_recovering: bool = false
 var laser_release_elapsed: float = 0.0
+var spawn_aim_pending: bool = false
+var spawn_cursor: Vector2
 
 # Accept presses only when they have not been consumed by the HUD.
+var ui_mouse_press: bool = false
 var fire_held: bool = false
 var fire_requested: bool = false
 var secondary_alt_active: bool = false
@@ -168,9 +186,6 @@ func _ready():
 	Settingscontrol.changed.connect(_refresh_visual_preferences)
 	_refresh_visual_preferences("particles")
 	_set_crosshair(true)
-	var heartbeat: Heartbeat = Heartbeat.new()
-	heartbeat.ship = self
-	add_child(heartbeat)
 
 
 ## Refresh cosmetic cursor and dash-trail preferences; never change gameplay or input.
@@ -206,13 +221,18 @@ func _exit_tree() -> void:
 func _update_screen_size() -> void:
 	screen_size = get_viewport_rect().size
 
-## Place the ship at the supplied starting position and show it.
+## Place and show the ship facing screen-right until the first aiming or gameplay input.
 func start(pos: Vector2) -> void:
 	position = pos
+	global_rotation = PI * 0.5
+	spawn_cursor = get_global_mouse_position()
+	spawn_aim_pending = true
 	show()
 
-## Apply mode-specific energy cost, delay and visuals; clear charge state for weapons being unequipped.
+## Apply mode-specific energy cost, delay and visuals; clear unequipped charge and flash state.
 func _change_mode(mode: int) -> void:
+	if mode != Modecontrol.PRIMARY1:
+		primary1_muzzle_flash.stop()
 	if mode != Modecontrol.PRIMARY1 and is_instance_valid(dash_ship_form):
 		dash_ship_form.set_tucked(false)
 	if secondary_charging and secondary_mode != mode:
@@ -236,23 +256,49 @@ func _change_mode(mode: int) -> void:
 	if shield <= 0 or primary3_overheated or shield_recovery_remaining > 0.0 or !shield_conf:
 		shield_skin.frame = 7
 
-## Record combat-button releases even over the HUD. Releasing right-click leaves mode unchanged.
+## Capture a mouse press before GUI callbacks can move, disable or hide its target.
+## Also record combat releases over the HUD; a release never toggles alternate mode.
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		ui_mouse_press = _mouse_over_combat_ui(event.position)
 	if event.is_action_released("fire"):
 		fire_held = false
 		if secondary_held:
 			secondary_held = false
 			secondary_released = true
 
-## Return whether a mouse press is over an interactive GUI control, including its children.
-## Noninteractive HUD labels and decorative controls do not block aiming or firing.
-func _mouse_over_combat_ui() -> bool:
-	var control: Control = get_viewport().gui_get_hovered_control()
-	while is_instance_valid(control):
-		if control is BaseButton or control is Range or control is LineEdit or control is TextEdit:
+## Return whether a viewport-local point intersects any visible interactive control.
+## Ignore decorative HUD elements; include disabled/retracting buttons until offscreen.
+func _mouse_over_combat_ui(point: Vector2) -> bool:
+	for node: Node in get_viewport().find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if control.get_viewport() != get_viewport() or not control.is_visible_in_tree():
+			continue
+		if not (control is BaseButton or control is Slider or control is ScrollBar
+				or control is SpinBox or control is LineEdit or control is TextEdit
+				or control is ItemList or control is Tree or control is TabBar):
+			continue
+		if _control_contains_point(control, point):
 			return true
-		control = control.get_parent_control()
 	return false
+
+## Return whether the point lies in the transformed hitbox and every clipping ancestor.
+## Account for scaled HUDs, animated tabs and clipped hologram panels.
+static func _control_contains_point(control: Control, point: Vector2) -> bool:
+	if not Rect2(Vector2.ZERO, control.size).has_point(
+			control.get_global_transform_with_canvas().affine_inverse() * point):
+		return false
+	var ancestor: Node = control
+	while ancestor != null and not ancestor is Viewport:
+		if ancestor is CanvasItem and (ancestor.modulate.a <= 0.0
+				or ancestor == control and ancestor.self_modulate.a <= 0.0):
+			return false
+		if ancestor is Control and ancestor.clip_contents:
+			var local_point: Vector2 = ancestor.get_global_transform_with_canvas().affine_inverse() * point
+			if not Rect2(Vector2.ZERO, ancestor.size).has_point(local_point):
+				return false
+		ancestor = ancestor.get_parent()
+	return true
 
 
 ## Accept gameplay presses not handled by the HUD; ignore repeated keyboard events and dead players.
@@ -260,7 +306,7 @@ func _mouse_over_combat_ui() -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if death or Shopcontrol.shop_open or event.is_echo():
 		return
-	if event is InputEventMouseButton and event.pressed and _mouse_over_combat_ui():
+	if event is InputEventMouseButton and event.pressed and ui_mouse_press:
 		return
 	if event.is_action_pressed("fire"):
 		if secondary_alt_active:
@@ -309,6 +355,7 @@ func _clear_combat_input() -> void:
 func _on_shop_open_changed(open: bool) -> void:
 	if open:
 		_clear_combat_input()
+		primary1_shot_audio.stop_thruster()
 		aim_indicator.hide()
 	else:
 		aim_indicator.show()
@@ -319,6 +366,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_clear_combat_input()
 		if is_node_ready():
+			primary1_shot_audio.stop_thruster()
 			_set_crosshair(what != NOTIFICATION_PAUSED and not death
 				and not get_tree().paused and not Shopcontrol.shop_open)
 	elif what == NOTIFICATION_UNPAUSED and is_node_ready() and not death:
@@ -349,6 +397,10 @@ func _physics_process(delta: float) -> void:
 	# Render one steady beam at the muzzle; moving projectiles still do damage.
 	laser_beam.visible = (Modecontrol.mode == Modecontrol.PRIMARY3
 		and primary3_firing and laser_fired_this_tick and !primary3_overheated)
+	primary1_shot_audio.set_laser_active(Modecontrol.mode == Modecontrol.PRIMARY3
+		and primary3_firing and laser_recoil_applied and not primary3_overheated
+		and fire_held and (laser_fired_this_tick or energy >= Shopcontrol.laser_energy_cost(
+			laser_heat / maxoverheat)), Vector2.UP.rotated(global_rotation))
 
 ## Update the contextual cursor and charge animation for a living player.
 func _process(delta: float) -> void:
@@ -378,22 +430,25 @@ func _secondary_max_hold_seconds() -> float:
 
 
 ## Advance charge while held; after full charge dash holds for three seconds, anchor for five.
-## Release or timeout attempts the selected ability exactly once.
+## End the dash charge cue when full, and attempt the selected ability once on release/timeout.
 func secondary_control(delta: float) -> void:
 	if secondary_requested:
 		_begin_secondary()
 	secondary_requested = false
 	if secondary_charging:
-		var limit: float = _secondary_charge_seconds() + _secondary_max_hold_seconds()
+		var charge_seconds: float = _secondary_charge_seconds()
+		var limit: float = charge_seconds + _secondary_max_hold_seconds()
 		if secondary_held and not secondary_released:
 			secondary_elapsed = minf(secondary_elapsed + delta, limit)
+		if secondary_mode == Modecontrol.PRIMARY1 and secondary_elapsed >= charge_seconds:
+			primary1_shot_audio.stop_dash_charge()
 		var timed_out: bool = secondary_elapsed >= limit or is_equal_approx(secondary_elapsed, limit)
 		if secondary_released or timed_out:
 			_finish_secondary()
 	secondary_released = false
 
 
-## Attempt the charged ability, restoring the shield when eligible and clearing held input.
+## End the charge cue and attempt the ability, restoring the shield/input when eligible.
 ## Successful abilities return to primary; unsuccessful attempts retain the alternate selection.
 func _finish_secondary() -> void:
 	var fraction: float = clampf(secondary_elapsed / _secondary_charge_seconds(), 0.0, 1.0)
@@ -404,6 +459,7 @@ func _finish_secondary() -> void:
 	secondary_mode = -1
 	var activated: bool = false
 	if selected_mode == Modecontrol.PRIMARY1:
+		primary1_shot_audio.stop_dash_charge()
 		activated = _try_start_dash(cursor, fraction)
 		if not activated:
 			_shield_act()
@@ -421,7 +477,7 @@ func _finish_secondary() -> void:
 
 
 ## Begin an eligible mode-specific secondary; ignore requests during primary fire or cooldown.
-## Dash and anchor suppress the shield; the dash also shows its compact visual configuration.
+## Dash and anchor suppress the shield; Dash also starts its visual configuration and charge cue.
 func _begin_secondary() -> void:
 	if death or secondary_charging or dashing or fire_held or fire_requested:
 		return
@@ -435,6 +491,7 @@ func _begin_secondary() -> void:
 			charge_animation_elapsed = 0.0
 			_shield_deact()
 			dash_ship_form.set_tucked(true)
+			primary1_shot_audio.start_dash_charge()
 			if Shopcontrol.bought_blades:
 				dash_blades.show_charge(0.0)
 		Modecontrol.PRIMARY3:
@@ -448,8 +505,6 @@ func _begin_secondary() -> void:
 			secondary_elapsed = 0.0
 			charge_animation_elapsed = 0.0
 			_shield_deact()
-	if secondary_charging:
-		Sfxcontrol.play_cue("charge")
 
 ## Check available energy without spending it; signal the existing HUD warning if insufficient.
 ## Requires a nonnegative ability cost; returns true only when that cost is affordable.
@@ -482,11 +537,14 @@ func _try_repulsion_pulse() -> bool:
 	var pulse: RepulsionPulse = RepulsionPulse.new()
 	pulse.configure(global_position)
 	add_child(pulse)
+	Signalbus.combat_sound.emit(&"alternate2", global_position, self)
 	return true
 
 ## Cancel unfinished or queued secondary input without spending energy or starting cooldown.
-## Restore a suppressed shield and normal ship form, hide visuals and require a fresh left-click.
+## Stop charge audio, restore shield/ship form, hide visuals and require a new left-click.
 func _cancel_secondary_charge() -> void:
+	if is_instance_valid(primary1_shot_audio):
+		primary1_shot_audio.stop_dash_charge()
 	var dropped_shield: bool = secondary_charging
 	secondary_requested = false
 	secondary_held = false
@@ -598,7 +656,7 @@ func _reset_charge_shake() -> void:
 	charge_ball.charge_shake = Vector2.ZERO
 
 
-## Start a cursor-directed dash with the tucked ship form, charged range and optional blade damage.
+## Start a cursor-directed dash with the launch sound, tucked form, range and optional blade damage.
 ## Returns false without consuming energy if unavailable; blades do not gate mobility.
 func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 	if (death or Modecontrol.mode != Modecontrol.PRIMARY1 or dashing or dash_cooldown
@@ -619,6 +677,7 @@ func _try_start_dash(cursor_position: Vector2, fraction: float = 1.0) -> bool:
 		dash_blades.begin_dash(fraction)
 	else:
 		dash_blades.end_dash()
+	primary1_shot_audio.play_dash_launch(dash_direction, fraction)
 	Signalbus.dash.emit()
 	return true
 
@@ -674,6 +733,7 @@ func _try_launch_anchor(cursor_position: Vector2, fraction: float) -> bool:
 	)
 	charge_ball.hide()
 	add_child(gravity_anchor)
+	Signalbus.combat_sound.emit(&"alternate3", global_position, self)
 	gravity_cooldown = Secondary.ANCHOR_COOLDOWN * Shopcontrol.reduction("alternate3_cooldown", 0.1)
 	velocity -= launch_direction * ANCHOR_RECOIL_SPEED
 	laser_heat = minf(maxoverheat, new_heat)
@@ -790,6 +850,7 @@ func _on_energy() -> void:
 	var amount: int = int(BASE_PICKUP_ENERGY * Shopcontrol.energy_multi)
 	energy += amount
 	Savecontrol.add_stat("energy_collected", amount)
+	Signalbus.combat_sound.emit(&"energy", global_position, self)
 
 ## Apply the basic enemy contact damage type.
 func _on_hit() -> void:
@@ -807,15 +868,17 @@ func _on_mine() -> void:
 		Signalbus.contact_enemy)
 
 ## Apply the registered damage type to the active shield or hull, updating recovery and visuals.
-## A Harvester laser consumes the entire active shield in its first hit, without spillover.
+## Hard campaigns double incoming damage. A Harvester laser still consumes the entire
+## active shield in its first hit, without spillover.
 ## Ignore damage after death; a retracted shield provides no protection. Optional world
-## source and travel vectors place cosmetic shield/penetration effects without affecting damage.
+## source and travel vectors position audio, visual effects and additive SPEAR knockback.
+## Hull damage alone refreshes a short slowdown; shield impacts never change thrust.
+## Beam and mine audio cues are handled by their owning effects.
 func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		travel: Vector2 = Vector2.ZERO, attacker: Dictionary = {}) -> void:
 	if death:
 		return
-	var damage: int = rdtype[type]["damage"]
-	Sfxcontrol.play_cue("impact")
+	var damage: int = int(rdtype[type]["damage"]) * Savecontrol.damage_multiplier()
 	if shield > 0 and shield_act:
 		var actual_damage: int = shield if type == HARVESTER_LASER else mini(shield, damage)
 		shield = 0 if type == HARVESTER_LASER else maxi(0, shield - damage)
@@ -823,32 +886,48 @@ func damage_taken(type: int, source: Vector2 = Vector2.INF,
 		damage_readout = DamageNumber.record(self, damage_readout, actual_damage, true)
 		var outward: Vector2 = _impact_normal(source, travel)
 		var color: Color = Impact.SHIELD_BLUE
-		if type in [RAILGUN, EXPLOSIVE, HARVESTER_LASER]:
+		if type in [RAILGUN, EXPLOSIVE, HARVESTER_LASER, TANK_SHOT, CHAOS_SHOT]:
 			color = Impact.RAILGUN_VIOLET
 		Impact.spawn(get_parent(), _surface_point(outward, 5.0), outward, color,
 			maxi(damage, actual_damage), true, shield == 0, true)
-		shield_regen_timer.start(15.0 * Shopcontrol.reduction("shield_delay", 0.1))
+		Signalbus.combat_sound.emit(&"shield_break" if shield == 0 else &"shield_impact",
+			_surface_point(outward, 5.0), self)
+		shield_regen_timer.start(SHIELD_REGEN_SECONDS * Shopcontrol.reduction("shield_delay", 0.1))
 		if shield == 0:
-			Sfxcontrol.play_cue("shield_break")
 			shield_act = false
 			shield_skin.play()
 	else:
 		var previous_health: int = health
 		health = maxi(0, health - damage)
+		if health < previous_health:
+			if (hull_slow_remaining <= 0.0 and not dashing
+					and harvester_mobility > HULL_HIT_SPEED_MULTIPLIER):
+				velocity *= HULL_HIT_SPEED_MULTIPLIER / harvester_mobility
+			hull_slow_remaining = HULL_HIT_SLOW_SECONDS
 		Savecontrol.add_stat("damage_taken", previous_health - health)
 		if health == 0:
 			fatal_enemy = attacker.duplicate()
-			fatal_attack = ["Contact Kill", "Railgun projectile", "Void bomb", "Energy laser"][type]
+			fatal_attack = ["Contact Kill", "Railgun projectile", "Void bomb",
+				"Energy laser", "Tank projectile", "Chaos Mine projectile"][type]
 		damage_readout = DamageNumber.record(self, damage_readout, previous_health - health, false)
+		if type in [BASIC, TANK_SHOT, CHAOS_SHOT]:
+			Signalbus.combat_sound.emit(&"contact" if type == BASIC else &"impact",
+				_surface_point(_impact_normal(source, travel), 2.0), self)
 		if type == RAILGUN:
 			var heading: Vector2 = travel.normalized()
 			if heading.is_zero_approx():
 				heading = -_impact_normal(source, travel)
+			Signalbus.combat_sound.emit(&"penetration", _penetration_exit(source, heading), self)
 			Impact.spawn(get_parent(), _penetration_exit(source, heading), heading,
 				Impact.RAILGUN_VIOLET, damage, false, false, true)
 		hit_timer = maxf(hit_timer, float(rdtype[type]["recov"]))
 		healing_timer.start()
 		_check_hull_death()
+	if type == RAILGUN and not death:
+		var heading: Vector2 = travel.normalized()
+		if heading.is_zero_approx():
+			heading = -_impact_normal(source, travel)
+		spear_knockback += heading * SPEAR_KNOCKBACK_SPEED
 
 ## Determine the outward direction from a world damage source, falling back to the
 ## incoming trajectory or ship's forward direction when no contact location is available.
@@ -895,11 +974,13 @@ func _penetration_exit(source: Vector2, travel: Vector2) -> Vector2:
 	return _surface_point(travel, 1.0)
 
 
-## If hull health is depleted, snapshot the visible hull, stop active effects and hide its
+## If hull health is depleted, snapshot the visible hull, stop active effects and audio, hide its
 ## live artwork, then emit player death exactly once. The detached wreck is cosmetic.
 func _check_hull_death() -> void:
 	if health <= 0 and not death:
 		death = true
+		primary1_shot_audio.stop()
+		primary1_muzzle_flash.stop()
 		if dash_ship_form.visible and dash_ship_form.texture != null:
 			var texture: Texture2D = dash_ship_form.texture
 			var origin: Vector2 = dash_ship_form.offset - texture.get_size() * 0.5
@@ -909,6 +990,7 @@ func _check_hull_death() -> void:
 			destruction = Destruction.from_sprite(get_parent(), player_skin, velocity,
 				Impact.SHIELD_BLUE, true)
 		harvester_laser_contacts.clear()
+		tractor_pulls.clear()
 		harvester_mobility = 1.0
 		_cancel_secondary_charge()
 		dash_blades.end_dash()
@@ -943,14 +1025,17 @@ func reset_progression_for_sandbox(energy_amount: int) -> void:
 	acceleration = PlayerControlsScript.GLIDE_ACCELERATION
 	maxoverheat = BASE_HEAT_CAPACITY
 	healing_timer.wait_time = healdelay
-	shield_regen_timer.wait_time = 15.0
+	shield_regen_timer.wait_time = SHIELD_REGEN_SECONDS
 	_refresh_laser_geometry()
 	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	reset_for_sandbox(energy_amount)
 
 ## Restore a sandbox ship in place, including a destroyed ship, without replacing its live node.
-## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state.
+## Keeps the selected weapon, position, capacities and enemy/HUD references; resets combat state
+## and stops any remaining shot audio and muzzle flash.
 func reset_for_sandbox(energy_amount: int) -> void:
+	primary1_shot_audio.stop()
+	primary1_muzzle_flash.stop()
 	if is_instance_valid(destruction):
 		destruction.queue_free()
 		destruction = null
@@ -959,7 +1044,10 @@ func reset_for_sandbox(energy_amount: int) -> void:
 	ship_glow.show()
 	dash_ship_form.set_tucked(false)
 	harvester_laser_contacts.clear()
+	tractor_pulls.clear()
 	harvester_mobility = 1.0
+	hull_slow_remaining = 0.0
+	spear_knockback = Vector2.ZERO
 	fire_held = false
 	fire_requested = false
 	secondary_alt_active = false
@@ -1036,15 +1124,23 @@ func _on_shield_regen_timeout() -> void:
 		shield = max_shield
 		shield_regen_timer.stop()
 	else:
-		shield_regen_timer.start(15.0 / Shopcontrol.increase("shield_regen", 0.15))
+		shield_regen_timer.start(SHIELD_REGEN_SECONDS / Shopcontrol.increase("shield_regen", 0.15))
 	Savecontrol.add_stat("shield_recovered", shield - before)
-	if shield > before and (before == 0 or shield == max_shield):
-		Sfxcontrol.play_cue("shield_regen")
+	if before == 0 and shield > 0:
+		Signalbus.combat_sound.emit(&"shield_recharge", global_position, self)
 	_shield_act()
 
 # Mobility functions -------------------------------------------------------------------
-## Aim toward the mouse, with mode-specific laser turn caps and recovery after release. delta is elapsed seconds.
+## Keep the initial right-facing heading until the player moves the cursor, moves or attacks.
+## Thereafter aim at the cursor, preserving the laser turn cap and recovery. Delta is elapsed time.
 func handle_rotation(delta: float) -> void:
+	if spawn_aim_pending:
+		var moving: bool = not Input.get_vector(
+			"strafe_left", "strafe_right", "move_forward", "move_backward").is_zero_approx()
+		var attacking: bool = fire_held or fire_requested or secondary_alt_active or secondary_requested
+		if not moving and not attacking and get_global_mouse_position().is_equal_approx(spawn_cursor):
+			return
+		spawn_aim_pending = false
 	var cursor_heading: float = PlayerControlsScript.aim_rotation(
 		global_position, get_global_mouse_position(), global_rotation
 	)
@@ -1092,7 +1188,10 @@ func set_harvester_laser_contact(source: Node, touching: bool) -> void:
 	harvester_laser_contacts[source_id] = true
 	if harvester_mobility > HARVESTER_LASER_MOVE_MULTIPLIER:
 		if not dashing:
-			velocity *= HARVESTER_LASER_MOVE_MULTIPLIER / harvester_mobility
+			var current_mobility: float = harvester_mobility
+			if hull_slow_remaining > 0.0:
+				current_mobility = minf(current_mobility, HULL_HIT_SPEED_MULTIPLIER)
+			velocity *= minf(current_mobility, HARVESTER_LASER_MOVE_MULTIPLIER) / current_mobility
 		harvester_mobility = HARVESTER_LASER_MOVE_MULTIPLIER
 
 
@@ -1108,11 +1207,36 @@ func _advance_harvester_mobility(delta: float) -> void:
 		harvester_mobility = move_toward(harvester_mobility, 1.0, recovery_rate * delta)
 
 
+## Register or remove a live DREADNAUGHT's separate world-space tractor velocity.
+## Multiple beams combine without replacing movement input or committed Dash travel.
+func set_tractor_pull(source: Node, pull: Vector2) -> void:
+	if not is_instance_valid(source):
+		return
+	var id: int = source.get_instance_id()
+	if pull.is_zero_approx():
+		tractor_pulls.erase(id)
+	else:
+		tractor_pulls[id] = pull
+
+
+## Return the sum of live tractor forces and discard freed source IDs.
+func _tractor_velocity() -> Vector2:
+	var combined: Vector2 = Vector2.ZERO
+	for id: int in tractor_pulls.keys():
+		if is_instance_id_valid(id):
+			combined += tractor_pulls[id]
+		else:
+			tractor_pulls.erase(id)
+	return combined.limit_length(320.0)
+
+
 ## Apply screen-axis WASD motion, committed dash travel or a stationary secondary charge.
-## Laser primary charge/fire and Harvester beam contact reduce normal thrust while glide
-## preserves momentum and recoil. The committed dash remains an emergency escape.
+## Laser charge/fire, hull hits and Harvester contact reduce normal thrust. Glide
+## preserves momentum; a SPEAR impulse adds a decaying world-space displacement
+## independently of the player's steering, even during a dash or stationary charge.
 func handle_movement(delta: float) -> void:
 	_advance_harvester_mobility(delta)
+	var thrust_level: float = 0.0
 	if dashing:
 		_move_dash(delta)
 	elif secondary_charging:
@@ -1126,13 +1250,28 @@ func handle_movement(delta: float) -> void:
 			)
 		var movement_direction: Vector2 = PlayerControlsScript.screen_move_direction(input_vector)
 		var movement_speed: float = max_speed * harvester_mobility
+		if hull_slow_remaining > 0.0:
+			movement_speed = max_speed * minf(harvester_mobility, HULL_HIT_SPEED_MULTIPLIER)
 		if Modecontrol.mode == Modecontrol.PRIMARY3 and fire_held and not primary3_overheated:
 			movement_speed *= LASER_MOVE_MULTIPLIER
 		var target_velocity: Vector2 = movement_direction * movement_speed
+		# Propulsion sound follows commanded thrust and builds with the normal glide speed.
+		# External force and dash travel cannot activate the normal engine cue.
+		var speed_fraction: float = clampf(velocity.length() / maxf(movement_speed, 1.0),
+			0.0, 1.0)
+		thrust_level = movement_direction.length() * lerpf(0.45, 1.0, speed_fraction)
 		velocity = PlayerControlsScript.glide_velocity(
 			velocity, target_velocity, acceleration, delta
 		)
 		move_and_slide()
+	primary1_shot_audio.set_thrust_level(thrust_level)
+	if not dashing and not tractor_pulls.is_empty():
+		move_and_collide(_tractor_velocity() * delta)
+	if not spear_knockback.is_zero_approx():
+		# This adds displacement without replacing the existing steering velocity.
+		move_and_collide(spear_knockback * delta)
+		spear_knockback = spear_knockback.move_toward(Vector2.ZERO, SPEAR_KNOCKBACK_DECAY * delta)
+	hull_slow_remaining = maxf(0.0, hull_slow_remaining - delta)
 	position = position.clamp(Vector2.ZERO, screen_size)
 
 # Mode functions -------------------------------------------------------------------
@@ -1177,6 +1316,8 @@ var charge_time_m2: float = 0.0
 ## Hide the laser and reset firing, charge, recoil and animation-frame state.
 func _reset_laser_charge() -> void:
 	laser_beam.visible = false
+	if is_instance_valid(primary1_shot_audio):
+		primary1_shot_audio.set_laser_active(false, Vector2.UP.rotated(global_rotation))
 	primary3_firing = false
 	laser_recoil_applied = false
 	charge_time_m2 = 0.0
@@ -1229,8 +1370,6 @@ func primary3_control(delta: float) -> void:
 			player_skin.play("primary3_cooldown")
 		return
 	if fire_held:
-		if is_zero_approx(charge_time_m2):
-			Sfxcontrol.play_cue("charge")
 		if shield > 0:
 			_shield_deact()
 		charge_time_m2 = minf(_laser_charge_seconds(), charge_time_m2 + delta)
@@ -1259,8 +1398,6 @@ var charge_time_m1: float = 0.0
 ## Advance wave-shot charge using elapsed seconds, update its animation and fire when fully charged and allowed.
 func primary2_control(delta: float) -> void:
 	if fire_held:
-		if is_zero_approx(charge_time_m1):
-			Sfxcontrol.play_cue("charge")
 		charge_time_m1 = minf(_wave_charge_seconds(), charge_time_m1 + delta)
 		frameindex_m1 = mini(wave_last_frame,
 			roundi(charge_time_m1 / _wave_charge_seconds() * float(wave_last_frame)))
@@ -1281,6 +1418,8 @@ var shot_timer: WeaponCooldownScript = WeaponCooldownScript.new()
 
 ## Attempt a permitted shot, spending energy and starting cooldown only on success.
 ## Open shop, locked modes, insufficient energy, and unfinished cooldown return false.
+## Successful primary1 shots start directional audio and a muzzle flash, then add a backward
+## velocity impulse except during committed dashes or stationary secondary charges.
 func fire() -> bool:
 	if Shopcontrol.shop_open or not _mode_unlocked(Modecontrol.mode) or not shot_timer.is_ready():
 		return false
@@ -1299,6 +1438,13 @@ func fire() -> bool:
 	elif Modecontrol.mode == Modecontrol.PRIMARY2:
 		cooldown *= 0.05
 	shot_timer.start(cooldown)
+	if Modecontrol.mode == Modecontrol.PRIMARY1:
+		primary1_shot_audio.play(Vector2.UP.rotated(global_rotation))
+		primary1_muzzle_flash.start()
+		if not dashing and not secondary_charging:
+			velocity += Vector2.DOWN.rotated(global_rotation) * PRIMARY1_RECOIL_SPEED
+	elif Modecontrol.mode == Modecontrol.PRIMARY2:
+		primary1_shot_audio.play_shockwave(Vector2.UP.rotated(global_rotation))
 	Signalbus.shot.emit()
 	return true
 
@@ -1333,17 +1479,34 @@ func _pulse_energy_cost() -> int:
 func _anchor_energy_cost() -> int:
 	return maxi(1, Secondary.ANCHOR_ENERGY_COST - Shopcontrol.upgrade_level("alternate3_energy"))
 
-## Match the continuous beam and particles to purchased range; preserve authored widths.
+## Match the continuous beam and particles to purchased range. Retain the authored
+## widths and colors until the final 95 pixels, which taper and fade to the range limit.
 func _refresh_laser_geometry() -> void:
 	var length: float = Shopcontrol.projectile_range(Modecontrol.PRIMARY3)
 	var base_widths: Dictionary = {"OuterGlow": 46.0, "BlueBand": 24.0, "Core": 10.0}
 	for part_name: String in base_widths:
 		var part: Line2D = laser_beam.get_node(part_name)
-		part.set_point_position(1, Vector2(0, -length))
 		part.width = float(base_widths[part_name])
+		var fade_start: float = clampf(1.0 - LASER_FIZZLE_LENGTH / length, 0.0, 1.0)
+		# Line2D samples the width/color at its vertices. Keep a vertex at the
+		# beginning of the fizzle so the long body remains a rigid, solid beam.
+		part.points = PackedVector2Array([
+			Vector2.ZERO, Vector2(0, -length * fade_start), Vector2(0, -length)
+		])
+		var gradient: Gradient = Gradient.new()
+		gradient.offsets = PackedFloat32Array([0.0, fade_start, 1.0])
+		gradient.colors = PackedColorArray([
+			part.default_color, part.default_color, Color(part.default_color, 0.0)])
+		part.gradient = gradient
+		var taper: Curve = Curve.new()
+		taper.add_point(Vector2(0.0, 1.0))
+		taper.add_point(Vector2(fade_start, 1.0))
+		taper.add_point(Vector2(1.0, 0.0))
+		part.width_curve = taper
 	var pixels: Node2D = laser_beam.get_node("BeamPixels")
 	pixels.beam_length = length
 	pixels.beam_width = 24.0
+	pixels.fizzle_length = LASER_FIZZLE_LENGTH
 
 	
 ## Freeze regeneration timers during campaign preparation, retaining remaining delay.
@@ -1375,7 +1538,7 @@ func restore_campaign_resources(snapshot: Dictionary) -> void:
 	if health < max_health:
 		healing_timer.start(maxf(0.001, float(snapshot.get("hull_wait", healdelay))))
 	if shield < max_shield:
-		var delay_seconds: float = 15.0 * Shopcontrol.reduction("shield_delay", 0.1)
+		var delay_seconds: float = SHIELD_REGEN_SECONDS * Shopcontrol.reduction("shield_delay", 0.1)
 		shield_regen_timer.start(maxf(0.001, float(snapshot.get("shield_wait", delay_seconds))))
 	_pause_regeneration(0)
 	_refresh_laser_geometry()

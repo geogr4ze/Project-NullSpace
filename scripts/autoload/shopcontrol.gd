@@ -121,7 +121,7 @@ const UPGRADES: Dictionary = {
 }
 
 var shop_open: bool = false
-var shopmoney: float = 0.0
+var shopmoney: int = 0
 var money_multi: float = 1.0
 var spread: float = 0.05
 var energy_multi: float = 1.0
@@ -144,7 +144,7 @@ func set_shop_open(open: bool) -> void:
 ## Restore the stock gun and dash, zero credits, and clear purchased equipment and levels.
 func reset_run() -> void:
 	shop_open = false
-	shopmoney = 0.0
+	shopmoney = 0
 	money_multi = 1.0
 	spread = 0.05
 	energy_multi = 1.0
@@ -332,7 +332,7 @@ func projectile_range(mode: int) -> float:
 func restore_levels(levels: Dictionary, money: float) -> void:
 	reset_run()
 	upgrade_levels = levels.duplicate(true)
-	shopmoney = money
+	shopmoney = roundi(money)
 	bought_primary2 = upgrade_level("unlock_primary2") > 0
 	bought_primary3 = upgrade_level("unlock_primary3") > 0
 	bought_shield = upgrade_level("unlock_shield") > 0

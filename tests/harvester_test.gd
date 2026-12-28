@@ -30,7 +30,7 @@ func _run() -> void:
 	collector.set_physics_process(false)
 	var ai: Node2D = collector.harvester
 	_check(is_instance_valid(ai), "Harvester has its specialist AI")
-	_check(collector.health == 90 and is_equal_approx(collector.speed, 23.0),
+	_check(collector.health == 200 and is_equal_approx(collector.speed, 23.0),
 		"Harvester has the revised fixed speed and hull health")
 	await _verify_screen_entry(arena, ai.defensive_arena())
 	await _verify_multiple_collectors(arena, player, ai.defensive_arena())
@@ -128,17 +128,17 @@ func _run() -> void:
 		"Subtle firing shake is axial and the laser origin tracks the sprite")
 	ai.tick(4.875)
 	_check(ai.state == AI.State.SEEK, "Laser ends after exactly five seconds")
-	collector.health = 90
+	collector.health = 200
 	ai.stored = 3
 	ai.tick(0.01)
 	ai.tick(AI.CHARGE_SECONDS)
-	collector._take_damage(67)
-	_check(collector.health == 23 and ai.state == AI.State.FIRE,
-		"Laser continues above 25% hull")
+	collector._take_damage(100)
+	_check(collector.health == 100 and ai.state == AI.State.FIRE,
+		"Laser continues at 50% hull")
 	collector._take_damage(1)
-	_check(collector.health == 22 and ai.state == AI.State.SEEK
+	_check(collector.health == 99 and ai.state == AI.State.SEEK
 		and ai.stored == 0 and is_zero_approx(ai.damage_elapsed),
-		"Damage below 25% immediately cancels the beam without refunding cells")
+		"Damage below 50% immediately cancels the beam without refunding cells")
 	await _verify_laser_contact(collector, other, player, center)
 	_verify_harvester_coast(collector, player)
 	await _verify_defensive_movement(arena, collector, player)
@@ -216,7 +216,7 @@ func _run() -> void:
 		_check(ally.enhancement_particles.emitting, "Ordinary ally emits purple particles")
 		ally._update_enhancement(15.0)
 		_check(not ally.enhancement_particles.emitting, "Ordinary ally stops emitting on expiry")
-	collector.health = 90
+	collector.health = 200
 	var interrupted: RigidBody2D = _energy_at(arena,
 		collector.global_position + Vector2(160, 0))
 	ai.state = AI.State.SEEK

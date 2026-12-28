@@ -293,6 +293,31 @@ static func speed_flank_target(
 # Long-range enemies enter the arena, then keep their distance rather than
 # chasing. Retreat along the best available direction, including sideways
 # along an edge when a direct escape would take them outside.
+## Pick one of the arena's evenly spaced patrol cells. Maximize clearance from
+## live mines and other ORBs while mildly preferring feasible, nearby destinations.
+## The returned target is independent of the player's location.
+static func mine_patrol_target(
+		arena: Rect2, origin: Vector2, occupied: Array[Vector2]
+	) -> Vector2:
+	var best: Vector2 = arena.get_center()
+	var best_score: float = -INF
+	for column: int in 5:
+		for row: int in 3:
+			var fraction: Vector2 = Vector2((column + 0.5) / 5.0, (row + 0.5) / 3.0)
+			var candidate: Vector2 = arena.position + arena.size * fraction
+			var travel: float = origin.distance_to(candidate)
+			if travel < 100.0:
+				continue
+			var clearance: float = 500.0
+			for location: Vector2 in occupied:
+				clearance = minf(clearance, location.distance_to(candidate))
+			var score: float = clearance - travel * 0.2
+			if score > best_score:
+				best_score = score
+				best = candidate
+	return best
+
+
 ## Return the position clamped to the supplied arena rectangle.
 static func clamp_to_arena(position: Vector2, arena: Rect2) -> Vector2:
 	return position.clamp(arena.position, arena.end)

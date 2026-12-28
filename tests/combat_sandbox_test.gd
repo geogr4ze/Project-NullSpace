@@ -16,7 +16,7 @@ func _ready() -> void:
 	call_deferred("_run")
 
 
-## Exercise the live sandbox scene, manual spawn controls, campaign isolation and menu entry.
+## Exercise the live sandbox scene, manual spawn/clear controls, isolation and menu entry.
 func _run() -> void:
 	Wavecontrol.test_enable = true
 	var sandbox: Sandbox = (load("res://scenes/combat_sandbox.tscn") as PackedScene).instantiate()
@@ -100,12 +100,18 @@ func _run() -> void:
 	_check(panel.body.visible, "panel expands again")
 
 	# Test cleanup with actual projectiles and mines, retaining ordinary pickups.
-	sandbox._on_shot()
+	sandbox.ship.shot_timer.advance(2.0)
+	_check(sandbox.ship.fire() and sandbox.ship.primary1_muzzle_flash.visible,
+		"Actual sandbox primary shot creates a muzzle flash")
 	var railgun_shot: RigidBody2D = (load("res://scenes/enemy5_projectile.tscn") as PackedScene).instantiate()
 	var mine: RigidBody2D = (load("res://scenes/enemy6_mine.tscn") as PackedScene).instantiate()
 	sandbox.add_child(railgun_shot)
 	sandbox.add_child(mine)
 	panel._on_clear_pressed()
+	_check(not sandbox.ship.primary1_muzzle_flash.visible
+		and not sandbox.ship.primary1_muzzle_flash.is_processing()
+		and not sandbox.ship.primary1_shot_audio.playing,
+		"Arena clear immediately stops muzzle flash and primary shot audio")
 	await get_tree().process_frame
 	_check(_enemies(sandbox).is_empty() and _pickups(sandbox) == 2,
 		"clear removes enemies without deleting pickups")
@@ -278,7 +284,7 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 		and ship.acceleration == ship.PlayerControlsScript.GLIDE_ACCELERATION
 		and ship.maxoverheat == ship.BASE_HEAT_CAPACITY
 		and ship.healing_timer.wait_time == ship.healdelay
-		and ship.shield_regen_timer.wait_time == 15.0, "All cached stats return to stock")
+		and ship.shield_regen_timer.wait_time == ship.SHIELD_REGEN_SECONDS, "All cached stats return to stock")
 	_check(ship.energy == Sandbox.STARTING_ENERGY and panel.energy_value.value == ship.energy
 		and panel.money_value.value == 0 and sandbox.hud.get_node("money_count").text == "$0"
 		and sandbox.hud.get_node("energy_count").text == str(ship.energy),
@@ -290,7 +296,7 @@ func _test_progression_reset(sandbox: Sandbox) -> void:
 	for child: Node in sandbox.get_children():
 		_check(not child is PlayerBullet, "Old upgraded projectiles are removed")
 	_check(is_equal_approx(sandbox.bullet_speed, Modecontrol.modes[Modecontrol.PRIMARY1]["bullet_speed"])
-		and is_equal_approx(ship.laser_beam.get_node("BlueBand").points[1].y, -1400.0),
+		and is_equal_approx(ship.laser_beam.get_node("BlueBand").points[-1].y, -1400.0),
 		"Live weapon configuration and laser geometry are reset")
 	ship.shot_timer.remaining = 0.0
 	_check(ship.fire(), "Stock gun remains usable after progression reset")
@@ -514,10 +520,22 @@ func _test_navigation() -> void:
 	await tree.process_frame
 	Savecontrol.directory = "user://sandbox_navigation_test_%d" % Time.get_ticks_usec()
 	tree.current_scene.get_node("start_button").pressed.emit()
-	tree.current_scene.campaign_menu._select(1)
+	var chooser: CanvasLayer = tree.current_scene.campaign_menu
+	chooser._select(1)
+	await chooser.transition.finished
+	chooser._confirm_difficulty(1, Savecontrol.NORMAL)
+	var prologue_started: bool = await _wait_for_scene("res://scenes/campaign_prologue.tscn")
+	_check(prologue_started, "New campaign begins with the cinematic")
+	if prologue_started:
+		tree.current_scene._finish()
 	var training_started: bool = await _wait_for_scene("res://scenes/tutorial.tscn")
 	_check(training_started, "First campaign starts isolated flight training")
 	if training_started:
+		tree.current_scene._show_step(tree.current_scene.Step.SHOP)
+		Shopcontrol.set_shop_open(true)
+		_check(Shopcontrol.shopmoney == 500 and Shopcontrol.buy_batch({"hull": 1, "move_speed": 1}),
+			"training shop credits and multiple purchases are available")
+		Shopcontrol.set_shop_open(false)
 		tree.current_scene._finish_training()
 	var campaign_started: bool = await _wait_for_scene("res://scenes/main.tscn")
 	_check(campaign_started, "ordinary campaign still loads through Start")
@@ -525,8 +543,10 @@ func _test_navigation() -> void:
 		while tree.current_scene.hud.powering_up:
 			await tree.process_frame
 		_check(Wavecontrol.wave == 1 and Wavecontrol.can_start_wave()
-			and tree.current_scene.get_node("game_hud/combat_controls").visible,
-			"campaign starts with ordinary controls and fresh wave state")
+			and tree.current_scene.get_node("game_hud/combat_controls").visible
+			and Shopcontrol.shopmoney == 0 and Shopcontrol.upgrade_level("hull") == 0
+			and Shopcontrol.upgrade_level("move_speed") == 0,
+			"campaign starts with ordinary controls, fresh wave state and no practice purchases")
 	Savecontrol.delete_slot(1)
 	DirAccess.remove_absolute(Savecontrol.directory.path_join("last_slot"))
 	DirAccess.remove_absolute(Savecontrol.directory)

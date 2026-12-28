@@ -7,7 +7,7 @@ const float SHOCK_TIME = 0.22;
 const float MAX_WARP = 72.0;
 
 uniform sampler2D battlefield : hint_screen_texture, repeat_disable, filter_nearest;
-uniform vec2 viewport_size = vec2(1700.0, 900.0);
+uniform vec2 viewport_size = vec2(1920.0, 1080.0);
 uniform vec2 shake_pixels = vec2(0.0);
 uniform int lens_count = 0;
 // Each lens contains its logical screen center, exact blast radius and elapsed time.

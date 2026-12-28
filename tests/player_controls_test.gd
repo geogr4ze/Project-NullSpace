@@ -268,6 +268,27 @@ func _test_gameplay_inputs() -> void:
 	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
 	_check(not player.fire_requested, "Passing button does not queue primary fire")
 	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	# Disabled/retracting hitboxes still must not start a shot, even without a hover event.
+	overlay.disabled = true
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(not player.fire_held and not player.fire_requested, "Disabled button cannot fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
+	_send_mouse(MOUSE_BUTTON_RIGHT, true, arena)
+	_check(not player.secondary_alt_active, "Disabled button cannot trigger alternate mode")
+	_send_mouse(MOUSE_BUTTON_RIGHT, false, arena)
+	overlay.disabled = false
+	overlay.mouse_filter = Control.MOUSE_FILTER_PASS
+	overlay.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	overlay.pressed.connect(func() -> void:
+		overlay.disabled = true
+		overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		overlay.position = Vector2(-100, -100)
+	)
+	_send_mouse(MOUSE_BUTTON_LEFT, true, arena)
+	_check(overlay.disabled, "Button press still invokes its GUI action")
+	_check(not player.fire_held and not player.fire_requested, "Moving button cannot leak fire")
+	_send_mouse(MOUSE_BUTTON_LEFT, false, arena)
 	layer.free()
 
 	_test_laser_mobility(player)

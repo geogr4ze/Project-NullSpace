@@ -208,7 +208,7 @@ func _run() -> void:
 		and player._anchor_energy_cost() == Ability.ANCHOR_ENERGY_COST - 1,
 		"Dash and secondary efficiency tracks affect activation values")
 	var beam: Line2D = player.laser_beam.get_node("BlueBand")
-	_check(is_equal_approx(beam.points[1].y, -Shopcontrol.projectile_range(Modecontrol.PRIMARY3))
+	_check(is_equal_approx(beam.points[-1].y, -Shopcontrol.projectile_range(Modecontrol.PRIMARY3))
 		and is_equal_approx(beam.width, 24.0), "Laser range changes but beam width remains fixed")
 	_check(is_equal_approx(Shopcontrol.money_multi, 1.1)
 		and is_equal_approx(Shopcontrol.energy_multi, 1.25), "Resource multipliers update")
@@ -244,6 +244,12 @@ func _run() -> void:
 	_check(is_equal_approx(Shopcontrol.shopmoney, old_money + 110.0), "Kill credits use multiplier")
 	_check(shop.balance_label.text == "$%d" % int(Shopcontrol.shopmoney),
 		"Overlay balance reflects live income")
+	var rounded_before: int = Shopcontrol.shopmoney
+	main._on_money(5)
+	_check(Shopcontrol.shopmoney == rounded_before + 6,
+		"Fractional kill reward rounds to nearest integer after multiplier")
+	_check(shop.balance_label.text == main.hud.get_node("money_count").text,
+		"Shop and HUD show the same rounded balance")
 	shop._on_button_pressed()
 	await shop.transition.finished
 	await get_tree().process_frame

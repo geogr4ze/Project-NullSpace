@@ -14,7 +14,7 @@ const LEGACY_SETTINGS: Dictionary = {
 }
 const DEFAULTS: Dictionary = {
 	"master_volume": 100, "music_volume": 100, "sfx_volume": 100,
-	"fullscreen": false, "resolution": Vector2i(1700, 900), "vsync": true, "fps_limit": 0,
+	"fullscreen": false, "resolution": Vector2i(1920, 1080), "vsync": true, "fps_limit": 0,
 	"particle_density": 100, "glow_intensity": 100, "shake_intensity": 100,
 	"show_fps": false, "damage_numbers": false, "crosshair": true
 }
@@ -47,10 +47,12 @@ var persist: bool = true
 var home_reentry: bool = false
 # One-shot gameplay entry flag; never persisted.
 var gameplay_entry: bool = false
+# One-shot ship-only opening after the prologue; consumed by the destination HUD.
+var prologue_entry: bool = false
 # Runtime-only quote deck shared by successive loading screens.
 var loading_quotes = preload("res://scripts/visuals/loading_quotes.gd").new()
 
-## Capture authored input bindings, initialize audio buses, then load only preferences.
+## Capture authored bindings, initialize audio buses and distance filters, then load preferences.
 ## Headless runs do not read or write the player's real configuration.
 func _ready() -> void:
 	for action: String in ACTIONS:
@@ -58,6 +60,8 @@ func _ready() -> void:
 	persist = DisplayServer.get_name() != "headless"
 	_ensure_bus("Music")
 	_ensure_bus("SFX")
+	_ensure_distance_bus("SFXMid", 4600.0)
+	_ensure_distance_bus("SFXFar", 1900.0)
 	if persist:
 		load_preferences()
 	else:
@@ -114,6 +118,20 @@ func _ensure_bus(bus_name: String) -> void:
 	var index: int = AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, bus_name)
 	AudioServer.set_bus_send(index, "Master")
+
+
+## Create a shared low-pass distance bus routed through the existing SFX volume/mute control.
+## Cutoff is in Hz; retain any previously configured bus rather than duplicate its effects.
+func _ensure_distance_bus(bus_name: String, cutoff: float) -> void:
+	if AudioServer.get_bus_index(bus_name) >= 0:
+		return
+	_ensure_bus(bus_name)
+	var index: int = AudioServer.get_bus_index(bus_name)
+	AudioServer.set_bus_send(index, "SFX")
+	var filter: AudioEffectLowPassFilter = AudioEffectLowPassFilter.new()
+	filter.cutoff_hz = cutoff
+	filter.resonance = 0.5
+	AudioServer.add_bus_effect(index, filter)
 
 
 ## Convert linear sliders to decibels; zero explicitly mutes the corresponding bus.

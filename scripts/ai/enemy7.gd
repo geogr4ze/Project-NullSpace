@@ -22,7 +22,6 @@ const FIRING_SHAKE_HZ: float = 13.0
 const LASER_MUZZLE: Vector2 = Vector2(57.0, 0.0)
 const DEFENSE_MIN_RANGE: float = 350.0
 const DEFENSE_MAX_RANGE: float = 500.0
-const DEFENSE_PLAYFIELD_MARGIN: float = 64.0
 
 enum State { SEEK, PULL, ABSORB, CHARGE, FIRE, ENHANCE, ALIGN }
 var state: State = State.SEEK
@@ -47,9 +46,9 @@ func _ready() -> void:
 	beam_shape.size = Vector2(LASER_LENGTH, LASER_WIDTH)
 	z_index = 1
 
-## Return true only below a quarter of maximum hull HP.
+## Return true only below half of maximum hull HP.
 func enhancing() -> bool:
-	return float(ship.health) < ship.hpbar.max_value * 0.25
+	return float(ship.health) < ship.hpbar.max_value * 0.5
 
 ## Advance the state machine with nonnegative physics time. Owns the Harvester's movement,
 ## aim, collection and special attacks, but uses the shared external-motion handling.
@@ -82,7 +81,6 @@ func tick(delta: float) -> void:
 					stored = 0
 					ship.repulsion_velocity -= Vector2.RIGHT.rotated(ship.rotation) * RECOIL
 					_enter(State.FIRE)
-					Sfxcontrol.play_cue("enemy7")
 					damage_elapsed = LASER_TICK
 					firing_delta = 0.0
 		State.FIRE:
@@ -124,7 +122,7 @@ func _steer_into_playfield(delta: float) -> bool:
 		return false
 	var arena: Rect2 = defensive_arena()
 	var current: Vector2 = ship.global_position
-	var inward: Vector2 = current.clamp(arena.position, arena.end)
+	var inward: Vector2 = ship._clamp_hull_goal(current, arena)
 	if current.is_equal_approx(inward):
 		return false
 	if state != State.SEEK:
@@ -156,7 +154,7 @@ func on_capture_broken(released_pickup: Node2D) -> void:
 	visual.update_art(stored, state, 0.0, ship.skin.self_modulate)
 	queue_redraw()
 
-## Interrupt a committed beam below 25% hull immediately, discarding its remaining damage time.
+## Interrupt a committed beam below 50% hull immediately, discarding its remaining damage time.
 ## The three cells already spent are not refunded. Returns true only when firing was cancelled.
 func cancel_laser_if_critical() -> bool:
 	if state != State.FIRE or not enhancing():
@@ -171,11 +169,17 @@ func cancel_laser_if_critical() -> bool:
 ## No resource changes are implicit.
 func _enter(next: State) -> void:
 	if state == State.FIRE and next != State.FIRE:
+		Signalbus.combat_sound.emit(&"enemy7_beam_stop", ship.global_position, ship)
 		_release_beam_contact()
 		damage_elapsed = 0.0
 		visual.position = Vector2.ZERO
 	state = next
 	elapsed = 0.0
+	var cue: StringName = {State.PULL: &"enemy7_pull", State.ABSORB: &"enemy7_absorb",
+		State.CHARGE: &"enemy7_charge", State.FIRE: &"enemy7_beam",
+		State.ENHANCE: &"enemy7_buff"}.get(next, &"")
+	if cue != &"":
+		Signalbus.combat_sound.emit(cue, ship.global_position, ship)
 
 ## Search for energy while in range, or reposition the defensive Harvester into its
 ## preferred distance band. Existing align/pull states still coast to rest.
@@ -211,23 +215,16 @@ func _seek(delta: float) -> void:
 	var desired: Vector2 = offset.normalized() * ship.speed
 	if defensive:
 		desired = defensive_velocity
+	desired = ship._brake_at_edge(desired, defensive_arena())
 	ship.motion_velocity = PlayerControls.glide_velocity(
 		ship.motion_velocity, desired, ship.player.acceleration, delta
 	)
 	_face(ship.player.global_position, delta)
 
-## Return the visible playfield in world coordinates, inset enough to fit the ship.
-## Used for both entry and Stage 2 bounds.
-## On small viewports reduce the margin so the safe rectangle remains nonempty.
+## Return the shared half-visible hull side limits for entry and both attack stages.
+## Corner targets and physical motion also use the shared hull bevel.
 func defensive_arena() -> Rect2:
-	var inverse: Transform2D = ship.get_canvas_transform().affine_inverse()
-	var view: Rect2 = get_viewport_rect()
-	var world: Rect2 = Rect2(inverse * view.position, Vector2.ZERO)
-	for corner: Vector2 in [Vector2(view.end.x, view.position.y),
-		Vector2(view.position.x, view.end.y), view.end]:
-		world = world.expand(inverse * corner)
-	var margin: float = minf(DEFENSE_PLAYFIELD_MARGIN, minf(world.size.x, world.size.y) * 0.45)
-	return world.grow(-margin)
+	return ship._hull_arena()
 
 
 ## Return the Stage 2 desired velocity, seeking only when outside the preferred band.
@@ -236,7 +233,7 @@ func defensive_arena() -> Rect2:
 func _defensive_velocity() -> Vector2:
 	var arena: Rect2 = defensive_arena()
 	var current: Vector2 = ship.global_position
-	var safe_position: Vector2 = current.clamp(arena.position, arena.end)
+	var safe_position: Vector2 = ship._clamp_hull_goal(current, arena)
 	if not current.is_equal_approx(safe_position):
 		return current.direction_to(safe_position) * ship.speed
 	var player_position: Vector2 = ship.player.global_position
@@ -257,17 +254,18 @@ func _retreat_goal(arena: Rect2, current: Vector2, player_position: Vector2) -> 
 	if away.is_zero_approx():
 		away = Vector2.RIGHT.rotated(ship.global_rotation)
 	var preferred: float = (DEFENSE_MIN_RANGE + DEFENSE_MAX_RANGE) * 0.5
-	var radial: Vector2 = (player_position + away * preferred).clamp(arena.position, arena.end)
+	var radial: Vector2 = ship._clamp_hull_goal(player_position + away * preferred, arena)
 	if radial.distance_to(player_position) >= DEFENSE_MIN_RANGE:
 		return radial
 	var best: Vector2 = current
 	var best_distance: float = current.distance_to(player_position)
 	var best_travel: float = INF
+	# World-fixed candidates prevent symmetric edge escapes from changing sides
+	# every tick as the Harvester's radial heading changes by a tiny amount.
 	for index: int in 16:
-		var direction: Vector2 = away.rotated(TAU * float(index) / 16.0)
-		var candidate: Vector2 = (player_position + direction * preferred).clamp(
-			arena.position, arena.end
-		)
+		var direction: Vector2 = Vector2.from_angle(TAU * float(index) / 16.0)
+		var candidate: Vector2 = ship._clamp_hull_goal(
+			player_position + direction * preferred, arena)
 		var distance: float = candidate.distance_to(player_position)
 		var travel: float = current.distance_squared_to(candidate)
 		if distance >= DEFENSE_MIN_RANGE:
@@ -280,26 +278,6 @@ func _retreat_goal(arena: Rect2, current: Vector2, player_position: Vector2) -> 
 			best_distance = distance
 	# On a view too small for the band, avoid pointlessly trying to force a retreat.
 	return best
-
-
-## Constrain Stage 2 motion (including stun and external impulses) to the safe arena.
-## If damage triggered Stage 2 while already outside, permit inward travel without
-## teleporting, but never allow a step farther out. Discard blocked outward momentum.
-func constrain_defensive_motion(previous: Vector2) -> void:
-	if not enhancing():
-		return
-	var arena: Rect2 = defensive_arena()
-	var low: Vector2 = arena.position.min(previous)
-	var high: Vector2 = arena.end.max(previous)
-	var current: Vector2 = ship.global_position
-	var bounded: Vector2 = current.clamp(low, high)
-	if not is_equal_approx(bounded.x, current.x):
-		ship.motion_velocity.x = 0.0
-		ship.repulsion_velocity.x = 0.0
-	if not is_equal_approx(bounded.y, current.y):
-		ship.motion_velocity.y = 0.0
-		ship.repulsion_velocity.y = 0.0
-	ship.global_position = bounded
 
 
 ## Return the nearest unclaimed, live energy pickup within 1000 world pixels, if any.
@@ -372,7 +350,7 @@ func _strongest_ally() -> Node2D:
 	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
 		if node == ship or not node.alive or node.is_queued_for_deletion():
 			continue
-		if node.type == Wavecontrol.ENEMY7 or node.enhancement_active:
+		if node.type in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8] or node.enhancement_active:
 			continue
 		var threat: float = float(Wavecontrol.enemies[node.type]["threat"])
 		var max_hp: float = node.hpbar.max_value
