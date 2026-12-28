@@ -314,7 +314,7 @@ func _save_wave(completed: int) -> void:
 
 ## Save a confirmed transaction only between waves, after all changes have reached the ship.
 func _save_purchase() -> void:
-	Signalbus.combat_sound.emit(&"upgrade", ship.global_position, ship)
+	InterfaceAudio.play_cue(&"confirm")
 	if not Wavecontrol.wave_active and not run_finished:
 		_save_state(Wavecontrol.wave)
 

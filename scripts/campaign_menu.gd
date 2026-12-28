@@ -160,6 +160,7 @@ func _choose_difficulty(slot: int) -> void:
 		var choice: Button = Button.new()
 		choice.text = Savecontrol.DIFFICULTY_NAMES[mode]
 		choice.custom_minimum_size.x = 150.0
+		choice.set_meta("ui_sound", &"confirm")
 		choice.pressed.connect(_confirm_difficulty.bind(slot, mode))
 		row.add_child(choice)
 		var description: Label = Label.new()
@@ -261,6 +262,7 @@ func _confirm_delete(slot: int) -> void:
 	remove.text = "Delete permanently"
 	remove.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	remove.add_theme_color_override("font_color", Color("#f09494"))
+	remove.set_meta("ui_sound", &"confirm")
 	remove.pressed.connect(_delete.bind(slot))
 	buttons.add_child(remove)
 	cancel.grab_focus()

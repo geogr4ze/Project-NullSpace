@@ -27,6 +27,7 @@ Wavecontrol="*res://scripts/autoload/wavecontrol.gd"
 Shopcontrol="*res://scripts/autoload/shopcontrol.gd"
 Savecontrol="*res://scripts/autoload/savecontrol.gd"
 Settingscontrol="*res://scripts/autoload/settingscontrol.gd"
+InterfaceAudio="*res://scripts/audio/interface_audio.gd"
 
 [display]
 

@@ -355,6 +355,7 @@ func _clear_combat_input() -> void:
 func _on_shop_open_changed(open: bool) -> void:
 	if open:
 		_clear_combat_input()
+		primary1_shot_audio.stop_thruster()
 		aim_indicator.hide()
 	else:
 		aim_indicator.show()
@@ -365,6 +366,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_clear_combat_input()
 		if is_node_ready():
+			primary1_shot_audio.stop_thruster()
 			_set_crosshair(what != NOTIFICATION_PAUSED and not death
 				and not get_tree().paused and not Shopcontrol.shop_open)
 	elif what == NOTIFICATION_UNPAUSED and is_node_ready() and not death:
@@ -1234,6 +1236,7 @@ func _tractor_velocity() -> Vector2:
 ## independently of the player's steering, even during a dash or stationary charge.
 func handle_movement(delta: float) -> void:
 	_advance_harvester_mobility(delta)
+	var thrust_level: float = 0.0
 	if dashing:
 		_move_dash(delta)
 	elif secondary_charging:
@@ -1252,10 +1255,16 @@ func handle_movement(delta: float) -> void:
 		if Modecontrol.mode == Modecontrol.PRIMARY3 and fire_held and not primary3_overheated:
 			movement_speed *= LASER_MOVE_MULTIPLIER
 		var target_velocity: Vector2 = movement_direction * movement_speed
+		# Propulsion sound follows commanded thrust and builds with the normal glide speed.
+		# External force and dash travel cannot activate the normal engine cue.
+		var speed_fraction: float = clampf(velocity.length() / maxf(movement_speed, 1.0),
+			0.0, 1.0)
+		thrust_level = movement_direction.length() * lerpf(0.45, 1.0, speed_fraction)
 		velocity = PlayerControlsScript.glide_velocity(
 			velocity, target_velocity, acceleration, delta
 		)
 		move_and_slide()
+	primary1_shot_audio.set_thrust_level(thrust_level)
 	if not dashing and not tractor_pulls.is_empty():
 		move_and_collide(_tractor_velocity() * delta)
 	if not spear_knockback.is_zero_approx():

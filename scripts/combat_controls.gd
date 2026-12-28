@@ -51,6 +51,7 @@ func _ready() -> void:
 		tab_shown[tab] = true
 		tab_hovered[tab] = false
 	for button: Button in [$%play_button, $%autoplay_button, $%shop_button]:
+		button.set_meta("ui_sound", &"")
 		click_bases[button] = button.scale
 		var glyph := Node2D.new()
 		glyph.name = "Glyph"
@@ -289,6 +290,7 @@ func _on_wave_started(_wave: int) -> void:
 
 ## Animate button scale on click, replacing any existing click tween.
 func clicked(button: Control) -> void:
+	InterfaceAudio.play_cue(&"click")
 	if click_tweens.has(button):
 		var previous: Tween = click_tweens[button]
 		if previous.is_valid():

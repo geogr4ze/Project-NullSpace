@@ -192,6 +192,7 @@ func _build_menu() -> void:
 	content.add_child(tabs)
 	for tab: String in TABS:
 		var button: Button = _button(TAB_NAMES[tab], _select_tab.bind(tab))
+		button.set_meta("ui_sound", &"")
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tabs.add_child(button)
@@ -392,6 +393,7 @@ func _input(event: InputEvent) -> void:
 			capture_action = ""
 			_populate()
 			notice.text = message
+			InterfaceAudio.play_cue(&"confirm" if message.is_empty() else &"invalid")
 		else:
 			return
 		get_viewport().set_input_as_handled()
@@ -447,15 +449,16 @@ func _select_tab(tab: String) -> void:
 			tab_buttons[name].set_pressed_no_signal(name == active_tab)
 		return
 	tab_changing = true
+	InterfaceAudio.play_cue(&"tab")
 	content_blocker.show()
 	capture_action = ""
-	content_tween = Hologram.animate(self, _set_content_reveal, content_fraction, 0.0)
+	content_tween = Hologram.animate(self, _set_content_reveal, content_fraction, 0.0, false)
 	await content_tween.finished
 	active_tab = tab
 	_populate()
 	animate_setting_values = true
 	_set_content_reveal(0.0)
-	content_tween = Hologram.animate(self, _set_content_reveal, 0.0, 1.0)
+	content_tween = Hologram.animate(self, _set_content_reveal, 0.0, 1.0, false)
 	await content_tween.finished
 	animate_setting_values = false
 	tab_changing = false
@@ -527,6 +530,7 @@ func _populate() -> void:
 		footer.add_child(cancel)
 		cancel.grab_focus()
 		var quit: Button = _button("Quit", _confirm_exit)
+		quit.set_meta("ui_sound", &"confirm")
 		quit.add_theme_color_override("font_color", Color("#f09494"))
 		quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		footer.add_child(quit)
@@ -546,6 +550,7 @@ func _populate() -> void:
 		cancel.grab_focus()
 		var confirm: Button = _button("Reset settings" if confirm_reset else "Return to main menu",
 			_confirm_reset if confirm_reset else _confirm_home)
+		confirm.set_meta("ui_sound", &"confirm")
 		confirm.add_theme_color_override("font_color", Color("#f09494"))
 		footer.add_child(confirm)
 		return

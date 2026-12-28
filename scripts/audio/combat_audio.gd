@@ -157,6 +157,9 @@ var primary_voices: Array[Voice] = []
 var dash_charge_voice: Voice
 var dash_launch_voice: Voice
 var laser_voice: Voice
+var thruster_voice: Voice
+var thrust_target: float = 0.0
+var thrust_level: float = 0.0
 var laser_active: bool = false
 var loop_samples: Dictionary = {}
 var world_voices: Array[Voice] = []
@@ -186,6 +189,8 @@ func _ready() -> void:
 	dash_charge_voice = _make_voice(true)
 	dash_launch_voice = _make_voice(true)
 	laser_voice = _make_voice(true)
+	thruster_voice = _make_voice(true)
+	loop_samples[&"thruster"] = _loop_sample(preload("res://assets/audio/player_thruster.wav"))
 	loop_samples[&"primary3"] = _loop_sample(preload("res://assets/audio/primary3_loop.wav"))
 	for id: StringName in WORLD_LOOPS:
 		loop_samples[id] = _loop_sample(WORLD_SOUNDS[id].stream)
@@ -264,6 +269,37 @@ func set_laser_active(active: bool, direction: Vector2 = Vector2.ZERO) -> void:
 		laser_voice.source = null
 		_start_voice(voice, preload("res://assets/audio/primary3_stop.wav"),
 			global_position + offset, self, -7.0, 1, &"SFX")
+
+
+## Set the requested propulsion intensity in [0, 1]; zero means no commanded thrust.
+## This changes only the cosmetic audio target and never reads external knockback velocity.
+func set_thrust_level(level: float) -> void:
+	thrust_target = clampf(level, 0.0, 1.0)
+
+
+## Smoothly ramp an independently pooled loop's gain and pitch with active thrust.
+## Stop only after fading to zero; gliding, tractor displacement and recoil are silent.
+func _update_thruster(delta: float) -> void:
+	thrust_level = move_toward(thrust_level, thrust_target,
+		delta * (3.0 if thrust_target > thrust_level else 5.0))
+	if thrust_level <= 0.0:
+		stop_thruster()
+		return
+	if not thruster_voice.node.playing:
+		_start_voice(thruster_voice, loop_samples[&"thruster"], global_position,
+			self, -48.0, 1, &"SFX", false)
+	thruster_voice.node.volume_db = lerpf(-48.0, -19.0, thrust_level)
+	thruster_voice.node.pitch_scale = lerpf(0.86, 1.18, thrust_level)
+	_update_voice(thruster_voice, false)
+
+
+## Immediately clear the propulsion loop during pause, focus loss, death or arena reset.
+func stop_thruster() -> void:
+	thrust_level = 0.0
+	thrust_target = 0.0
+	if thruster_voice != null:
+		thruster_voice.node.stop()
+		thruster_voice.source = null
 
 
 ## Start the approved dash charge cue at the player, retaining pitch with a fixed gain.
@@ -381,6 +417,7 @@ func _process(delta: float) -> void:
 	_update_voice(dash_charge_voice, false)
 	_update_voice(dash_launch_voice, false)
 	_update_voice(laser_voice, false)
+	_update_thruster(delta)
 	for voice: Voice in world_voices:
 		_update_voice(voice, true)
 
@@ -409,6 +446,7 @@ func _update_voice(voice: Voice, world: bool) -> void:
 ## Stop primary, dash and world voices and clear cooldown/source state on death or sandbox reset.
 ## Reusable players remain available for the next valid shot.
 func stop() -> void:
+	stop_thruster()
 	laser_active = false
 	if laser_voice != null:
 		laser_voice.node.stop()

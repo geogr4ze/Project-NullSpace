@@ -17,9 +17,13 @@ func _run() -> void:
 	var root: Window = get_tree().root
 	var audio: CombatAudio = game.ship.primary1_shot_audio
 	var voices: Array[Node] = root.find_children("*", "AudioStreamPlayer2D", true, false)
-	var expected_count: int = audio.max_polyphony + audio.WORLD_POLYPHONY + 3
+	var expected_count: int = audio.max_polyphony + audio.WORLD_POLYPHONY + 4
 	var passed: bool = not ProjectSettings.has_setting("autoload/Sfxcontrol")
-	passed = passed and root.find_children("*", "AudioStreamPlayer", true, false).is_empty()
+	var ui_voices: Array[Node] = root.find_children("*", "AudioStreamPlayer", true, false)
+	passed = passed and ui_voices.size() == InterfaceAudio.ACTION_VOICES + 1
+	for voice: AudioStreamPlayer in ui_voices:
+		passed = passed and InterfaceAudio.is_ancestor_of(voice) and not voice.autoplay
+		passed = passed and voice.bus == &"SFX" and not voice.stream is AudioStreamGenerator
 	passed = passed and voices.size() == expected_count
 	for voice: AudioStreamPlayer2D in voices:
 		passed = passed and audio.is_ancestor_of(voice) and not voice.playing
@@ -39,6 +43,17 @@ func _run() -> void:
 	Signalbus.combat_sound.emit(&"enemy8_tractor_stop", game.ship.global_position, game.ship)
 	passed = passed and not audio.world_voices[0].node.playing
 	passed = passed and audio.WORLD_SOUNDS[&"penetration"].stream != audio.WORLD_SOUNDS[&"shield_impact"].stream
+	audio.set_thrust_level(1.0)
+	audio._process(0.1)
+	var low_gain: float = audio.thruster_voice.node.volume_db
+	var low_pitch: float = audio.thruster_voice.node.pitch_scale
+	passed = passed and audio.thruster_voice.node.playing
+	audio._process(0.4)
+	passed = passed and audio.thruster_voice.node.volume_db > low_gain
+	passed = passed and audio.thruster_voice.node.pitch_scale > low_pitch
+	audio.set_thrust_level(0.0)
+	audio._process(0.25)
+	passed = passed and not audio.thruster_voice.node.playing
 	game.free()
 	passed = passed and root.find_children("*", "AudioStreamPlayer2D", true, false).is_empty()
 	if not passed:

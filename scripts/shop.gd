@@ -122,6 +122,7 @@ func _ready() -> void:
 	footer.add_child(pending_label)
 	purchase_button = Button.new()
 	purchase_button.text = "Purchase"
+	purchase_button.set_meta("ui_sound", &"")
 	purchase_button.pressed.connect(_confirm_purchase)
 	footer.add_child(purchase_button)
 	items = VBoxContainer.new()
@@ -211,6 +212,7 @@ func _select(tab: String) -> void:
 	if tab == active_tab:
 		tab_buttons[tab].set_pressed_no_signal(true)
 		return
+	InterfaceAudio.play_cue(&"tab")
 	_save_navigation()
 	active_tab = tab
 	_refresh()
@@ -303,6 +305,7 @@ func _refresh() -> void:
 			continue
 		var button: Button = Button.new()
 		button.text = Shopcontrol.TAB_NAMES[tab]
+		button.set_meta("ui_sound", &"")
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
 		button.button_pressed = tab == active_tab
@@ -499,6 +502,7 @@ func _confirm_purchase() -> void:
 	purchase_in_progress = true
 	var bought: bool = Shopcontrol.buy_batch(selection)
 	if not bought:
+		InterfaceAudio.play_cue(&"invalid")
 		pending = selection
 	_rebuild_preserving_scroll()
 	purchase_in_progress = false
