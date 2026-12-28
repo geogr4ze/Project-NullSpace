@@ -62,6 +62,19 @@ def relay_cells(state: int) -> tuple[np.ndarray, float]:
     return points, math.hypot(3, 3) / 2 + math.hypot(2.0, 2.0) + 1.5
 
 
+def dreadnaught_cells() -> tuple[np.ndarray, float]:
+    """Return the union of the boss's authored opaque four-pixel hull rectangles."""
+    source = (ROOT / "scripts/visuals/enemy8_visual.gd").read_text()
+    rects = re.findall(r"Rect2i\((-?\d+), (-?\d+), (\d+), (\d+)\)",
+                       source.split("const DARK")[0])
+    cells = set()
+    for raw in rects:
+        x, y, w, h = map(int, raw)
+        cells.update((i, j) for i in range(x, x+w) for j in range(y, y+h))
+    points = np.array([(4*(x+0.5), 4*(y+0.5)) for x, y in cells])
+    return points, math.hypot(4, 4) / 2 + math.hypot(2, 2)
+
+
 def required_limits(frames: list[tuple[np.ndarray, float]]) -> tuple[int, int]:
     """Return safe integer side and diagonal distances for all frames and rotations.
 
@@ -87,9 +100,11 @@ def main() -> None:
     """Verify the checked-in runtime constants; exit nonzero on any unsafe margin."""
     source = (ROOT / "scripts/combat/enemy_hull_bounds.gd").read_text()
     constants = [(int(a), int(b)) for a, b in re.findall(r"Vector2i\((\d+), (\d+)\)", source)]
-    assert len(constants) == 7
-    for enemy in range(1, 8):
-        if enemy == 7:
+    assert len(constants) == 8
+    for enemy in range(1, 9):
+        if enemy == 8:
+            frames = [dreadnaught_cells()]
+        elif enemy == 7:
             frames = [relay_cells(state) for state in range(3)]
         else:
             assets = ROOT / "assets/enemies"

@@ -12,7 +12,7 @@ var wave: int = 1
 const max_wave: int = 50
 var spawnrate: float = 0.01 # in seconds
 # Enemy types must be declared before the initial value.
-enum {ENEMY1 = 0, ENEMY2, ENEMY3, ENEMY4, ENEMY5, ENEMY6, ENEMY7}
+enum {ENEMY1 = 0, ENEMY2, ENEMY3, ENEMY4, ENEMY5, ENEMY6, ENEMY7, ENEMY8}
 var enemy: int = ENEMY1
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
@@ -60,6 +60,10 @@ var enemies: Dictionary = {
 	ENEMY7: {
 		"id": "enemy7", "threat": 10, "enemy_speed": 23.0 / 60.0,
 		"score": 30, "reward": 45, "health": 200, "enemy_skin": "enemy7"
+	},
+	ENEMY8: {
+		"id": "enemy8", "threat": 75, "enemy_speed": 35.0 / 60.0,
+		"score": 150, "reward": 250, "health": 650, "enemy_skin": "enemy8"
 	}
 }
  
@@ -277,7 +281,7 @@ func test_spawn() -> void:
 
 
 const DISPLAY_NAMES: Array[String] = [
-	"Sentinel", "Razor Wing", "Conduit", "Bastion", "S.P.E.A.R.", "O.R.B.", "R.U.I.N."
+	"Sentinel", "Razor Wing", "Conduit", "Bastion", "S.P.E.A.R.", "O.R.B.", "R.U.I.N.", "DREADNAUGHT"
 ]
 
 ## Resolve a stable enemy ID to its current display name; unknown IDs use the provided fallback.

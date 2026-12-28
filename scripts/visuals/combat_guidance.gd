@@ -10,7 +10,8 @@ const ENEMY_TIPS: Array[String] = [
 	"A massive shield signature approaches. Flank its protected side or disrupt the shield.",
 	"Long-range targeting detected. Watch for the warning and evade the railgun's line of fire.",
 	"Unstable void signatures ahead. Stay clear of mines and their blast radius.",
-	"Something is consuming our energy. Break its pickup bubbles and evade the beam."
+	"Something is consuming our energy. Break its pickup bubbles and evade the beam.",
+	"Capital ship detected. Target its exposed crystal or disable the tractor and mine systems."
 ]
 const WEAPON_TIPS: Dictionary = {
 	"unlock_primary2": [

@@ -69,7 +69,7 @@ func explosion() -> void:
 	if not primed:
 		return
 	primed = false
-	Signalbus.combat_sound.emit(&"explosion", global_position, self)
+	Signalbus.combat_sound.emit(&"enemy6_explosion", global_position, self)
 	remove_from_group("armed_mines")
 	mine_glow.hide()
 	$Node2D.visible = false

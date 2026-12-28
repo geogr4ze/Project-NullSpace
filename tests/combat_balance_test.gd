@@ -120,9 +120,9 @@ func _test_tanks(arena: Node2D, player: Player, center: Vector2) -> void:
 			"Parallel shots originate from distinct cockpit antennas")
 		var shot_audio: AudioStreamPlayer2D = player.primary1_shot_audio.world_voices[0].node
 		_check(shot_audio.playing and shot_audio.stream.resource_path
-			== "res://assets/audio/primary1_shot.wav"
+			== "res://assets/audio/enemy4_shot.wav"
 			and shot_audio.global_position.distance_to(tank.tank_muzzles[0].global_position)
-				< 0.01, "Tank retains the existing positional Ion Blaster sound")
+				< 0.01, "Tank uses its own positional firing cue")
 		player.shield_act = false
 		var before: int = player.health
 		for bullet: EnemyBullet in shots:

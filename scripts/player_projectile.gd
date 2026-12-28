@@ -336,7 +336,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	if (previous_position.distance_squared_to(current_position) < 0.01
 		or (get_tree().get_node_count_in_group("enemy_tanks") == 0
-			and get_tree().get_node_count_in_group("energy_bubbles") == 0)):
+			and get_tree().get_node_count_in_group("energy_bubbles") == 0
+			and get_tree().get_node_count_in_group("enemy_bosses") == 0)):
 		previous_position = current_position
 		return
 	var excluded: Array[RID] = [get_rid()]
@@ -365,7 +366,8 @@ func _physics_process(_delta: float) -> void:
 				excluded.append(hit_area.get_rid())
 				continue
 		if target != null and target.has_method("intercept_projectile") and (
-			target.is_in_group("enemy_tanks") or (target.has_method("is_energy_bubble_active")
+			target.is_in_group("enemy_tanks") or target.is_in_group("enemy_bosses")
+			or (target.has_method("is_energy_bubble_active")
 				and target.is_energy_bubble_active())
 		):
 			if hit_area.name == "TankShield":
@@ -390,19 +392,21 @@ func spawn_shield_impact(impact: Vector2, outward: Vector2 = Vector2.ZERO,
 	if direction.is_zero_approx():
 		direction = Vector2.DOWN.rotated(global_rotation)
 	Impact.spawn(get_parent(), impact, direction, Impact.PIXEL_BLUE, damage, true, breaking)
-	Signalbus.combat_sound.emit(&"impact", impact, null)
+	Signalbus.combat_sound.emit(&"shield_break" if breaking else &"shield_impact", impact, null)
 
 
 ## Emit directional blue debris and positional audio on a registered standard hull contact.
 ## The cosmetic node survives a spent shot without changing its remaining pierce.
 func spawn_hull_impact(impact: Vector2) -> void:
-	if weapon_mode != Modecontrol.PRIMARY1 or not is_inside_tree():
+	if not is_inside_tree():
+		return
+	Signalbus.combat_sound.emit(&"penetration" if pierce > 0 else &"impact", impact, null)
+	if weapon_mode != Modecontrol.PRIMARY1:
 		return
 	var heading: Vector2 = linear_velocity.normalized()
 	if heading.is_zero_approx():
 		heading = Vector2.UP.rotated(global_rotation)
 	Impact.spawn(get_parent(), impact, heading, Impact.PIXEL_BLUE, damage, false)
-	Signalbus.combat_sound.emit(&"impact", impact, null)
 
 
 ## Stop the expired shot's movement, damage and threat tracking immediately.

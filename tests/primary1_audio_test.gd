@@ -12,7 +12,7 @@ func _ready() -> void:
 	call_deferred("_run")
 
 
-## Verify spatial V4 playback, recoil, rejected shots, other modes, distance cues and resets.
+## Verify spatial dry playback, recoil, rejected shots, other modes, distance cues and resets.
 ## Uses the real player scene with manual cooldown advancement to avoid timing races.
 ## Exits the test process with a nonzero status if any assertion fails.
 func _run() -> void:
@@ -27,9 +27,10 @@ func _run() -> void:
 	_check(audio.stream is AudioStreamWAV, "Primary1 uses the authored WAV resource")
 	_check(audio.stream.resource_path == "res://assets/audio/primary1_shot.wav",
 		"Primary1 loads the selected sound asset")
-	_check(is_equal_approx(audio.stream.get_length(), 0.8), "Loads the 0.8-second V4 shot")
+	_check(audio.stream.get_length() > 0.15 and audio.stream.get_length() < 0.6,
+		"Loads the short dry Ion Blaster shot")
 	_check(not (audio.stream as AudioStreamWAV).stereo,
-		"V4 imports as centered mono for balanced positional panning")
+		"Ion Blaster imports as centered mono for balanced positional panning")
 	_check(audio.max_polyphony >= 3, "Enough voices for fully upgraded automatic fire")
 	_check(not audio.playing and audio.primary_voices.size() == audio.max_polyphony, "No sound plays on scene entry")
 
@@ -103,9 +104,14 @@ func _run() -> void:
 	for mode: int in [Modecontrol.PRIMARY2, Modecontrol.PRIMARY3]:
 		Modecontrol.set_mode(mode)
 		player.shot_timer.advance(2.0)
-		_check(player.fire() and not audio.playing
-			and player.velocity.is_equal_approx(previous_velocity),
-			"Other modes get neither primary1 audio nor its recoil")
+		audio.stop()
+		_check(player.fire() and player.velocity.is_equal_approx(previous_velocity),
+			"Other modes do not apply Ion Blaster recoil")
+		if mode == Modecontrol.PRIMARY2:
+			_check(audio.playing and audio.primary_voices[0].node.stream.resource_path
+				== "res://assets/audio/primary2_shot.wav", "Wave has its own firing cue")
+		else:
+			_check(not audio.playing, "Laser audio follows continuous firing transitions")
 
 	Modecontrol.set_mode(Modecontrol.PRIMARY1)
 	player.shot_timer.advance(2.0)

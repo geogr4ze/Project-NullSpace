@@ -125,7 +125,7 @@ func _test_blast(main: Node2D, player: Player) -> void:
 	mine.intercept_projectile(shot)
 	var explosion_audio: AudioStreamPlayer2D = audio.world_voices[1].node
 	_check(explosion_audio.playing
-		and explosion_audio.stream.resource_path == "res://assets/audio/combat_explosion.wav"
+		and explosion_audio.stream.resource_path == "res://assets/audio/enemy6_explosion.wav"
 		and explosion_audio.global_position.distance_to(center) < 0.01,
 		"Actual mine detonation emits a positional explosion at its center")
 	mine.blast_tween.pause()

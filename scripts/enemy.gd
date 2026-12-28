@@ -10,6 +10,7 @@ const PlayerControlsScript = preload("res://scripts/combat/player_controls.gd")
 const StunSparks = preload("res://scripts/visuals/stun_sparks.gd")
 const Primary1Flash = preload("res://scripts/visuals/primary1_muzzle_flash.gd")
 const RailgunMuzzleFlash = preload("res://scripts/visuals/enemy5_muzzle_flash.gd")
+const Dreadnaught = preload("res://scripts/ai/enemy8.gd")
 const Harvester = preload("res://scripts/ai/enemy7.gd")
 const EnhancedTankShield = preload("res://scripts/visuals/enemy4_enhanced_shield.gd")
 const BuffParticles = preload("res://scripts/visuals/enemy7_buff_particles.gd")
@@ -32,6 +33,7 @@ const ENHANCED_RAILGUN_SPEED: float = 1.5
 const ENHANCED_SHIELD_HEALTH: float = 1.5
 
 var harvester: Harvester
+var dreadnaught: Dreadnaught
 var enhancement_active: bool = false
 var enhancement_remaining: float = 0.0
 var enhancement_base_health: int = 0
@@ -198,7 +200,13 @@ func _ready():
 		$RailgunCollision.shape,
 		$MineShipCollision.shape
 	]
-	if type == Wavecontrol.ENEMY7:
+	if type == Wavecontrol.ENEMY8:
+		skin.hide()
+		ship_glow.hide()
+		dreadnaught = Dreadnaught.new()
+		add_child(dreadnaught)
+		add_to_group("enemy_bosses")
+	elif type == Wavecontrol.ENEMY7:
 		skin.hide()
 		ship_glow.hide()
 		harvester = Harvester.new()
@@ -225,7 +233,7 @@ func _ready():
 		railgun_warning_line.draw.connect(_draw_railgun_warning)
 		railgun_warning_line.hide()
 		add_child(railgun_warning_line)
-	if type not in [Wavecontrol.ENEMY6, Wavecontrol.ENEMY7]:
+	if type not in [Wavecontrol.ENEMY6, Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 		skin.play()
 	hpbar.self_modulate.a = 0
 	cover_lane = int(get_instance_id() % 5) - 2
@@ -251,7 +259,7 @@ func _apply_enemy_stats(enemy: int) -> void:
 	# Multiplying after the random variation makes each Speed enemy precisely
 	# 1.5x as fast as the same spawn would have been previously.
 	speed *= float(Wavecontrol.enemies[enemy].get("speed_multiplier", 1.0))
-	if enemy == Wavecontrol.ENEMY7:
+	if enemy in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 		# Use the registered fixed speed for consistent Harvester balance.
 		speed = float(Wavecontrol.enemies[enemy]["enemy_speed"]) * 60.0
 
@@ -290,6 +298,9 @@ func _physics_process(delta: float) -> void:
 	_advance_tank_shield_transition(delta - shield_delay_step)
 	if is_instance_valid(harvester):
 		harvester.tick(delta)
+		return
+	if is_instance_valid(dreadnaught):
+		dreadnaught.tick(delta)
 		return
 	_update_support_field(delta)
 	ai_elapsed += delta
@@ -460,6 +471,8 @@ func pulse_stun_multiplier() -> float:
 			return 0.75
 		Wavecontrol.ENEMY6, Wavecontrol.ENEMY7:
 			return 1.5
+		Wavecontrol.ENEMY8:
+			return 2.5
 		Wavecontrol.ENEMY4, Wavecontrol.ENEMY5:
 			return 2.0
 	return 1.0
@@ -485,6 +498,8 @@ func apply_stun(duration: float) -> void:
 	_cancel_mine_attack()
 	if is_instance_valid(harvester):
 		harvester.interrupt()
+	if is_instance_valid(dreadnaught):
+		dreadnaught.interrupt_tractor()
 	if type == Wavecontrol.ENEMY3:
 		_retract_support_field()
 	_sync_tank_shield()
@@ -835,6 +850,8 @@ func _update_support_field(delta: float) -> void:
 	var deployment_time: float = (1.0 - support_field_progress) * SUPPORT_FIELD_TRANSITION
 	var deployed_step: float = delta
 	if not injured_allies.is_empty():
+		if not support_field_active:
+			Signalbus.combat_sound.emit(&"enemy3_heal", global_position, self)
 		support_retraction_remaining = SUPPORT_RETRACTION_DELAY
 		support_field_active = true
 	else:
@@ -1009,6 +1026,9 @@ func intercept_projectile(
 	if !alive or !is_instance_valid(projectile) or projectile.is_queued_for_deletion():
 		return
 	var point: Vector2 = projectile.global_position if impact == Vector2.INF else impact
+	if is_instance_valid(dreadnaught):
+		dreadnaught.intercept(projectile, point)
+		return
 	if shield_blocks_at(point) or (impact == Vector2.INF and
 			_segment_crosses_enhanced_shield(projectile.previous_position, point)):
 		_absorb_shield_hit(projectile, impact)
@@ -1047,8 +1067,11 @@ func _record_laser_hit(projectile: PlayerProjectileScript, impact: Vector2, shie
 ## Apply a previously deduplicated blade strike to live enemy hulls.
 ## Ordinary active shields preserve their legacy protection; an expanded shield only
 ## blocks a dash if its real arc collider was intersected. Only lasers break shield HP.
-func receive_dash_blade_hit(amount: int, shield_contact: bool = false) -> void:
+func receive_dash_blade_hit(amount: int, shield_contact: bool = false, boss_zone: int = 0) -> void:
 	if not alive or amount <= 0:
+		return
+	if is_instance_valid(dreadnaught):
+		dreadnaught._damage_zone(boss_zone, amount, global_position, false, true)
 		return
 	if is_tank_shield_active() and (not has_enhanced_shield_geometry() or shield_contact):
 		return
@@ -1077,6 +1100,7 @@ func _absorb_shield_hit(bullet: PlayerProjectileScript, impact: Vector2) -> void
 	if bullet.weapon_mode == Modecontrol.PRIMARY3:
 		_record_laser_hit(bullet, impact, true)
 		if not breaking:
+			Signalbus.combat_sound.emit(&"shield_impact", point, null)
 			return
 	bullet.spawn_shield_impact(point, outward, breaking)
 	if shield_flash != null and shield_flash.is_valid():
@@ -1118,6 +1142,8 @@ func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false,
 		_spawn_destruction(laser_hit)
 		if is_instance_valid(harvester):
 			harvester.interrupt()
+		if is_instance_valid(dreadnaught):
+			dreadnaught.interrupt_tractor()
 		if type == Wavecontrol.ENEMY3:
 			_retract_support_field()
 		Savecontrol.add_stat("enemies_defeated", 1)
@@ -1144,7 +1170,13 @@ func _take_damage(amount: int, laser_hit: bool = false, dash_hit: bool = false,
 func _spawn_destruction(laser_hit: bool = false) -> void:
 	Signalbus.combat_sound.emit(&"explosion", global_position, null)
 	var drift: Vector2 = motion_velocity + gravity_velocity + repulsion_velocity
-	if is_instance_valid(harvester):
+	if is_instance_valid(dreadnaught):
+		var visual: Node2D = dreadnaught.visual
+		var pose: Transform2D = visual.global_transform * Transform2D(0.0,
+			Vector2.ONE * visual.PIXEL, 0.0, Vector2.ZERO)
+		Destruction.from_texture(get_parent(), visual.capture_hull(), pose,
+			Vector2(visual.ORIGIN), drift, Impact.RAILGUN_VIOLET, false, laser_hit)
+	elif is_instance_valid(harvester):
 		var visual: HarvesterVisual = harvester.visual
 		var frame: Texture2D = visual.capture_hull()
 		var pose: Transform2D = visual.global_transform * Transform2D(PI * 0.5,
@@ -1184,6 +1216,7 @@ func _release_mine() -> void:
 	mine.rotation = direction
 	mine.linear_velocity = Vector2(0, 25).rotated(direction)
 	Signalbus.mine_dispense.emit(mine)
+	Signalbus.combat_sound.emit(&"enemy6_deploy", mine_spawn.global_position, self)
 	skin.play_backwards()
 
 ## Clear completed mine-attack state after its original recovery interval.
@@ -1449,7 +1482,7 @@ func _segment_crosses_enhanced_shield(start: Vector2, finish: Vector2) -> bool:
 ## Restore full hull HP at the increased maximum; timed roles expire after fifteen seconds,
 ## while railgun and mineship enhancements end only after their respective special bursts.
 func apply_harvester_enhancement() -> bool:
-	if not alive or is_queued_for_deletion() or enhancement_active or type == Wavecontrol.ENEMY7:
+	if not alive or is_queued_for_deletion() or enhancement_active or type in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 		return false
 	enhancement_active = true
 	enhancement_remaining = ENHANCEMENT_SECONDS
@@ -1629,7 +1662,9 @@ func notify_harvest_broken(pickup: Node2D) -> void:
 ## Capture original enemy artwork and enhancement state, independent of the enemy's lifetime.
 func death_identity() -> Dictionary:
 	var texture: Texture2D
-	if is_instance_valid(harvester):
+	if is_instance_valid(dreadnaught):
+		texture = dreadnaught.visual.capture_hull()
+	elif is_instance_valid(harvester):
 		texture = harvester.visual.capture_hull()
 	else:
 		texture = skin.sprite_frames.get_frame_texture(skin.animation, skin.frame)

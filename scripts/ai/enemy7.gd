@@ -169,11 +169,17 @@ func cancel_laser_if_critical() -> bool:
 ## No resource changes are implicit.
 func _enter(next: State) -> void:
 	if state == State.FIRE and next != State.FIRE:
+		Signalbus.combat_sound.emit(&"enemy7_beam_stop", ship.global_position, ship)
 		_release_beam_contact()
 		damage_elapsed = 0.0
 		visual.position = Vector2.ZERO
 	state = next
 	elapsed = 0.0
+	var cue: StringName = {State.PULL: &"enemy7_pull", State.ABSORB: &"enemy7_absorb",
+		State.CHARGE: &"enemy7_charge", State.FIRE: &"enemy7_beam",
+		State.ENHANCE: &"enemy7_buff"}.get(next, &"")
+	if cue != &"":
+		Signalbus.combat_sound.emit(cue, ship.global_position, ship)
 
 ## Search for energy while in range, or reposition the defensive Harvester into its
 ## preferred distance band. Existing align/pull states still coast to rest.
@@ -344,7 +350,7 @@ func _strongest_ally() -> Node2D:
 	for node: Node in get_tree().get_nodes_in_group("enemy_ai"):
 		if node == ship or not node.alive or node.is_queued_for_deletion():
 			continue
-		if node.type == Wavecontrol.ENEMY7 or node.enhancement_active:
+		if node.type in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8] or node.enhancement_active:
 			continue
 		var threat: float = float(Wavecontrol.enemies[node.type]["threat"])
 		var max_hp: float = node.hpbar.max_value

@@ -134,11 +134,11 @@ func _test_enemy_destruction(main: Main) -> void:
 			and wreck.fragments.size() >= 4 and wreck.fragments.size() <= 5
 			and wreck.momentum == Vector2(40.0, -20.0)
 			and wreck.texture != null, "Detached four/five-piece actual-art wreck: %d" % type)
-		if type != Wavecontrol.ENEMY7:
+		if type not in [Wavecontrol.ENEMY7, Wavecontrol.ENEMY8]:
 			_check(wreck.texture == sprite, "Wreck preserves the current authored frame")
 		else:
 			_check(wreck.texture.get_image().get_used_rect().has_area(),
-				"Harvester captures its real procedural pixels")
+				"Procedural enemy captures its real hull pixels")
 		_check_fragment_art(wreck)
 		var before: Vector2 = wreck.global_position
 		wreck._process(0.2)

@@ -115,14 +115,25 @@ func sweep(start: Vector2, finish: Vector2, facing: float) -> void:
 				var tank: Node = sensor.get_parent()
 				if tank != null and tank.call("is_tank_shield_active"):
 					_register_strike(tank, true)
+		var boss_zones: Dictionary = {}
 		for contact: Dictionary in contacts:
 			var target: Node = contact.get("collider") as Node
-			if is_instance_valid(target) and target.name != "TankShield":
+			if not is_instance_valid(target) or target.name == "TankShield":
+				continue
+			if target.is_in_group("enemy_bosses"):
+				var owner: Object = target.shape_owner_get_owner(
+					target.shape_find_owner(int(contact.shape)))
+				var zone: int = int(owner.get_meta("boss_zone", 0))
+				if zone > 0 and (not boss_zones.has(target) or zone == 1):
+					boss_zones[target] = zone
+			else:
 				_register_strike(target)
+		for target: Node in boss_zones:
+			_register_strike(target, false, int(boss_zones[target]))
 
 ## Register a live enemy at most once during the current dash, including a shield-blocked hit.
 ## Delegate damage to the enemy; shield_contact indicates a real shield sensor intersection.
-func _register_strike(target: Node, shield_contact: bool = false) -> void:
+func _register_strike(target: Node, shield_contact: bool = false, boss_zone: int = 0) -> void:
 	if not is_instance_valid(target) or not target.is_in_group("enemy_ai"):
 		return
 	if not target.has_method("receive_dash_blade_hit"):
@@ -132,7 +143,7 @@ func _register_strike(target: Node, shield_contact: bool = false) -> void:
 		return
 	hit_targets[target_id] = true
 	target.call("receive_dash_blade_hit",
-		DAMAGE + 2 * Shopcontrol.upgrade_level("alternate1_damage"), shield_contact)
+		DAMAGE + 2 * Shopcontrol.upgrade_level("alternate1_damage"), shield_contact, boss_zone)
 
 ## Return one discrete palette tone from the inner blade root toward its outer cutting edge.
 ## Column must be in [0, column_count); count must be positive. A one-cell tip uses bright blue.

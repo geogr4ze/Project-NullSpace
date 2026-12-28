@@ -125,11 +125,11 @@ func _check_spear_bounds(main: Node2D) -> void:
 ## Ordinary motion, repulsion and SPEAR recoil cannot cross a clipped corner.
 func _check_half_visible_enemies(main: Node2D) -> void:
 	var view: Rect2 = main.get_viewport_rect()
-	for type: int in range(Wavecontrol.ENEMY1, Wavecontrol.ENEMY7 + 1):
+	for type: int in range(Wavecontrol.ENEMY1, Wavecontrol.ENEMY8 + 1):
 		var enemy: EnemyShip = main.spawn_enemy(type, -1, -1, view.get_center())
 		enemy.set_physics_process(false)
 		var arena: Rect2 = enemy._hull_arena()
-		_check(arena.position.x - view.position.x < 20.0,
+		_check(arena.position.x - view.position.x < (25.0 if type == Wavecontrol.ENEMY8 else 20.0),
 			"Type %d can move partially offscreen rather than being fully inset" % type)
 		# Check a true diagonal boundary, not the unsafe rectangle corner.
 		for corner: Vector2 in [arena.position, arena.end,

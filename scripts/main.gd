@@ -162,6 +162,7 @@ func _on_money(reward_amount: int) -> void:
 	var credits: int = roundi(reward_amount * Shopcontrol.money_multi)
 	Shopcontrol.shopmoney += credits
 	Savecontrol.add_stat("credits_earned", credits)
+	Signalbus.combat_sound.emit(&"credits", ship.global_position, ship)
 	Signalbus.shop_money_changed.emit()
 
 ## Synchronize the HUD money label with shared shop balance.
@@ -313,6 +314,7 @@ func _save_wave(completed: int) -> void:
 
 ## Save a confirmed transaction only between waves, after all changes have reached the ship.
 func _save_purchase() -> void:
+	Signalbus.combat_sound.emit(&"upgrade", ship.global_position, ship)
 	if not Wavecontrol.wave_active and not run_finished:
 		_save_state(Wavecontrol.wave)
 

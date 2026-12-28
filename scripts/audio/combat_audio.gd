@@ -20,7 +20,7 @@ const DASH_CHARGE_SAMPLE: AudioStream = preload("res://assets/audio/alternate1_c
 const DASH_LAUNCH_SAMPLE: AudioStream = preload("res://assets/audio/alternate1_launch.wav")
 const WORLD_SOUNDS: Dictionary = {
 	&"enemy4_shot": {
-		"stream": preload("res://assets/audio/primary1_shot.wav"),
+		"stream": preload("res://assets/audio/enemy4_shot.wav"),
 		"gain": -9.0, "priority": 2, "interval": 0.045
 	},
 	&"enemy5_shot": {
@@ -29,13 +29,114 @@ const WORLD_SOUNDS: Dictionary = {
 	},
 	&"impact": {
 		"stream": preload("res://assets/audio/projectile_impact.wav"),
-		"gain": -6.0, "priority": 1, "interval": 0.055
+		"gain": -10.0, "priority": 1, "interval": 0.055
+	},
+	&"penetration": {
+		"stream": preload("res://assets/audio/hull_penetration.wav"),
+		"gain": -7.0, "priority": 2, "interval": 0.055
+	},
+	&"shield_impact": {
+		"stream": preload("res://assets/audio/shield_impact.wav"),
+		"gain": -8.0, "priority": 2, "interval": 0.08
+	},
+	&"shield_break": {
+		"stream": preload("res://assets/audio/shield_break.wav"),
+		"gain": -4.0, "priority": 3, "interval": 0.08
 	},
 	&"explosion": {
 		"stream": preload("res://assets/audio/combat_explosion.wav"),
 		"gain": -8.0, "priority": 3, "interval": 0.075
-	}
+	},
+	&"contact": {
+		"stream": preload("res://assets/audio/contact_impact.wav"),
+		"gain": -9.0, "priority": 1, "interval": 0.12
+	},
+	&"enemy6_explosion": {
+		"stream": preload("res://assets/audio/enemy6_explosion.wav"),
+		"gain": -8.0, "priority": 3, "interval": 0.075
+	},
+	&"alternate2": {
+		"stream": preload("res://assets/audio/alternate2_pulse.wav"),
+		"gain": -2.0, "priority": 3, "interval": 0.1
+	},
+	&"alternate3": {
+		"stream": preload("res://assets/audio/alternate3_launch.wav"),
+		"gain": -2.0, "priority": 3, "interval": 0.1
+	},
+	&"energy": {
+		"stream": preload("res://assets/audio/energy_pickup.wav"),
+		"gain": -12.0, "priority": 1, "interval": 0.13
+	},
+	&"credits": {
+		"stream": preload("res://assets/audio/credits_gain.wav"),
+		"gain": -20.0, "priority": 1, "interval": 0.18
+	},
+	&"upgrade": {
+		"stream": preload("res://assets/audio/upgrade_confirm.wav"),
+		"gain": -5.0, "priority": 3, "interval": 0.1
+	},
+	&"shield_recharge": {
+		"stream": preload("res://assets/audio/shield_recharge.wav"),
+		"gain": -12.0, "priority": 1, "interval": 0.3
+	},
+	&"enemy3_heal": {
+		"stream": preload("res://assets/audio/enemy3_heal.wav"),
+		"gain": -12.0, "priority": 1, "interval": 0.2
+	},
+	&"enemy6_deploy": {
+		"stream": preload("res://assets/audio/enemy6_deploy.wav"),
+		"gain": -7.0, "priority": 2, "interval": 0.12
+	},
+	&"enemy7_pull": {
+		"stream": preload("res://assets/audio/enemy7_pull.wav"),
+		"gain": -8.0, "priority": 2, "interval": 0.15
+	},
+	&"enemy7_absorb": {
+		"stream": preload("res://assets/audio/enemy7_absorb.wav"),
+		"gain": -10.0, "priority": 2, "interval": 0.15
+	},
+	&"enemy7_charge": {
+		"stream": preload("res://assets/audio/enemy7_charge.wav"),
+		"gain": -6.0, "priority": 3, "interval": 0.15
+	},
+	&"enemy7_beam": {
+		"stream": preload("res://assets/audio/enemy7_beam.wav"),
+		"gain": -10.0, "priority": 3, "interval": 0.01
+	},
+	&"enemy7_buff": {
+		"stream": preload("res://assets/audio/enemy7_buff.wav"),
+		"gain": -7.0, "priority": 2, "interval": 0.1
+	},
+	&"enemy8_tractor": {
+		"stream": preload("res://assets/audio/enemy8_tractor.wav"),
+		"gain": -12.0, "priority": 3, "interval": 0.01
+	},
+	&"enemy8_deploy": {
+		"stream": preload("res://assets/audio/enemy8_deploy.wav"),
+		"gain": -5.0, "priority": 3, "interval": 0.1
+	},
+	&"enemy8_warning": {
+		"stream": preload("res://assets/audio/enemy8_warning.wav"),
+		"gain": -5.0, "priority": 3, "interval": 0.05
+	},
+	&"enemy8_barrage": {
+		"stream": preload("res://assets/audio/enemy8_barrage.wav"),
+		"gain": -9.0, "priority": 3, "interval": 0.05
+	},
+	&"enemy8_crystal": {
+		"stream": preload("res://assets/audio/enemy8_crystal.wav"),
+		"gain": -8.0, "priority": 2, "interval": 0.07
+	},
+	&"enemy8_system_break": {
+		"stream": preload("res://assets/audio/enemy8_system_break.wav"),
+		"gain": -5.0, "priority": 3, "interval": 0.1
+	},
+	&"enemy8_repair": {
+		"stream": preload("res://assets/audio/enemy8_repair.wav"),
+		"gain": -9.0, "priority": 2, "interval": 0.1
+	},
 }
+const WORLD_LOOPS: Array[StringName] = [&"enemy7_beam", &"enemy8_tractor"]
 
 @export var stream: AudioStream
 # Restore the small level loss from importing the stereo source as spatial mono.
@@ -48,12 +149,16 @@ class Voice:
 	var offset: Vector2 = Vector2.ZERO
 	var priority: int = 0
 	var sequence: int = 0
+	var sound_id: StringName = &""
 
 var listener: AudioListener2D
 var primary_voices: Array[Voice] = []
 # Dedicated ability voices cannot interrupt primary shots or be stolen by world effects.
 var dash_charge_voice: Voice
 var dash_launch_voice: Voice
+var laser_voice: Voice
+var laser_active: bool = false
+var loop_samples: Dictionary = {}
 var world_voices: Array[Voice] = []
 var cooldowns: Dictionary = {}
 var random: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -80,6 +185,10 @@ func _ready() -> void:
 		primary_voices.append(_make_voice(true))
 	dash_charge_voice = _make_voice(true)
 	dash_launch_voice = _make_voice(true)
+	laser_voice = _make_voice(true)
+	loop_samples[&"primary3"] = _loop_sample(preload("res://assets/audio/primary3_loop.wav"))
+	for id: StringName in WORLD_LOOPS:
+		loop_samples[id] = _loop_sample(WORLD_SOUNDS[id].stream)
 	for index: int in WORLD_POLYPHONY:
 		world_voices.append(_make_voice(false))
 	Signalbus.combat_sound.connect(_on_combat_sound)
@@ -117,6 +226,46 @@ func play(direction: Vector2 = Vector2.ZERO) -> void:
 	_start_voice(voice, stream, global_position + offset, self, volume_db, 1, &"SFX")
 
 
+## Play the charged wave using the reserved directional player pool.
+func play_shockwave(direction: Vector2) -> void:
+	var voice: Voice = _choose_voice(primary_voices, 1)
+	_start_voice(voice, preload("res://assets/audio/primary2_shot.wav"),
+		global_position + direction.normalized() * AIM_OFFSET, self, -3.0, 1, &"SFX")
+
+
+## Copy a mono PCM sample into a seamless forward-looping stream.
+## Source assets remain immutable; the loop ends at the final complete frame.
+func _loop_sample(sample: AudioStreamWAV) -> AudioStreamWAV:
+	var result: AudioStreamWAV = sample.duplicate()
+	result.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	result.loop_begin = 0
+	result.loop_end = result.data.size() / 2
+	return result
+
+
+## Start and stop the dedicated laser loop on real firing transitions; update its aim offset.
+## The start and end cues use the reserved primary pool, never a new node.
+func set_laser_active(active: bool, direction: Vector2 = Vector2.ZERO) -> void:
+	if laser_voice == null:
+		return
+	var offset: Vector2 = direction.normalized() * AIM_OFFSET
+	laser_voice.offset = offset
+	if active == laser_active:
+		return
+	laser_active = active
+	var voice: Voice = _choose_voice(primary_voices, 1)
+	if active:
+		_start_voice(voice, preload("res://assets/audio/primary3_start.wav"),
+			global_position + offset, self, -5.0, 1, &"SFX")
+		_start_voice(laser_voice, loop_samples[&"primary3"], global_position + offset,
+			self, -11.0, 1, &"SFX", false)
+	else:
+		laser_voice.node.stop()
+		laser_voice.source = null
+		_start_voice(voice, preload("res://assets/audio/primary3_stop.wav"),
+			global_position + offset, self, -7.0, 1, &"SFX")
+
+
 ## Start the approved dash charge cue at the player, retaining pitch with a fixed gain.
 ## Plays once on a valid charge; the player ends it at full charge, early release or cancellation.
 func start_dash_charge() -> void:
@@ -149,6 +298,13 @@ func play_dash_launch(direction: Vector2, fraction: float) -> void:
 ## Accept a registered world effect at its world position, optionally following a live source.
 ## Reject unknown/out-of-range or rate-limited effects; never allocate additional voices.
 func _on_combat_sound(id: StringName, origin: Vector2, source: Node2D) -> void:
+	if id.ends_with("_stop"):
+		var stopped_id: StringName = StringName(String(id).trim_suffix("_stop"))
+		for voice: Voice in world_voices:
+			if voice.sound_id == stopped_id and voice.source != null and voice.source.get_ref() == source:
+				voice.node.stop()
+				voice.source = null
+		return
 	if not WORLD_SOUNDS.has(id) or not origin.is_finite():
 		return
 	_sync_listener()
@@ -160,8 +316,10 @@ func _on_combat_sound(id: StringName, origin: Vector2, source: Node2D) -> void:
 	if voice == null:
 		return
 	cooldowns[id] = float(sound.interval)
-	_start_voice(voice, sound.stream, origin, source, float(sound.gain),
-		int(sound.priority), _distance_bus(distance, &"SFX"))
+	var sample: AudioStream = loop_samples.get(id, sound.stream)
+	_start_voice(voice, sample, origin, source, float(sound.gain),
+		int(sound.priority), _distance_bus(distance, &"SFX"), not WORLD_LOOPS.has(id))
+	voice.sound_id = id
 
 
 ## Prefer an idle voice; otherwise replace the oldest lowest-priority voice when permitted.
@@ -182,6 +340,7 @@ func _choose_voice(pool: Array[Voice], priority: int) -> Voice:
 func _start_voice(voice: Voice, sample: AudioStream, origin: Vector2, source: Node2D,
 		gain: float, priority: int, bus: StringName, vary: bool = true) -> void:
 	voice.node.stop()
+	voice.sound_id = &""
 	voice.source = weakref(source) if is_instance_valid(source) else null
 	voice.offset = origin - source.global_position if is_instance_valid(source) else Vector2.ZERO
 	sequence += 1
@@ -221,6 +380,7 @@ func _process(delta: float) -> void:
 		_update_voice(voice, false)
 	_update_voice(dash_charge_voice, false)
 	_update_voice(dash_launch_voice, false)
+	_update_voice(laser_voice, false)
 	for voice: Voice in world_voices:
 		_update_voice(voice, true)
 
@@ -237,6 +397,8 @@ func _update_voice(voice: Voice, world: bool) -> void:
 			voice.node.global_position = source.global_position + voice.offset
 		else:
 			voice.source = null
+			if WORLD_LOOPS.has(voice.sound_id):
+				voice.node.stop()
 	if world:
 		var distance: float = listener.global_position.distance_to(voice.node.global_position)
 		var bus: StringName = _distance_bus(distance, voice.node.bus)
@@ -247,6 +409,10 @@ func _update_voice(voice: Voice, world: bool) -> void:
 ## Stop primary, dash and world voices and clear cooldown/source state on death or sandbox reset.
 ## Reusable players remain available for the next valid shot.
 func stop() -> void:
+	laser_active = false
+	if laser_voice != null:
+		laser_voice.node.stop()
+		laser_voice.source = null
 	stop_dash_charge()
 	if dash_launch_voice != null:
 		dash_launch_voice.node.stop()

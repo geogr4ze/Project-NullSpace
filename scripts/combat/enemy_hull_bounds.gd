@@ -10,7 +10,8 @@ const LIMITS: Array[Vector2i] = [
 	Vector2i(10, 115),
 	Vector2i(9, 114),
 	Vector2i(19, 115),
-	Vector2i(19, 91)
+	Vector2i(19, 91),
+	Vector2i(24, 212)
 ]
 const CORNER_NORMALS: Array[Vector2] = [
 	Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)
